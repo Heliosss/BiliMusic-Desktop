@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {build} from 'esbuild'
 const bundle = await build({entryPoints: ['src/shared/artworkQueue.ts'], write: false, bundle: true, format: 'esm', platform: 'node'})
 const {createArtworkQueue} = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const tick = () => new Promise(resolve => setImmediate(resolve))
+test('host image policies permit the object URLs used by the artwork decoder', () => {
+  for (const name of ['tauri', 'tauri.android', 'tauri.large-screen']) {
+    const {app} = JSON.parse(readFileSync('src-tauri/' + name + '.conf.json', 'utf8'))
+    const imagePolicy = app.security.csp.split(';').map(value => value.trim()).find(value => value.startsWith('img-src '))
+    assert.ok(imagePolicy?.split(/\s+/).includes('blob:'), name)
+  }
+})
+
 function setup() {
   const log = [],
     pending = [],

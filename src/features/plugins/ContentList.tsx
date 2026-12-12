@@ -114,7 +114,12 @@ function Song({item, rank, hasMenu, cover, expanded, selected, bound, play, sele
           </button>
         )}
       </div>
-      {expanded && <div className={css.details}>{[item.title, item.artistCredit ?? names.join(' / '), item.album, item.subtitle].filter(Boolean).join(' · ')}</div>}
+      {expanded && (
+        <div className={css.details}>
+          <div>{[item.title, item.artistCredit ?? names.join(' / '), item.album].filter(Boolean).join(' · ')}</div>
+          {item.subtitle && <div className={css.subtitle}>{item.subtitle}</div>}
+        </div>
+      )}
     </>
   )
 }

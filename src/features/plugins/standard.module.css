@@ -291,6 +291,12 @@
   color: var(--muted);
   font-size: var(--text-13);
 }
+.subtitle {
+  margin-top: 6px;
+  color: var(--ink);
+  line-height: 1.8;
+  white-space: pre-line;
+}
 .picker {
   display: flex;
   flex-direction: column;
