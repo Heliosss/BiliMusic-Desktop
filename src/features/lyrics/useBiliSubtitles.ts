@@ -61,11 +61,16 @@ export function SubtitleController() {
     const change = () => setEpoch(accountEpoch())
     const update = (event: Event) => {
       const lyrics = (event as CustomEvent<StoredLyrics>).detail
-      if (lyrics.trackId === current?.id && epoch === accountEpoch()) {
-        const key = accountKeyAt(epoch, 'subtitle-stored-lyrics', current.id)
-        void client.cancelQueries({queryKey: key, exact: true})
-        client.setQueryData(key, lyrics)
+      if (epoch !== accountEpoch()) return
+      const key = accountKeyAt(epoch, 'subtitle-stored-lyrics', lyrics.trackId)
+      if (lyrics.trackId !== current?.id) {
+        // A match can finish after a skip. Drop that song's cached read (including
+        // an in-flight one) so replay loads the saved selection, even within staleTime.
+        if (client.getQueryState(key)) client.removeQueries({queryKey: key, exact: true})
+        return
       }
+      void client.cancelQueries({queryKey: key, exact: true})
+      client.setQueryData(key, lyrics)
     }
     window.addEventListener('bilimusic-account-changing', change)
     window.addEventListener('bilimusic-lyrics-updated', update)
