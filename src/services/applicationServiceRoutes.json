@@ -327,7 +327,7 @@
     ]
   },
   "netease.search": {
-    "label": "网易云音乐音乐搜索",
+    "label": "网易云音乐搜索",
     "provider": "netease",
     "kind": "account",
     "path": "/api/cloudsearch/pc",
