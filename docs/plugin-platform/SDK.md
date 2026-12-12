@@ -351,8 +351,8 @@ async function cloudPage(sdk, ref, offset = 0) {
 
 - 分页参数是 `limit`（1 至 200，表中另有限制的以表格为准）和 `offset`（0 至 100000，默认 0）。资源 `id` 和 `songid` 接受正安全整数或对应的十进制字符串。批查时直接传数组，由宿主编码。内置远端服务拒绝未声明的参数和请求体。原有 B 站推荐仍使用 `query.page`。
 - [路由清单](../../src/services/applicationServiceRoutes.json) 列出了每个接口允许返回的字段。网易云单次原始响应上限为 2 MiB，返回数组最多 2000 项。大歌单可用 `trackIds` 按当前视图分批查询 `song-detail`。遇到 `rate_limited` 请按 `retryAtMs` 等待，遇到 `auth_required` 或 `verification_required` 请提示用户重新连接或在服务端完成验证。
-- 有 `musicRecords` 的路由会在每个连接保留最近 500 条来源记录。`catalog.matchExternal` 的 `origin` 使用同一连接、`provider: 'netease'` 和字符串 `recordId`。云盘优先使用 `simpleSong.id`，缺少时使用 `songId`。请使用记录中的原始歌名和歌手进行匹配。执行补全仍需对应的元数据或歌词写权限。
-- 宿主维护者在 `paramParameters` 定义表单或查询参数，在 `pathParameters` 定义路径中的整段占位符。缺省值来自 `parameters`，没有缺省值的参数必填。`accountParameters` 中的 `providerUid` 仅由已验证的连接提供。新增路由须同步市场的 `scripts/plugins/lib/applicationServiceRoutes.json`。本地回归使用模拟账号和回环 HTTP 服务，新增路由的实际可用性需在发布前用获授权测试账号逐项确认。
+- 有 `musicRecords` 的路由会在每个连接保留最近 500 条来源记录。`catalog.matchExternal` 的 `origin` 使用同一连接、`provider: 'netease'` 和字符串 `recordId`。云盘优先使用 `simpleSong.id`，缺少时使用 `songId`。内层文字空白或歌手列表没有可用名称时，按配置依次尝试外层的 `songName`、`artist`、`album`。请使用记录中的原始歌名和歌手进行匹配。执行补全仍需对应的元数据或歌词写权限。
+- 宿主维护者在 `paramParameters` 定义表单或查询参数，在 `pathParameters` 定义路径中的整段占位符。缺省值来自 `parameters`，没有缺省值的参数必填。`accountParameters` 中的 `providerUid` 仅由已验证的连接提供。新增路由须同步市场的 `scripts/plugins/lib/applicationServiceRoutes.json`。本地回归使用模拟账号和回环 HTTP 服务。网易云实测范围见[本机验证记录](LOCAL_VERIFICATION.md#网易云只读账号路由)。
 
 ## 7. 私有数据、任务和插件协作
 

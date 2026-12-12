@@ -256,8 +256,11 @@ test('cloud, playlist, and listening history evidence uses only the declared rec
     ['cloud-songs', {data: [{id: 1, songId: 2, simpleSong: song}]}, '42'],
     ['cloud-songs', {data: [{id: 1, songId: 43, songName: 'Source', artist: 'Band', album: 'Album'}]}, '43'],
     ['playlist-detail', {playlist: {tracks: [{...song, id: 44}]}}, '44'],
-    ['recent-songs', {allData: [{song: {...song, id: 45}}]}, '45'],
-    ['search', {result: {songs: [{...song, id: 46}]}}, '46']
+    ['recent-songs', {weekData: [], allData: [{song: {...song, id: 45}}]}, '45'],
+    ['search', {result: {songs: [{...song, id: 46}]}}, '46'],
+    ['cloud-songs', {data: [{simpleSong: {id: 47, name: 'Source', ar: [], al: {name: ' '}}, artist: 'Band', album: 'Album'}]}, '47'],
+    ['cloud-songs', {data: [{simpleSong: {id: null, name: ' ', ar: [{name: ''}], artists: [{}], album: {name: ''}}, songId: 48, songName: 'Source', artist: 'Band', album: 'Album'}]}, '48'],
+    ['cloud-songs', {data: [{simpleSong: {...song, id: 49}, songId: 3, artist: 'Other', album: 'Other'}]}, '49']
   ]) {
     rememberExternalSongs(session, ref, 'netease', data, applicationRoutes.get('netease.' + route).musicRecords)
     const proof = await issue(id)
