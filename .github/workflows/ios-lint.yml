@@ -2,7 +2,7 @@ name: ios-lint
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['native/ios-player/**', 'tests/native/long-audio/**', '.swiftlint.yml', '.swiftformat', '.github/workflows/ios-lint.yml']
+    paths: ['native/ios-player/**', 'native/ios-widget/**', 'tests/native/long-audio/**', '.swiftlint.yml', '.swiftformat', '.github/workflows/ios-lint.yml']
 permissions:
   contents: read
 concurrency:
@@ -27,6 +27,6 @@ jobs:
           command -v swiftformat >/dev/null || brew install swiftformat
           swiftlint version && swiftformat --version
       - name: SwiftFormat
-        run: swiftformat --lint --reporter github-actions-log native/ios-player/ios/Sources tests/native/long-audio
+        run: swiftformat --lint --reporter github-actions-log native/ios-player/ios/Sources native/ios-widget tests/native/long-audio
       - name: SwiftLint
-        run: swiftlint lint --strict --reporter github-actions-logging native/ios-player/ios/Sources tests/native/long-audio
+        run: swiftlint lint --strict --reporter github-actions-logging native/ios-player/ios/Sources native/ios-widget tests/native/long-audio

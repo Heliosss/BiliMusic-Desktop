@@ -8,10 +8,10 @@ on:
         default: 1
   push:
     branches: [main, codex/release-0.3.0]
-    paths: ['src/**', 'src-tauri/**', 'native/ios-player/**', 'scripts/ios-*', 'package*', 'tests/**', '.github/workflows/ios.yml']
+    paths: ['src/**', 'src-tauri/**', 'native/ios-player/**', 'native/ios-widget/**', 'scripts/ios-*', 'package*', 'tests/**', '.github/workflows/ios.yml']
   # Compile the plugin and its toolchain changes in the unsigned archive job.
   pull_request:
-    paths: ['native/ios-player/**', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.ios.conf.json', 'src-tauri/LaunchScreen.ios.storyboard', 'scripts/ios-*', 'scripts/mobile-version.mjs', 'package.json', 'package-lock.json', '.github/workflows/ios.yml']
+    paths: ['native/ios-player/**', 'native/ios-widget/**', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.ios.conf.json', 'src-tauri/LaunchScreen.ios.storyboard', 'scripts/ios-*', 'scripts/mobile-version.mjs', 'package.json', 'package-lock.json', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:

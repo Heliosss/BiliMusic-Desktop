@@ -14,6 +14,14 @@
 
 后续升级继续使用同一个 Apple ID 和签名后的 Bundle ID，覆盖安装即可。卸载应用会删除本地歌单和下载文件，建议先在设置里开启云同步或导出备份。重新签名时不要随意修改 Bundle ID，否则会成为另一个独立应用。
 
+## 桌面小组件
+
+安装时保留 BiliMusicWidget 扩展。打开 BiliMusic 播放一首歌，长按主屏幕空白处，添加「BiliMusic → 正在播放」。小号显示封面、歌名和歌手，中号在旁边显示歌曲信息。点击歌曲可打开应用。
+
+- iOS 17 及更新版本可以在小组件内播放或暂停。队列可切歌时，中号还提供上一首、下一首。控件操作应用内的当前播放会话，应用被结束后请先打开应用恢复播放。
+- iOS 15 和 16 点击组件打开应用。iOS 会调度组件刷新，短时间内连续切歌时可能稍有延迟。
+- 显示当前歌曲需要签名工具为主应用和扩展授权同一个 App Group。若没有此权限，组件保留打开应用的入口，主应用的音频播放不受影响。签名工具若移除了扩展，系统里就不会出现该组件。
+
 ## 本版适配
 
 - 沿用手机底部导航、歌单与收藏、搜索、歌词、静音视频和评论界面。
@@ -35,6 +43,8 @@ npm run ios:build
 ```
 
 输出 `src-tauri/target/ios-unsigned/`，包含 IPA、SHA256SUMS 和构建来源信息。`ios:init` 可能自动安装缺少的 Tauri 构建工具。生成的 Xcode 项目不进入 Git，代码不包含开发者团队或私钥。
+
+`npm run ios:prepare` 通过 XcodeGen 自动加入小组件，默认共享组是 `group.app.bilimusic.ios`。自行签名的开发者可在构建时设置 `BILIMUSIC_IOS_WIDGET_GROUP` 指定已授权的组，并在 Xcode 中给应用和扩展选择同一开发团队。默认 IPA 不含签名。若侧载工具需要从二进制中读取共享组声明，可在本地使用 `BILIMUSIC_IOS_WIDGET_SIGNING_HINTS=1 npm run ios:build`。该选项只写入临时签名声明，安装时仍须使用自己的 Apple ID 重签两个目标。
 
 GitHub Actions 的 `ios-self-sign-build` 工作流使用 macOS 构建真机 archive，并检查版本、架构和后台音频声明后封装 IPA，不需要上传 Apple 证书或账号。不要把模拟器的 `.app` 打包作为真机 IPA。
 

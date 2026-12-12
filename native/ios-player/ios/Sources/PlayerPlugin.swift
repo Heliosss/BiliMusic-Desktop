@@ -298,6 +298,24 @@ class PlayerPlugin: Plugin {
     private var artworkTask: URLSessionDataTask?
     private var artworkURL: String?
     private var artwork: MPMediaItemArtwork?
+    private lazy var playbackWidget = PlaybackWidgetPublisher(current: { [weak self] in
+        guard let self, activePlayer === self, let account = self.playbackAccount, account == self.queueSession,
+              let track = self.state.track, track.id == self.state.id else { return nil }
+        return WidgetPlayback(
+            account: account, session: self.listeningSession, sourceRevision: self.generation,
+            queueOwner: self.queueOwner, queueVersion: self.queueVersion, title: track.title,
+            artist: track.artist ?? "", playing: self.desiredPlaying || self.resumeSeekPending,
+            canSkip: self.canSkipTrackFromSystem
+        )
+    }, perform: { [weak self] command in
+        switch command {
+        case .play: self?.resume(userRequested: true)
+        case .pause: self?.pause()
+        case .previous: self?.skipTrackFromSystem(-1)
+        case .next: self?.skipTrackFromSystem(1)
+        }
+        self?.nowPlaying()
+    })
     private var nowPlayingScheduled = false
     private var lastNowPlayingAt: TimeInterval = 0
     private var lastNowPlayingPosition: Double = 0
@@ -312,6 +330,7 @@ class PlayerPlugin: Plugin {
         self.webview = webview
         playerWindow = PlayerWindow(webview: webview)
         activePlayer = self
+        playbackWidget.update(nil)
         player.automaticallyWaitsToMinimizeStalling = true
         observePlayer()
         let center = NotificationCenter.default
@@ -1601,6 +1620,7 @@ class PlayerPlugin: Plugin {
         artworkURL = nil
         artwork = nil
         systemMedia.info.nowPlayingInfo = nil
+        playbackWidget.update(nil)
         updateRemoteTrackCommands()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         publish()
@@ -1851,6 +1871,7 @@ class PlayerPlugin: Plugin {
     }
 
     private func writeNowPlaying() {
+        playbackWidget.update(artwork)
         updateRemoteTrackCommands()
         guard let id = state.id else { return }
         lastNowPlayingAt = ProcessInfo.processInfo.systemUptime
@@ -2370,8 +2391,10 @@ class PlayerPlugin: Plugin {
             queue: .main
         ) { [weak self] note in self?.interrupted(note) })
     }
+}
 
-    private func bindRemoteCommands() {
+private extension PlayerPlugin {
+    func bindRemoteCommands() {
         guard remoteTargets.isEmpty else { return }
         if #unavailable(iOS 16.0) {
             UIApplication.shared.beginReceivingRemoteControlEvents()
@@ -2408,25 +2431,21 @@ class PlayerPlugin: Plugin {
         updateRemoteTrackCommands()
     }
 
-    private var canSkipTrackFromSystem: Bool {
+    var canSkipTrackFromSystem: Bool {
         guard let id = state.id else { return false }
         return tracks.count > 1 || (tracks.count == 1 && tracks[0].id != id)
     }
 
-    private func skipTrackFromSystem(_ direction: Int) {
+    func skipTrackFromSystem(_ direction: Int) {
         guard canSkipTrackFromSystem else { return }
         advance(direction)
     }
 
-    private func updateRemoteTrackCommands() {
+    func updateRemoteTrackCommands() {
         let enabled = canSkipTrackFromSystem
         let center = systemMedia.commands
-        if center.nextTrackCommand.isEnabled != enabled {
-            center.nextTrackCommand.isEnabled = enabled
-        }
-        if center.previousTrackCommand.isEnabled != enabled {
-            center.previousTrackCommand.isEnabled = enabled
-        }
+        if center.nextTrackCommand.isEnabled != enabled { center.nextTrackCommand.isEnabled = enabled }
+        if center.previousTrackCommand.isEnabled != enabled { center.previousTrackCommand.isEnabled = enabled }
     }
 }
 
