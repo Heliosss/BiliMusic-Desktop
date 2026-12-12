@@ -50,6 +50,8 @@ const registry = createContentRegistry(
       total: 150,
       items: Array.from({length: 150}, (_, i) => ({
         sourceEntryId: 'track-' + i,
+        ...(i === 0 && {subtitle: '来源名称很长时也可以换行\t第 108 名\t2026-12-11\n来源 B\t第 2 名\t'}),
+        ...(i === 1 && {subtitle: '普通文本 · 保留分隔符\n下一行'}),
         ...(i === 3 && {artistCredit: '全部署名 · 终曲演唱者'}),
         ...([48, 49, 50].includes(i) && {rank: 49}),
         title: songs[i % 8],

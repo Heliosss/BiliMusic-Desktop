@@ -292,17 +292,69 @@
 .action[aria-expanded='true'] {
   color: var(--cyan);
 }
+.copy[data-expanded] strong,
+.copy[data-expanded] small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .details {
-  padding: 8px 12px 14px;
+  max-width: 40rem;
+  margin: 0 12px 12px;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--text-13);
+  line-height: 1.5;
+}
+.song[data-place] + .details {
+  margin-left: 38px;
 }
 .subtitle {
-  margin-top: 6px;
   color: var(--ink);
-  line-height: 1.8;
   white-space: pre-line;
+  line-height: 1.8;
+}
+.fields {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--ink);
+}
+.fields th,
+.fields td {
+  padding: 6px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.fields th {
+  font-weight: 400;
+  word-break: keep-all;
+}
+.fields td {
+  padding-left: 6px;
+  width: 5.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+  font-weight: 650;
+}
+.fields td:last-child {
+  font-size: var(--text-12);
+  width: 7.25em;
+  color: var(--muted);
+  font-weight: 400;
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  .fields td {
+    color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
+  }
+}
+:root[data-layout='mobile'] .song[data-place] + .details {
+  margin-left: 10px;
+}
+@media (max-width: 360px) {
+  .fields {
+    font-size: var(--text-12);
+  }
 }
 .picker {
   display: flex;

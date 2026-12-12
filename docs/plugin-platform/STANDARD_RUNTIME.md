@@ -23,6 +23,10 @@ export default preactView(({state}) => h(Stack, {gap: 'small'},
 
 标准页可以使用 `TrackList`，把当前插件的目录键传给 `snapshot`。宿主按来源、账号、权限和修订号固定实际快照。`onRange` 收到左闭右开的范围，`onPress` 收到条目的 `sourceEntryId`。取得 `catalog.search` 后可用行尾常驻按钮或嵌入式 `VideoPicker` 选择视频。手动绑定保留来源和分 P，浏览时不会执行匹配。
 
+### 条目展开信息
+
+`TrackList` 和 `TrackRow` 展开时保留 `ContentEntry.subtitle` 的换行。对于每行都包含两个制表符的文本，宿主把三列依次排成左对齐的标签、右对齐的值和补充信息。例如 `"本周\t第 3 名\t2026-12-11\n上周\t第 5 名\t2026-12-04"`。前两列应有内容，第三列可留空并保留末尾制表符。普通文本直接显示，宿主不会识别其中的业务字段。插件应清理单元格内的换行和制表符，按完整行控制在 `subtitle` 的 512 个 UTF-16 码元上限内。
+
 ## 传输与回收
 
 - 同一运行时的两个 QuickJS Context 共用 48 MiB 堆和执行时间限制。逻辑入口没有 DOM。只有 UI 包引入 Remote DOM polyfill，标准页没有 SDK 传输函数。

@@ -85,10 +85,31 @@ function picker(page: StandardPage, snapshot: Snapshot, entry: ContentEntry, clo
   }
 }
 
+// Keep plain text (including multi-line captions) intact. Only explicit three-column
+// TSV gets tabular layout. An empty final cell is still a column.
+function Subtitle({text}: Readonly<{text: string}>) {
+  const rows = text.split(/\r\n?|\n/u).map(line => line.split('\t'))
+  if (!rows.every(row => row.length === 3 && row[0].trim() && row[1].trim())) return <div className={css.subtitle}>{text}</div>
+  return (
+    <table className={css.fields}>
+      <tbody>
+        {rows.map(([label, value, note], index) => (
+          <tr key={index}>
+            <th scope="row">{label}</th>
+            <td>{value}</td>
+            <td>{note}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 type RowProps = {item: ContentEntry; rank?: number; hasMenu: boolean; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
 function Song({item, rank, hasMenu, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
+  const credit = expanded ? (item.artistCredit ?? names.join(' / ')) : artists
   const key = 'content-' + item.sourceEntryId
   const directoryLink = Boolean(item.directory && rank !== undefined && !hasMenu && !item.album && !item.artistCredit)
   return (
@@ -97,9 +118,9 @@ function Song({item, rank, hasMenu, cover, expanded, selected, bound, play, sele
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}
-          <span className={css.copy}>
+          <span className={css.copy} data-expanded={expanded || undefined}>
             <strong>{item.title}</strong>
-            {(artists || item.subtitle) && <small>{artists || item.subtitle}</small>}
+            {credit ? <small>{credit}</small> : !expanded && item.subtitle && <small>{item.subtitle}</small>}
           </span>
           {directoryLink ? <ChevronRight className={css.next} size={17} aria-hidden="true" /> : <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>}
         </button>
@@ -114,10 +135,10 @@ function Song({item, rank, hasMenu, cover, expanded, selected, bound, play, sele
           </button>
         )}
       </div>
-      {expanded && (
+      {expanded && (item.album || item.subtitle) && (
         <div className={css.details}>
-          <div>{[item.title, item.artistCredit ?? names.join(' / '), item.album].filter(Boolean).join(' · ')}</div>
-          {item.subtitle && <div className={css.subtitle}>{item.subtitle}</div>}
+          {item.album && <div>{item.album}</div>}
+          {item.subtitle && <Subtitle text={item.subtitle} />}
         </div>
       )}
     </>
