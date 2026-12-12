@@ -130,13 +130,15 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
             <TrackSelectionToolbar selecting={selection.selecting} actions={actions}>
               <div className="library-list-toolbar">
                 <div className="collection-actions">
-                  <button type="button" className="collection-primary" disabled={busy} onClick={() => setAdding(value => !value)}>
+                  <button type="button" className="collection-primary" aria-label="添加视频" title="添加视频" disabled={busy} onClick={() => setAdding(value => !value)}>
                     <Plus size={16} />
-                    添加视频
+                    <span>添加视频</span>
                   </button>
                   <button
                     type="button"
                     className="collection-flat-button library-select-action"
+                    aria-label="多选"
+                    title="多选"
                     data-focus="linked-multiselect"
                     disabled={!visibleTracks.length || busy}
                     onClick={() => {
@@ -145,14 +147,14 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
                     }}
                   >
                     <ListChecks size={16} />
-                    多选
+                    <span>多选</span>
                   </button>
-                  <PlaylistMenu playlist={playlist} onRefresh={refresh} onRemoved={onUnlink} />
                 </div>
                 <div className="library-toolbar-icons">
                   <LocateCurrentButton playingIndex={playingIndex} onLocate={locateCurrent} />
                   <ListSort entity={sortEntity} />
                   <ListSearch query={filter} onChange={setFilter} count={visibleVideos.length} label="搜索歌单中的视频" />
+                  <PlaylistMenu playlist={playlist} onRefresh={refresh} onRemoved={onUnlink} />
                 </div>
               </div>
             </TrackSelectionToolbar>
