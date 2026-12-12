@@ -22,6 +22,7 @@ import { NeteaseLoginDialog } from './NeteaseLogin';
 import native from 'libbilimusic_lib.so';
 import { NativeQueue, QueueUpdate, QueueTrack, ResolveResult, NotificationLyricLine } from './NativeQueue';
 
+interface ResolvingSelection { track: QueueTrack; ended: boolean }
 interface Request { id: number; plugin: string; command: string; payload: string }
 interface Args {
   data?: string; diagnosticId?: string; url?: string; upgradeUrl?: string; id?: string; title?: string; artist?: string;
@@ -82,7 +83,12 @@ export class PlayerPlugin {
   private pendingResolve: ((result: ResolveResult) => void) | null = null;
   private resolveTimer: number = -1;
 
-  private cancelResolution(): void {
+  // During a native transition the old player has already been released.
+  // Pause cancels the resolver, but the selected occurrence can still be resumed.
+  private resolvingSelection: ResolvingSelection | null = null;
+
+  private cancelResolution(keepSelection: boolean = false): void {
+    if (!keepSelection) this.resolvingSelection = null;
     this.nativeRequest += 1;
     native.bilimusicOhosCancelResolve();
     clearTimeout(this.resolveTimer);
@@ -126,6 +132,7 @@ export class PlayerPlugin {
     const previous=this.player; this.player=null; this.pendingSeek=-1;
     const request = this.nativeRequest;
     this.queue.select(track);
+    this.resolvingSelection = { track, ended };
     this.setTrackMetadata(track.id, track.title, track.artist, track.album, track.durationSeconds);
     this.status = 'buffering'; this.error = ''; this.desiredPlaying = true;
     this.mediaRevision += 1; this.emit(); void this.setMetadata(this.mediaRevision);
@@ -146,6 +153,7 @@ export class PlayerPlugin {
         native.bilimusicOhosResolve(request, JSON.stringify(payload));
       });
       if (request !== this.nativeRequest || accountSession !== this.queue.accountSession || this.queue.find(this.queue.key(track))?.bindingVersion !== track.bindingVersion || !this.queue.find(this.queue.key(track)) || !this.desiredPlaying || this.destroyed) return;
+      this.resolvingSelection = null;
       if (result.skip && result.entryId) {
         const next=this.queue.skip(result.entryId);
         if(next) {await this.advance(1,false,next);} else {await this.control({action:'pause'});}
@@ -164,6 +172,7 @@ export class PlayerPlugin {
         loudnessGainDb:result.loudnessGainDb,automaticResume:result.automaticResume,collectionRef:this.queue.collectionRef,rate:this.rate,volume:this.volume,playing:true,preserveSession:true,accountSession});
     } catch(error) {
       if(request!==this.nativeRequest || !this.desiredPlaying) return;
+      this.resolvingSelection = null;
       if (this.status !== 'error' || !this.error) {
         this.setPlaybackError('无法启动音频，请重新播放', mediaErrorCode((error as BusinessError).code) ?? 'audio_prepare_failed');
       }
@@ -285,7 +294,7 @@ export class PlayerPlugin {
       }
       if (this.sleepingAt > 0 && Date.now() >= this.sleepingAt) {
         this.sleepingAt = 0; this.sleepExpired = true;
-        this.cancelResolution(); this.enqueueControl('pause');
+        this.enqueueControl('pause');
       }
       this.maybeUpgrade();
       this.emit();
@@ -433,7 +442,22 @@ export class PlayerPlugin {
     }
     if (request.plugin === 'ohos-player' && request.command === 'resolved') { this.receiveResolution(JSON.parse(request.payload) as Args); native.tauriOhosPluginResponse(request.id,true,JSON.stringify(new EmptyResult())); return; }
     if (request.plugin === 'ohos-player' && request.command === 'queue') {
-      try { const owner=this.queue.owner,session=this.queue.accountSession; if(this.queue.update(JSON.parse(request.payload) as QueueUpdate) && (owner!==this.queue.owner || session!==this.queue.accountSession || this.pendingResolve!==null && !this.queue.find(this.id))) { const pending=this.pendingResolve!==null; this.cancelResolution(); if(pending){this.desiredPlaying=false;this.status='paused';this.emit();} } native.tauriOhosPluginResponse(request.id,true,JSON.stringify(new EmptyResult())); }
+      try {
+        const owner = this.queue.owner, session = this.queue.accountSession;
+        if (this.queue.update(JSON.parse(request.payload) as QueueUpdate)) {
+          const selection = this.resolvingSelection;
+          const current = selection ? this.queue.find(this.id) : undefined;
+          if (owner !== this.queue.owner || session !== this.queue.accountSession ||
+              (selection && (!current || this.queue.key(current) !== this.queue.key(selection.track) ||
+                current.queueId !== selection.track.queueId || current.bindingVersion !== selection.track.bindingVersion))) {
+            this.cancelResolution();
+            if (selection) { this.desiredPlaying = false; this.status = 'paused'; this.emit(); }
+          } else if (selection && current) {
+            selection.track = current;
+          }
+        }
+        native.tauriOhosPluginResponse(request.id, true, JSON.stringify(new EmptyResult()));
+      }
       catch(error) {native.tauriOhosPluginResponse(request.id,false,JSON.stringify({message:String(error)} as BridgeError));} return;
     }
     if (request.plugin === 'ohos-player' && request.command === 'play') {
@@ -1093,7 +1117,11 @@ export class PlayerPlugin {
     this.mediaAdvancedAt = Date.now();
     this.watchdogPosition = -1;
     this.error = '';
-    if (!player) return;
+    if (!player) {
+      const selection = this.resolvingSelection;
+      if (selection && this.status === 'paused') await this.advance(1, selection.ended, selection.track);
+      return;
+    }
     const mediaRevision = this.mediaRevision, seekRevision = this.seekRevision;
     const owner = this.queue.owner, version = this.queue.version, account = this.queue.accountSession;
     const valid = (): boolean => !this.destroyed && this.player === player && this.desiredPlaying &&
@@ -1122,7 +1150,7 @@ export class PlayerPlugin {
 
   private async control(args: Args): Promise<void> {
     const value = typeof args.value === 'number' ? args.value : 0;
-    if (args.action === 'pause' || args.action === 'stop') this.cancelResolution();
+    if (args.action === 'pause' || args.action === 'stop') this.cancelResolution(args.action === 'pause');
     if (args.action === 'pause' || args.action === 'stop' || args.action === 'resume' || args.action === 'resume-user') {
       this.resumeAfterInterruption = false; this.interruptionRevision += 1;
     }

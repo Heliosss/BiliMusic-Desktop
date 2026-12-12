@@ -1188,6 +1188,56 @@ test('Harmony native queue advances A -> B -> C with no frontend consumer and st
     await h.plugin.destroy()
   }
 })
+test('Harmony resumes the selected track after pausing a background transition without reviving its cancelled request', async () => {
+  const h = setup()
+  try {
+    await h.command('queue', mirror())
+    await h.command('play', {...nativeTracks[0], url: 'http://127.0.0.1:1234/A'})
+    h.player.emit('completed')
+    await drain()
+    const first = h.mock.resolveRequests.at(-1)
+    await h.command('control', {action: 'pause'})
+    assert.equal(h.events.at(-1).status, 'paused')
+    const resuming = h.command('control', {action: 'resume-user'})
+    await drain()
+    const retry = h.mock.resolveRequests.at(-1)
+    assert.notEqual(retry.request, first.request)
+    assert.equal(retry.payload.track.id, nativeTracks[1].id)
+    h.plugin.receiveResolution({request: first.request, data: JSON.stringify({track: nativeTracks[1], url: 'http://127.0.0.1:1234/expired'})})
+    await drain()
+    assert.equal(h.events.at(-1).status, 'buffering')
+    await answer(h, retry.request, nativeTracks[1])
+    assert.equal((await resuming).ok, true)
+    assert.equal(h.events.at(-1).id, nativeTracks[1].id)
+    assert.equal(h.events.at(-1).status, 'playing')
+  } finally {
+    await h.plugin.destroy()
+  }
+})
+
+test('Harmony discards a paused selection on account, owner, occurrence or binding changes', async () => {
+  const tracks = nativeTracks.map((item, index) => ({...item, queueId: 'queue', queueEntryId: 'entry-' + index, bindingVersion: 1}))
+  for (const change of [{accountSession: 'other-account'}, {owner: 'new-webview'}, {tracks: [tracks[0], tracks[2]]}, {tracks: [tracks[0], {...tracks[1], bindingVersion: 2}]}, {currentQueueEntryId: 'other-entry', tracks: [tracks[0], {...tracks[1], queueEntryId: 'other-entry'}]}]) {
+    const h = setup()
+    try {
+      await h.command('queue', mirror(tracks, 'off', 1, {currentQueueEntryId: 'entry-0'}))
+      await h.command('play', {...tracks[0], url: 'http://127.0.0.1:1234/A'})
+      h.player.emit('completed')
+      await drain()
+      assert.equal(h.mock.resolveRequests[0].payload.track.queueEntryId, 'entry-1')
+      await h.command('control', {action: 'pause'})
+      await h.command('queue', mirror(tracks, 'off', 2, {currentQueueEntryId: 'entry-1', ...change}))
+      const resuming = h.command('control', {action: 'resume-user'})
+      await drain()
+      assert.equal(h.mock.resolveRequests.length, 1)
+      await resuming
+      assert.equal(h.events.at(-1).status, 'paused')
+    } finally {
+      await h.plugin.destroy()
+    }
+  }
+})
+
 test('Harmony pause/stop and removal reject late resolutions; harmless queue reordering preserves the current transition', async () => {
   const h = setup()
   try {
