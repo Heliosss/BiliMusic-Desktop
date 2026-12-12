@@ -518,8 +518,7 @@ pub(super) async fn netease_account_read(
     state: &RecommendationState,
     source_id: &str,
     expected_token: &str,
-    path: &str,
-    parameters: std::collections::BTreeMap<String, String>,
+    read: crate::infrastructure::plugins::ApplicationRead,
 ) -> Result<Value, CommandError> {
     let credentials = || {
         let database = state.database()?;
@@ -528,19 +527,24 @@ pub(super) async fn netease_account_read(
             recommendation_store::source_credentials(&connection, source_id)
                 .map_err(CommandError::recommendation)?
                 .ok_or_else(CommandError::recommendation_not_found)?;
-        if source.credential_token != expected_token {
+        if source.provider != "netease" || source.credential_token != expected_token {
             return Err(CommandError::recommendation_source_changed());
         }
-        Ok((music_u, csrf))
+        Ok((source.provider_uid, music_u, csrf))
     };
-    let (music_u, csrf) = credentials()?;
+    let (uid, music_u, csrf) = credentials()?;
+    let (path, parameters) = read
+        .bind_account(Some(&uid))
+        .ok_or_else(CommandError::recommendation_source_changed)?;
     let response = state
         .provider()?
-        .authenticated_form(path, &music_u, &csrf, parameters)
-        .await
-        .map_err(CommandError::netease)?;
-    credentials()?;
-    Ok(response)
+        .authenticated_form(&path, &music_u, &csrf, parameters)
+        .await;
+    // A stale response, including an error, must not describe a replacement login.
+    if credentials()?.0 != uid {
+        return Err(CommandError::recommendation_source_changed());
+    }
+    response.map_err(CommandError::netease)
 }
 
 #[cfg(any(not(feature = "external-desktop-plugins"), test))]

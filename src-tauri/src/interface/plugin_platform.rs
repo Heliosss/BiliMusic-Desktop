@@ -873,6 +873,19 @@ impl Owner {
         diagnostic_event(app, operation, &self.id, &self.version, step, elapsed, None);
     }
 
+    pub(super) fn allows_service_read(&self, route: &str, provider: Option<&str>) -> bool {
+        let permits = |name: &str, field: &str, value: &str| {
+            self.grants
+                .iter()
+                .find(|grant| grant.name == name)
+                .and_then(|grant| grant.scope.as_ref())
+                .and_then(|scope| scope[field].as_array())
+                .is_some_and(|entries| entries.iter().any(|entry| entry.as_str() == Some(value)))
+        };
+        permits("accounts.request", "routes", route)
+            && provider.is_none_or(|id| permits("accounts.connect", "providers", id))
+    }
+
     pub(super) fn storage_identity(&self) -> (&str, &[Grant]) {
         (&self.digest, &self.grants)
     }

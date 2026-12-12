@@ -54,7 +54,8 @@ pub use private_storage::{LegacyStorage, PrivateStorage, StoragePatch, StorageRo
 pub use schema::Platform;
 pub(crate) use schema::{stable_version as stable_plugin_version, valid_id as valid_plugin_id};
 pub use service::{
-    ApplicationRouteKind, ServiceAuth, ServiceDescriptor, application_service_route,
+    ApplicationRead, ApplicationRouteKind, RouteError, ServiceAuth, ServiceDescriptor,
+    application_service_route,
 };
 pub use settings::{Configuration, SettingsSnapshot, SettingsUpdate};
 pub use statistics::{MarketStats, Rated};

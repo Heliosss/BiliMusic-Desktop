@@ -21,6 +21,14 @@ export function readTrackRevision(session: PluginSession, kind: 'metadataRevisio
   return version
 }
 
+function artistNames(value: unknown) {
+  const artists: unknown[] = Array.isArray(value) ? value : [value]
+  return artists
+    .slice(0, MUSIC_LIMITS.artists)
+    .map(part => (typeof part === 'string' ? part : dataAt(part, 'name')))
+    .filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
+}
+
 export function rememberExternalSongs(session: PluginSession, connection: string, provider: string, data: unknown, fields: MusicRecordFields) {
   const first = (value: unknown, paths: string[]) => paths.map(path => dataAt(value, path)).find(item => item !== undefined && item !== null)
   const rows = first(data, fields.lists)
@@ -31,7 +39,7 @@ export function rememberExternalSongs(session: PluginSession, connection: string
   const items: unknown[] = rows.slice(0, 500)
   for (const item of items) {
     if (!item || typeof item !== 'object') continue
-    const id = dataAt(item, 'id')
+    const id = first(item, fields.id ?? ['id'])
     if (typeof id !== 'string' && typeof id !== 'number') continue
     const songId = String(id)
     const title = first(item, fields.title)
@@ -40,13 +48,7 @@ export function rememberExternalSongs(session: PluginSession, connection: string
     const album = first(item, fields.album)
     const cover = first(item, fields.cover)
     const duration = first(item, fields.durationMs)
-    const artistList = first(item, fields.artists)
-    const artists = Array.isArray(artistList)
-      ? artistList
-          .slice(0, MUSIC_LIMITS.artists)
-          .map(part => (typeof part === 'string' ? part : dataAt(part, 'name')))
-          .filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
-      : []
+    const artists = artistNames(first(item, fields.artists))
     const coverUrl = typeof cover === 'string' ? cover.trim().replace(/^(?:http:)?(?=\/\/[^/]+\/)/i, 'https:') : undefined
     // A live provider result can refresh an existing song; keep the newest rows when pruning.
     byId.delete(songId)

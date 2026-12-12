@@ -87,3 +87,24 @@ test('the resource gateway refuses unapproved routes, arbitrary arguments, and s
 })
 
 globalThis.extensionServiceProbe = async () => null
+
+test('built-in services preserve the feed page without accepting unlisted queries, params or bodies', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'extensionServiceProbe', async (...args) => {
+    calls.push(args)
+    return {status: 200, data: {}}
+  })
+  const route = 'bilibili.personalized-feed'
+  const session = new PluginSession('app', {id: 'test.author'}, [{name: 'accounts.request', scope: {routes: [route]}}])
+  const ref = session.handle('connection', {provider: 'bilibili', session: 'valid'})
+  const payload = {route, connection: ref}
+  for (const extra of [{query: {url: 'https://example.org/'}}, {params: {ps: 100}}, {body: {}}, {body: null}]) {
+    await assert.rejects(request(session, {...payload, ...extra}), {code: 'permission_denied'})
+  }
+  await assert.rejects(request(session, {...payload, query: {page: 1.5}}), {code: 'invalid_argument'})
+  await request(session, {...payload, query: {page: 5}})
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'extension_service')
+  assert.equal(calls[0][1].page, 5)
+  assert.equal(calls[0][1].session, 'valid')
+})
