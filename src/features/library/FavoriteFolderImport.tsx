@@ -30,8 +30,9 @@ export function FavoriteFolderImport({
   const client = useQueryClient()
   const epoch = accountEpoch()
   const account = useQuery({queryKey: accountKeyAt(epoch, 'account'), queryFn: getAccountProfile, enabled: active})
+  const userId = account.data?.userId
   const folders = useQuery({
-    queryKey: accountKeyAt(epoch, 'bili-favorites', account.data?.userId),
+    queryKey: accountKeyAt(epoch, 'bili-favorites', userId),
     queryFn: getFavoriteFolders,
     // Folders can be created on Bilibili while this tab is closed.
     staleTime: 0,
@@ -53,6 +54,36 @@ export function FavoriteFolderImport({
       alive.current = false
     }
   }, [])
+
+  // Switching to a browser on Windows can blur the WebView without hiding it.
+  // Consume one return event even when both visibility and focus change.
+  useEffect(() => {
+    if (!active || busy || !account.data?.loggedIn) return
+    let away = document.hidden
+    let generation = 0
+    const leave = () => {
+      away = true
+      generation++
+    }
+    const resume = () => {
+      if (!away || document.hidden || saving.current || epoch !== accountEpoch()) return
+      away = false
+      const current = {queryKey: accountKeyAt(epoch, 'bili-favorites', userId), exact: true, type: 'active' as const}
+      // Refetch alone can reuse the very first read started before we left.
+      const returning = generation
+      void client.cancelQueries(current).then(() => (returning === generation && !saving.current && epoch === accountEpoch() ? client.refetchQueries(current) : undefined))
+    }
+    const visibility = () => (document.hidden ? leave() : resume())
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      leave()
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [active, busy, account.data?.loggedIn, epoch, userId, client])
 
   const rows = folders.data || []
   const chosen = rows.filter(folder => selected.has(folder.id))
