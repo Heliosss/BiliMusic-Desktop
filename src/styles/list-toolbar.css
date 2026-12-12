@@ -1,6 +1,7 @@
 /* Library controls share sizing and spacing across tabs and the desktop sidebar. */
 .playlist-sticky-toolbar { display:flow-root;min-width:0; }
-.playlist-sticky-toolbar,.downloads-toolbar { position:sticky;top:var(--playlist-toolbar-top,0px);z-index:var(--layer-toolbar);background:var(--playlist-toolbar-background,var(--base)); }
+/* Sticky offsets start inside the scroller’s top padding. Keep that space only before scrolling. */
+.playlist-sticky-toolbar,.downloads-toolbar { position:sticky;top:calc(var(--playlist-toolbar-top,0px) - var(--list-scroll-inset,0px));z-index:var(--layer-toolbar);background:var(--playlist-toolbar-background,var(--base)); }
 .library-toolbar-icons { --library-icon-target:36px;display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:none;min-width:0; }
 .library-toolbar-icons>.action-menu-trigger,
 .library-toolbar-icons>.locate-current-button,
