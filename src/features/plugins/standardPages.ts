@@ -30,6 +30,25 @@ function validIcon(owner: IconOwner, icon?: IconReference) {
   return !icon || icon.kind === 'host' || Boolean(owner.iconDocuments?.[icon.id] && owner.manifest.contributes?.icons?.some(it => it.id === icon.id))
 }
 
+// A passive, titled introduction before a track list on a pushed route.
+// Ordinary rows, square cover art and interactive controls keep their layout.
+export function isDetailHeader(tree: StandardSession['tree'], nested: boolean) {
+  if (!nested || tree.roots.length !== 2 || tree.model(tree.roots[1])?.component !== 'TrackList') return false
+  const row = tree.row(tree.roots[0])
+  if (row?.value.component !== 'Stack' || row.value.props.direction !== 'row') return false
+  if (row.children.length === 2) {
+    const image = tree.model(row.children[0])
+    if (image?.component !== 'Artwork' || image.props.shape !== 'avatar') return false
+  } else if (row.children.length !== 1) return false
+  const copy = tree.row(row.children[row.children.length - 1])
+  if (copy?.value.component !== 'Stack' || copy.value.props.direction !== 'column') return false
+  if (!copy.children.length || copy.children.length > 2) return false
+  return copy.children.every((id, index) => {
+    const text = tree.model(id)
+    return text?.component === 'Text' && text.props.tone === (index ? 'secondary' : 'primary')
+  })
+}
+
 export class StandardPage {
   readonly id = requireRandomUuid()
   readonly runtime: StandardSession
@@ -87,6 +106,9 @@ export class StandardPage {
   }
   remember(key: 'expanded' | 'selected', value?: string) {
     this.memory[key] = value
+  }
+  get hasParent() {
+    return this.history.length > 0
   }
   get visible() {
     return this.alive && this.active

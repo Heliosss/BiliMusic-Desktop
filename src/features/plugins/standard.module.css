@@ -64,7 +64,7 @@
   color: var(--danger);
 }
 .text[data-tone='secondary'] {
-  font-size: 0.875rem;
+  font-size: var(--text-14);
 }
 .text[data-tone='primary'] {
   font-weight: 600;
@@ -72,6 +72,7 @@
 .text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--standard-lines, unset);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
@@ -94,6 +95,63 @@
 }
 .stack[data-direction='row'] > .media[data-shape='avatar'] + .stack {
   flex: 1 1 0%;
+}
+.page[data-detail-header] > .stack:first-child {
+  --portrait: 100px;
+  flex-wrap: nowrap;
+  padding: 12px 10px 24px;
+}
+.page[data-detail-header] > .stack:first-child > .media[data-shape='avatar'] {
+  flex: none;
+  width: var(--portrait);
+  height: var(--portrait);
+}
+.page[data-detail-header] > .stack:first-child > .media + .stack {
+  margin-left: 20px;
+}
+.page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+  -webkit-line-clamp: 2;
+  font-size: var(--text-28);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='secondary'] {
+  margin-top: 8px;
+  font-size: var(--text-15);
+  line-height: 1.55;
+  max-width: 36em;
+}
+@media (max-width: 560px) {
+  .page[data-detail-header] > .stack:first-child {
+    --portrait: 96px;
+    flex-direction: column;
+    padding: 8px 6px 22px;
+    text-align: center;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack {
+    align-items: center;
+  }
+  .page[data-detail-header] > .stack:first-child > .media + .stack {
+    flex: none;
+    margin: 12px 0 0;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='secondary'] {
+    margin-top: 6px;
+    max-width: 19em;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+    max-width: 10em;
+  }
+}
+@media (max-width: 360px) {
+  .page[data-detail-header] > .stack:first-child {
+    --portrait: 88px;
+    padding: 4px 6px 18px;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+    font-size: var(--text-25);
+  }
 }
 .media .cover {
   position: absolute;

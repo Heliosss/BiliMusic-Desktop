@@ -19,7 +19,7 @@ const {outputFiles} = await build({
     }
   ]
 })
-const {openStandard, useStandardPages, backEmbeddedView, useEmbeddedExtensionView, PluginSession} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const {isDetailHeader, openStandard, useStandardPages, backEmbeddedView, useEmbeddedExtensionView, PluginSession} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 async function setup(t, dispatch, navigation = 'push') {
   const session = new PluginSession('session', {id: 'example'}, [{name: 'views.open'}])
@@ -60,11 +60,13 @@ test('standard page restores local state on first back and exits only at root', 
   page.remember('expanded', 'first')
   await press()
   assert.equal(current(), 'Detail')
+  assert.ok(page.hasParent)
   assert.equal(page.memory.anchor, undefined)
   assert.equal(page.memory.input.size, 0)
   backEmbeddedView(true)
   await tick()
   assert.equal(current(), 'Home')
+  assert.equal(page.hasParent, false)
   assert.equal(page.memory.anchor, 1234)
   assert.equal(page.memory.input.get('title'), 'text')
   assert.equal(page.memory.expanded, 'first')
@@ -118,4 +120,25 @@ test('empty or failed actions never add a level, and stopping a plugin invalidat
   await request
   assert.equal(useEmbeddedExtensionView.getState().current, undefined)
   assert.equal(useStandardPages.getState().pages.length, 0)
+})
+
+test('only a passive avatar and title group above a nested track list becomes a detail heading', () => {
+  const node = (component, props = {}, children = []) => ({value: {component, props}, children})
+  const rows = [node('Stack', {direction: 'row'}, [2, 3]), node('TrackList'), node('Artwork', {shape: 'avatar'}), node('Stack', {direction: 'column'}, [4, 5]), node('Text', {tone: 'primary'}), node('Text', {tone: 'secondary'}), node('Button')]
+  const tree = {roots: [0, 1], row: id => rows[id], model: id => rows[id].value}
+  assert.equal(isDetailHeader(tree, false), false)
+  assert.equal(isDetailHeader(tree, true), true)
+  rows[2].value.props.shape = 'cover'
+  assert.equal(isDetailHeader(tree, true), false)
+  rows[0].children = [3]
+  assert.equal(isDetailHeader(tree, true), true)
+  rows[3].children = [4]
+  assert.equal(isDetailHeader(tree, true), true)
+  rows[3].children = [4, 6]
+  assert.equal(isDetailHeader(tree, true), false)
+  rows[3].children = [5]
+  assert.equal(isDetailHeader(tree, true), false)
+  rows[3].children = [4]
+  tree.roots = [0, 6]
+  assert.equal(isDetailHeader(tree, true), false)
 })

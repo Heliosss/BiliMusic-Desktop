@@ -3,7 +3,7 @@ import {ActionMenu} from '../../shared/ActionMenu'
 import {ListSkeleton} from '../../shared/ListSkeleton'
 import {Artwork} from '../../shared/Artwork'
 import {ResourceIcon} from '../../shared/icons'
-import {useStandardPages, type StandardPage} from './standardPages'
+import {isDetailHeader, useStandardPages, type StandardPage} from './standardPages'
 import {ContentList} from './ContentList'
 import css from './standard.module.css'
 
@@ -37,7 +37,7 @@ function Frame({page, id}: Readonly<Target>) {
       )
     case 'Text':
       return (
-        <span className={css.text} data-tone={value.props.tone} style={{WebkitLineClamp: value.props.lines}}>
+        <span className={css.text} data-tone={value.props.tone} style={{'--standard-lines': value.props.lines} as CSSProperties}>
           {value.props.value}
         </span>
       )
@@ -152,6 +152,12 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
     useCallback(fn => tree.subscribe(0, fn), [tree]),
     () => tree.roots
   )
+  const nested = page.hasParent
+  // The header can change via a descendant patch with an unchanged root list.
+  const detail = useSyncExternalStore(
+    useCallback(fn => (nested ? tree.subscribe('commit', fn) : () => {}), [tree, nested]),
+    () => isDetailHeader(tree, nested)
+  )
   useLayoutEffect(() => {
     const target = host.current
     if (!target) return
@@ -176,7 +182,7 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
     }
   }, [page, loading, route])
   return (
-    <div className={'stage-scroll ' + css.page} ref={host} data-virtual-scroll="" aria-label={page.declaration.title} aria-busy={loading}>
+    <div className={'stage-scroll ' + css.page} ref={host} data-detail-header={detail || undefined} data-virtual-scroll="" aria-label={page.declaration.title} aria-busy={loading}>
       {loading && <Skeleton variant={page.declaration.skeleton} />}
       {error && (
         <div className={css.status} role="alert">
