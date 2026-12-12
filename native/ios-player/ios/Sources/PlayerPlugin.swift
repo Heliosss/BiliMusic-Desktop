@@ -41,6 +41,28 @@ struct ControlArgs: Decodable {
     let theme: String?
 }
 
+struct PlayNextEntry: Decodable {
+    let id: String
+    let ticket: Int64
+}
+
+struct QueueArgs: Decodable {
+    let currentQueueEntryId: String?
+    let offlineOnly: Bool?
+    let accountSession: String?
+    let version: Int64?
+    let owner: String?
+    let entryOrigins: [String: [String]]?
+    let entryOrder: [String]?
+    let playNextEntries: [PlayNextEntry]?
+    let tracks: [QueueTrack]
+    let repeatMode: String
+    let shuffled: Bool
+    let autoResume: Bool?
+    let resumeThresholdSeconds: Double?
+    let collectionPlayback: Bool?
+}
+
 struct SecretArgs: Decodable {
     let key: String
     let value: String?
@@ -60,6 +82,45 @@ struct ListenerArgs: Decodable { let event: String
 
 struct RemoveListenerArgs: Decodable { let event: String
     let channelId: UInt64
+}
+
+struct ResolveRequest: Encodable {
+    let diagnosticId: String?
+    let initialErrorCode: String?
+    let offlineOnly: Bool
+    let visibilityScopes: [String]
+    let accountSession: String?
+    let profile: String
+    let track: QueueTrack
+    let restart: Bool
+    let autoResume: Bool
+    let resumeThresholdSeconds: Double
+    let collectionPlayback: Bool
+    let refresh: Bool
+    let position: Double?
+    let subtitles: Bool
+    let subtitleLanguage: String
+    let subtitleRevision: Int
+}
+
+struct ResolvedTrack: Decodable {
+    let skip: Bool?
+    let loudnessGainDb: Double?
+    let url: String?
+    let track: QueueTrack?
+    let error: String?
+    let errorCode: String?
+    let upgradeUrl: String?
+    let automaticResume: AutomaticResumePolicy?
+    let position: Double?
+    let entryId: String?
+    let parts: [QueueTrack]?
+    let lyrics: NativeSavedLyrics?
+    let kind: String?
+    let id: String?
+    let timeline: NativeSavedLyrics?
+    let subtitleRevision: Int?
+    let accountSession: String?
 }
 
 @_silgen_name("bilimusic_ios_diagnostic_exit")
@@ -237,11 +298,6 @@ class PlayerPlugin: Plugin {
     private var artworkTask: URLSessionDataTask?
     private var artworkURL: String?
     private var artwork: MPMediaItemArtwork?
-    private var widgetResume: WidgetResume?
-    private lazy var playbackWidget = PlaybackWidgetPublisher(
-        current: { [weak self] in self?.widgetPlayback },
-        perform: { [weak self] in self?.widgetCommand($0) ?? false }
-    )
     private var nowPlayingScheduled = false
     private var lastNowPlayingAt: TimeInterval = 0
     private var lastNowPlayingPosition: Double = 0
@@ -256,7 +312,6 @@ class PlayerPlugin: Plugin {
         self.webview = webview
         playerWindow = PlayerWindow(webview: webview)
         activePlayer = self
-        _ = playbackWidget
         player.automaticallyWaitsToMinimizeStalling = true
         observePlayer()
         let center = NotificationCenter.default
@@ -659,8 +714,6 @@ class PlayerPlugin: Plugin {
                 return [track]
             }.filter { seen.insert($0.queueKey).inserted }
             queueCursor = args.currentQueueEntryId
-            widgetResume = state.id == nil ? args.widgetResume : nil
-            if let track = widgetResumeTrack, PlaybackWidgetModel.file != nil { prepareArtwork(for: track) }
             if nativeResolutionPending, replacedOwner || !tracks.contains(where: {
                 $0.queueKey == state.track?.queueKey && $0.bindingVersion == state.track?.bindingVersion
             }) {
@@ -693,7 +746,6 @@ class PlayerPlugin: Plugin {
         onMain { [self] in
             switch args.action {
             case "prepare":
-                widgetResume = nil
                 cancelResumeSeek()
                 pendingUpgrade = nil
                 cancelSourceSwitch()
@@ -1549,8 +1601,6 @@ class PlayerPlugin: Plugin {
         artworkURL = nil
         artwork = nil
         systemMedia.info.nowPlayingInfo = nil
-        widgetResume = nil
-        playbackWidget.update(nil)
         updateRemoteTrackCommands()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         publish()
@@ -1801,9 +1851,6 @@ class PlayerPlugin: Plugin {
     }
 
     private func writeNowPlaying() {
-        playbackWidget.update(artwork, position: widgetResume?.position ?? state.position,
-                              duration: widgetResumeTrack?.durationSeconds ?? state.duration,
-                              rate: state.advancing ? Double(playbackRate) : 0)
         updateRemoteTrackCommands()
         guard let id = state.id else { return }
         lastNowPlayingAt = ProcessInfo.processInfo.systemUptime
@@ -1954,7 +2001,6 @@ class PlayerPlugin: Plugin {
             fail("播放账号已变更，请重新播放", code: "account_changed")
             return
         }
-        widgetResume = nil
         let account = playbackAccount ?? queueSession
         resolutionSeekPosition = nil
         cancelResumeSeek()
@@ -2324,57 +2370,8 @@ class PlayerPlugin: Plugin {
             queue: .main
         ) { [weak self] note in self?.interrupted(note) })
     }
-}
 
-private extension PlayerPlugin {
-    var widgetResumeTrack: QueueTrack? {
-        guard let item = widgetResume, state.id == nil, let track = tracks.first(where: {
-            $0.id == item.id && $0.queueEntryId == queueCursor
-        }), track.bindingStatus == nil || track.bindingStatus == "ready" else { return nil }
-        return track
-    }
-
-    var widgetPlayback: WidgetPlayback? {
-        guard activePlayer === self, let account = queueSession, !account.isEmpty,
-              let track = state.id == nil ? widgetResumeTrack : state.track else { return nil }
-        let recent = state.id == nil
-        guard recent || (track.id == state.id && playbackAccount == account) else { return nil }
-        return WidgetPlayback(
-            account: account, session: listeningSession, sourceRevision: generation,
-            queueOwner: queueOwner, queueVersion: queueVersion, title: track.title, artist: track.artist ?? "",
-            playing: !recent && (desiredPlaying || resumeSeekPending),
-            canSkip: !recent && canSkipTrackFromSystem, recent: recent
-        )
-    }
-
-    func widgetCommand(_ command: WidgetTransport) -> Bool {
-        guard let current = widgetPlayback, current.accepts(command), let raw = currentProfile() else { return false }
-        defer { freeProfile(raw) }
-        let owner = String(cString: raw)
-        if current.recent {
-            guard let track = widgetResumeTrack, let item = widgetResume, command == .play else { return false }
-            profile = owner
-            playbackAccount = queueSession
-            widgetResume = nil
-            collectionRef = item.collectionRef
-            userVolume = Float(min(1, max(0, item.volume)))
-            playbackRate = Float(min(2, max(0.75, item.rate)))
-            resolve(track, position: max(0, item.position))
-        } else {
-            guard owner == profile else { return false }
-            switch command {
-            case .play: resume(userRequested: true)
-            case .pause: pause()
-            case .previous: skipTrackFromSystem(-1)
-            case .next: skipTrackFromSystem(1)
-            case .toggle: return false
-            }
-        }
-        nowPlaying()
-        return true
-    }
-
-    func bindRemoteCommands() {
+    private func bindRemoteCommands() {
         guard remoteTargets.isEmpty else { return }
         if #unavailable(iOS 16.0) {
             UIApplication.shared.beginReceivingRemoteControlEvents()
@@ -2411,21 +2408,25 @@ private extension PlayerPlugin {
         updateRemoteTrackCommands()
     }
 
-    var canSkipTrackFromSystem: Bool {
+    private var canSkipTrackFromSystem: Bool {
         guard let id = state.id else { return false }
         return tracks.count > 1 || (tracks.count == 1 && tracks[0].id != id)
     }
 
-    func skipTrackFromSystem(_ direction: Int) {
+    private func skipTrackFromSystem(_ direction: Int) {
         guard canSkipTrackFromSystem else { return }
         advance(direction)
     }
 
-    func updateRemoteTrackCommands() {
+    private func updateRemoteTrackCommands() {
         let enabled = canSkipTrackFromSystem
         let center = systemMedia.commands
-        if center.nextTrackCommand.isEnabled != enabled { center.nextTrackCommand.isEnabled = enabled }
-        if center.previousTrackCommand.isEnabled != enabled { center.previousTrackCommand.isEnabled = enabled }
+        if center.nextTrackCommand.isEnabled != enabled {
+            center.nextTrackCommand.isEnabled = enabled
+        }
+        if center.previousTrackCommand.isEnabled != enabled {
+            center.previousTrackCommand.isEnabled = enabled
+        }
     }
 }
 

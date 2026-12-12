@@ -5,7 +5,6 @@ import {readdir, cp, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {prepareWidget} from './ios-widget.mjs'
 const root = new URL('../src-tauri/gen/apple/', import.meta.url)
 const matches = []
 async function find(dir) {
@@ -60,5 +59,4 @@ await writeFile(
     2
   )
 )
-await prepareWidget(root)
 console.log('iOS app icons and launch screen prepared.')

@@ -28,8 +28,6 @@ function projectOccurrences(q: EntryQueue, origins: Record<string, string[]> = {
   }
 }
 
-export type WidgetResume = {id: string; position: number; volume: number; rate: number; collectionRef?: string}
-
 let version = 0
 const owner = `${Date.now()}-${Math.random().toString(36).slice(2)}`
 export async function nativeQueueEnvelope(
@@ -37,7 +35,7 @@ export async function nativeQueueEnvelope(
   repeatMode: string,
   shuffled: boolean,
   threshold: ResumeThreshold,
-  source?: {widgetResume?: WidgetResume; occurrences?: EntryQueue; offlineOnly?: boolean; collectionRef?: string; kind: string; entryOrigins?: Record<string, string[]>; entryOrder?: string[]; playNextEntries?: PlayNextEntry[]}
+  source?: {occurrences?: EntryQueue; offlineOnly?: boolean; collectionRef?: string; kind: string; entryOrigins?: Record<string, string[]>; entryOrder?: string[]; playNextEntries?: PlayNextEntry[]}
 ) {
   const epoch = accountEpoch(),
     currentVersion = ++version
@@ -56,7 +54,6 @@ export async function nativeQueueEnvelope(
     collectionPlayback: Boolean(source?.collectionRef) || source?.kind === 'season',
     collectionRef: source?.collectionRef,
     ...(source?.offlineOnly ? {offlineOnly: true} : {}),
-    ...(source?.widgetResume && {widgetResume: source.widgetResume}),
     accountSession,
     version: currentVersion,
     owner

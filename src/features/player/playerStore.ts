@@ -1782,30 +1782,7 @@ const syncNativeQueue: typeof nativeQueueWriter = async (tracks, mode, shuffled,
     for (const part of offlineEntries(track)) {
       entryOrigins[part.id] ??= entryOrigins[track.id] ?? ['']
     }
-  // Expose only the selected, paused row from the existing restored queue. Native
-  // controls validate both the account and occurrence before an explicit resume.
-  const restore = isIOS && state.status === 'paused' && !accountResetting && !state.sleep.expired && !state.sleep.deadline
-  const widgetResume =
-    restore && state.current
-      ? {
-          id: state.current.id,
-          position: state.progressSeconds,
-          volume: state.muted ? 0 : state.volume,
-          rate: state.rate,
-          collectionRef: source?.collectionRef
-        }
-      : undefined
-  return nativeQueueWriter(tracks, mode, shuffled, threshold, {
-    ...source,
-    ...(widgetResume && {widgetResume}),
-    kind: source?.kind ?? 'video',
-    title: source?.title ?? '',
-    occurrences: state.occurrences,
-    entryOrigins,
-    playNextEntries: state.playNextEntries,
-    entryOrder: queueEntryOrder(base),
-    offlineOnly: useOfflinePlayback.getState().offline
-  })
+  return nativeQueueWriter(tracks, mode, shuffled, threshold, {...source, kind: source?.kind ?? 'video', title: source?.title ?? '', occurrences: state.occurrences, entryOrigins, playNextEntries: state.playNextEntries, entryOrder: queueEntryOrder(base), offlineOnly: useOfflinePlayback.getState().offline})
 }
 function reorderVisibleBase(state: PlayerState, queue: Track[]) {
   const base = state.queueBase ?? state.queue
