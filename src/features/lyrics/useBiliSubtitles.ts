@@ -42,13 +42,21 @@ export function useBiliSubtitles() {
   return state.scope === subtitleScope(source) ? state : {...state, active: false, busy: false, lines: undefined, choice: undefined, choices: [], message: ''}
 }
 
+// The controller remains mounted while switching between the main and mini players.
+// Both render the same account-scoped snapshot, including edits to timing and selection.
+export function useStoredPlaybackLyrics(trackId: string | undefined, epoch = accountEpoch()) {
+  const offline = useOfflinePlayback(player => player.offline)
+  const queryKey = accountKeyAt(epoch, 'subtitle-stored-lyrics', trackId)
+  const saved = useQuery({queryKey, queryFn: () => getStoredLyrics(trackId!, offline), enabled: inDesktopShell && Boolean(trackId), networkMode: 'always', retry: false})
+  const lyrics = useMemo(() => (saved.data ? storedLyricLines(saved.data) : []), [saved.data])
+  return {offline, queryKey, saved, lyrics}
+}
+
 export function SubtitleController() {
   const current = usePlayerStore(player => player.current)
   const [epoch, setEpoch] = useState(accountEpoch)
   const client = useQueryClient()
-  const offline = useOfflinePlayback(player => player.offline)
-  const queryKey = accountKeyAt(epoch, 'subtitle-stored-lyrics', current?.id)
-  const saved = useQuery({queryKey, queryFn: () => getStoredLyrics(current!.id, offline), enabled: inDesktopShell && Boolean(current), networkMode: 'always', retry: false})
+  const {offline, queryKey, saved, lyrics} = useStoredPlaybackLyrics(current?.id, epoch)
   useEffect(() => {
     const change = () => setEpoch(accountEpoch())
     const update = (event: Event) => {
@@ -68,7 +76,6 @@ export function SubtitleController() {
       window.removeEventListener('bilimusic-lyric-bias', update)
     }
   }, [client, epoch, current?.id])
-  const lyrics = useMemo(() => (saved.data ? storedLyricLines(saved.data) : []), [saved.data])
   const subtitles = useSubtitleSession(current?.source, lyrics, saved.isLoading, offline)
   useAutoLyricAlignment({
     track: current,

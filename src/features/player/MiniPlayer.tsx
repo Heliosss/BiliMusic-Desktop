@@ -1,19 +1,15 @@
 import {EntryList} from './EntryList'
-import {accountQueryKey} from '../../services/queryKeys'
-import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {useEffect, useRef, useState} from 'react'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {Captions, Heart, ListMusic, Maximize2, Pause, Play, SkipBack, SkipForward, Volume2, X} from '../../shared/icons'
-import {getStoredLyrics, inDesktopShell} from '../../services/desktopApi'
-import type {StoredLyrics} from '../../domain/lyrics'
+import {inDesktopShell} from '../../services/desktopApi'
 import {setMiniPlayerPanel} from '../../services/immersiveWindow'
-import {parseLrc} from '../../domain/lrc'
 import {lyricAt} from '../../domain/lyricTimeline'
 import {Artwork} from '../../shared/Artwork'
 import {RangeControl} from '../../shared/RangeControl'
 import {useMarquee} from '../../shared/useMarquee'
 import {formatDuration, formatTrackDuration} from '../../shared/time'
-import {useBiliSubtitles} from '../lyrics/useBiliSubtitles'
+import {useBiliSubtitles, useStoredPlaybackLyrics} from '../lyrics/useBiliSubtitles'
 import {usePlayerStore} from './playerStore'
 import {useVolumeWheel} from './useVolumeWheel'
 
@@ -169,20 +165,10 @@ function MiniLyric({visible}: {readonly visible: boolean}) {
   const track = usePlayerStore(state => state.current)
   const position = usePlayerStore(state => state.progressSeconds)
   const subtitles = useBiliSubtitles()
-  const client = useQueryClient()
-  const stored = useQuery({queryKey: accountQueryKey('mini-lyrics', track?.id), queryFn: () => getStoredLyrics(track!.id), enabled: visible && !!track && inDesktopShell, networkMode: 'always', staleTime: 60000})
-  useEffect(() => {
-    const update = (event: Event) => {
-      const value = (event as CustomEvent<StoredLyrics>).detail
-      if (value?.trackId === track?.id) client.setQueryData(accountQueryKey('mini-lyrics', track?.id), value)
-    }
-    window.addEventListener('bilimusic-lyrics-updated', update)
-    return () => window.removeEventListener('bilimusic-lyrics-updated', update)
-  }, [track?.id, client])
-  const matched = useMemo(() => (stored.data ? parseLrc(stored.data.rawText) : []), [stored.data])
+  const {saved, lyrics} = useStoredPlaybackLyrics(visible ? track?.id : undefined)
   const captions = subtitles.active ? subtitles.lines : undefined
-  const lines = captions ?? matched
-  const bias = captions ? 0 : (stored.data?.biasMs ?? 0)
+  const lines = captions ?? lyrics
+  const bias = captions ? 0 : (saved.data?.biasMs ?? 0)
   const line = visible ? lines[lyricAt(lines, position * 1000 - bias)]?.text : undefined
   return <MarqueeText text={line || (track ? track.artist || '歌手未知' : '选择歌曲，开始聆听')} />
 }
