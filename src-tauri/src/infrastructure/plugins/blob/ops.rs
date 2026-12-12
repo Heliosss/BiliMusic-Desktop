@@ -14,7 +14,11 @@ use super::params::{
     MAX_KEY_BYTES, MAX_LEASES, MAX_OBJECTS, MAX_QUOTA_BYTES, MAX_READ_BYTES, MAX_WRITE_BYTES,
     UPLOAD_TTL_MS,
 };
-use super::{BlobError, BlobStorage, tree};
+use super::{
+    BlobError, BlobStorage,
+    audit::{self, BlobAuditEntry},
+    tree,
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -987,6 +991,14 @@ impl BlobStorage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(BlobError::Database)?;
         let now = now_ms();
+        let previous: Option<u64> = transaction
+            .query_row(
+                "SELECT limit_bytes FROM blob_quota WHERE plugin_id = ?1",
+                [plugin_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(BlobError::Database)?;
         transaction
             .execute(
                 "INSERT INTO blob_quota (plugin_id, limit_bytes, used_bytes, object_count, updated_at)
@@ -1000,6 +1012,13 @@ impl BlobStorage {
         evict_cache(&transaction, plugin_id, limit, None, 0, 0, now)?;
         let used = used_bytes(&transaction, plugin_id)?;
         sync_quota(&transaction, plugin_id, limit, used, now)?;
+        if previous != Some(limit) {
+            audit::record(
+                &transaction,
+                &BlobAuditEntry::grant(plugin_id, previous, limit),
+            )
+            .map_err(BlobError::Database)?;
+        }
         transaction.commit().map_err(BlobError::Database)?;
         self.current_usage(plugin_id)
     }
@@ -1040,6 +1059,8 @@ impl BlobStorage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(BlobError::Database)?;
         let chunks = tree::index(&transaction, Some(plugin_id))?;
+        let removed_bytes = used_bytes(&transaction, plugin_id)?;
+        let removed_objects = object_count(&transaction, plugin_id)?;
         let uploads: Vec<String> = {
             let mut statement = transaction
                 .prepare("SELECT id FROM blob_upload WHERE plugin_id = ?1")
@@ -1068,6 +1089,13 @@ impl BlobStorage {
         if keep_quota {
             let limit = quota_limit(&transaction, plugin_id)?;
             sync_quota(&transaction, plugin_id, limit, 0, now_ms())?;
+        }
+        if removed_bytes > 0 || removed_objects > 0 {
+            audit::record(
+                &transaction,
+                &BlobAuditEntry::cleanup(plugin_id, removed_bytes, removed_objects, keep_quota),
+            )
+            .map_err(BlobError::Database)?;
         }
         transaction.commit().map_err(BlobError::Database)?;
         for id in uploads {
@@ -1709,6 +1737,73 @@ mod tests {
             ["b"]
         );
         assert!(page.next.is_none());
+    }
+
+    #[test]
+    fn grants_and_cleanup_are_audited_without_content_or_paths() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage
+            .put(
+                "demo.plugin",
+                None,
+                None,
+                write("secret/art", b"hidden payload"),
+            )
+            .unwrap();
+        let granted = 50 * 1024 * 1024;
+        storage.set_quota("demo.plugin", granted).unwrap();
+        storage.clear("demo.plugin").unwrap();
+
+        let diagnostics = storage.diagnostics().unwrap();
+        assert_eq!(diagnostics.audit.len(), 2);
+        let clear = &diagnostics.audit[0];
+        assert_eq!(clear.action, "clear");
+        assert_eq!(clear.plugin_id.as_deref(), Some("demo.plugin"));
+        assert_eq!(clear.bytes, Some(14));
+        assert_eq!(clear.object_count, Some(1));
+        assert_eq!(clear.retained, Some(true));
+        let grant = &diagnostics.audit[1];
+        assert_eq!(grant.action, "grant");
+        // The row already existed with the default limit because the object
+        // was stored before the user granted a larger tier.
+        assert_eq!(grant.old_limit_bytes, Some(DEFAULT_QUOTA_BYTES));
+        assert_eq!(grant.new_limit_bytes, Some(granted));
+        assert_eq!(diagnostics.totals.used_bytes, 0);
+
+        let exported = serde_json::to_string(&diagnostics).unwrap();
+        // The allow-listed export never carries content, keys, hashes or the
+        // filesystem path of the store.
+        assert!(!exported.contains("secret/art"));
+        assert!(!exported.contains("hidden payload"));
+        assert!(!exported.contains(&root.0.display().to_string()));
+    }
+
+    #[test]
+    fn an_uninstall_purge_records_that_the_grant_was_not_retained() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage
+            .put("demo.plugin", None, None, write("art", b"payload"))
+            .unwrap();
+        storage.set_quota("demo.plugin", 50 * 1024 * 1024).unwrap();
+        storage.purge("demo.plugin").unwrap();
+        let diagnostics = storage.diagnostics().unwrap();
+        let purge = &diagnostics.audit[0];
+        assert_eq!(purge.action, "purge");
+        assert_eq!(purge.retained, Some(false));
+        assert_eq!(purge.bytes, Some(7));
+        assert!(diagnostics.plugins.is_empty());
+    }
+
+    #[test]
+    fn diagnostics_do_not_create_a_store_that_was_never_used() {
+        let root = TemporaryRoot::new();
+        let storage = BlobStorage::at(&root.0);
+        let diagnostics = storage.diagnostics().unwrap();
+        assert!(diagnostics.plugins.is_empty());
+        assert!(diagnostics.audit.is_empty());
+        assert!(!root.0.exists());
     }
 
     #[test]

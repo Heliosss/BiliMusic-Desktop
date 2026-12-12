@@ -13,18 +13,21 @@
 //! Frozen limits live in `params`, and the root can move on Windows without
 //! moving `index.sqlite3`, which is why both are addressed separately.
 
+mod audit;
 mod ops;
 mod params;
 mod root;
 mod schema;
 mod tree;
 
+pub(crate) use audit::BlobAuditEntry;
 pub(crate) use ops::now_ms;
 pub(crate) use ops::{BlobOverview, BlobUploadRequest, BlobUsage, BlobWrite};
 pub(crate) use params::TARGET_TOKEN_TTL_MS;
 pub(crate) use root::{BlobLocation, BlobMigrationReport, BlobMigrationTarget};
 
 use rusqlite::Connection;
+use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -62,6 +65,50 @@ pub enum BlobError {
     #[error("当前平台不支持 Blob 根迁移")]
     Unsupported,
 }
+
+/// Sanitized snapshot for support diagnostics. It deliberately has no paths,
+/// keys, hashes, revisions or content: only aggregate counters, the root kind
+/// and the management audit trail are exported.
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobDiagnostics {
+    pub schema_version: u32,
+    pub generated_at_ms: u64,
+    pub root: BlobDiagnosticsRoot,
+    pub totals: BlobDiagnosticsTotals,
+    pub plugins: Vec<BlobOverview>,
+    /// Newest first; at most [`DIAGNOSTIC_AUDIT_ROWS`].
+    pub audit: Vec<BlobAuditEntry>,
+}
+
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobDiagnosticsRoot {
+    pub supported: bool,
+    pub available: bool,
+    /// The configured root differs from the default location. The path itself
+    /// stays in the settings page and is never exported.
+    pub custom: bool,
+    /// An old copy is still on disk and can be deleted from the settings page.
+    pub previous_present: bool,
+    pub migrating: bool,
+}
+
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobDiagnosticsTotals {
+    pub plugins: u64,
+    pub used_bytes: u64,
+    pub physical_bytes: u64,
+    pub object_count: u64,
+}
+
+/// Rows included in the export. Retention still allows up to 1,000; the export
+/// keeps the recent window small enough to paste into a report.
+pub const DIAGNOSTIC_AUDIT_ROWS: u64 = 200;
 
 /// A device-scoped Blob root. One instance exists per installation, not per
 /// account, and account switching never partitions stored objects.
@@ -113,6 +160,44 @@ impl BlobStorage {
         drop(exclusive);
         self.sweep()?;
         Ok(())
+    }
+
+    /// Sanitized support snapshot. Like `overview`, this never creates
+    /// `plugin-blobs/`: an installation that never used Blob reports an empty
+    /// store, not a freshly initialized one.
+    pub fn diagnostics(&self) -> Result<BlobDiagnostics, BlobError> {
+        let location = self.location();
+        let plugins = self.overview()?;
+        let audit = self.audit_entries(DIAGNOSTIC_AUDIT_ROWS)?;
+        // Report the on-disk version: diagnostics never migrate. A store that
+        // was never created reports the version this build would create.
+        let schema_version = if self.index_path().try_exists().map_err(BlobError::Io)? {
+            self.open()?
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .map_err(BlobError::Database)?
+        } else {
+            schema::VERSION
+        };
+        let totals = BlobDiagnosticsTotals {
+            plugins: plugins.len() as u64,
+            used_bytes: plugins.iter().map(|row| row.used_bytes).sum(),
+            physical_bytes: plugins.iter().map(|row| row.physical_bytes).sum(),
+            object_count: plugins.iter().map(|row| row.object_count).sum(),
+        };
+        Ok(BlobDiagnostics {
+            schema_version: schema_version as u32,
+            generated_at_ms: now_ms(),
+            root: BlobDiagnosticsRoot {
+                supported: location.supported,
+                available: location.available,
+                custom: location.root != location.default_root,
+                previous_present: location.previous_root.is_some(),
+                migrating: self.state.migrating(),
+            },
+            totals,
+            plugins,
+            audit,
+        })
     }
 
     pub(super) fn purge_if_present(&self, id: &str) -> Result<(), BlobError> {
@@ -258,6 +343,7 @@ mod tests {
         assert_eq!(
             tables(&connection),
             [
+                "blob_audit",
                 "blob_chunk",
                 "blob_gc",
                 "blob_object",

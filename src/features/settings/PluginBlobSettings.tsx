@@ -2,8 +2,9 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {invoke} from '@tauri-apps/api/core'
 import {type ReactNode, useState} from 'react'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
-import {FolderInput, FolderOpen, HardDrive, LoaderCircle, Trash2} from '../../shared/icons'
+import {Copy, FolderInput, FolderOpen, HardDrive, LoaderCircle, Trash2} from '../../shared/icons'
 import {Select} from '../../shared/Select'
+import {copyText} from '../../shared/copyText'
 import {commandErrorMessage, inDesktopShell} from '../../services/desktopApi'
 import {notifyPluginBlobChanged} from '../plugins/host'
 import {usePluginStore} from '../../services/pluginRegistry'
@@ -15,6 +16,24 @@ type PluginBlobUsage = BlobUsage & {pluginId: string}
 type BlobLocation = {supported: boolean; root: string; defaultRoot: string; previousRoot: string | null; available: boolean}
 type BlobMigrationTarget = {token: string; path: string; copyBytes: number; requiredBytes: number; availableBytes: number}
 type BlobMigrationReport = {copiedBytes: number; chunkCount: number; root: string; previousRoot: string}
+type BlobDiagnostics = {
+  schemaVersion: number
+  generatedAtMs: number
+  root: {supported: boolean; available: boolean; custom: boolean; previousPresent: boolean; migrating: boolean}
+  totals: {plugins: number; usedBytes: number; physicalBytes: number; objectCount: number}
+  plugins: PluginBlobUsage[]
+  audit: {
+    atMs: number
+    action: string
+    pluginId: string | null
+    oldLimitBytes: number | null
+    newLimitBytes: number | null
+    bytes: number | null
+    objectCount: number | null
+    reason: string | null
+    retained: boolean | null
+  }[]
+}
 
 const MIB = 1024 * 1024
 const tiers = [50 * MIB, 100 * MIB, 200 * MIB, 512 * MIB]
@@ -111,6 +130,18 @@ export function PluginBlobSettings() {
       return client.invalidateQueries({queryKey: ['plugin-blob-overview']})
     }
   })
+  const exportDiagnostics = useMutation({
+    networkMode: 'always',
+    mutationFn: () => invoke<BlobDiagnostics>('plugin_blob_diagnostics'),
+    onSuccess: async report => {
+      try {
+        await copyText(JSON.stringify(report, null, 2))
+        setMessage('诊断已复制。内容不含插件数据、键名、哈希或存储路径。')
+      } catch {
+        setMessage('复制失败，请重试。')
+      }
+    }
+  })
   const clear = useMutation({
     networkMode: 'always',
     mutationFn: (id: string) => invoke<BlobUsage>('plugin_blob_clear', {id}),
@@ -129,8 +160,8 @@ export function PluginBlobSettings() {
   // A cleared plugin leaves the overview; show the placeholder again instead
   // of keeping a selection that no longer has a row.
   const current = rows.find(row => row.pluginId === selected)
-  const busy = grant.isPending || clear.isPending || moving
-  const error = overview.error || grant.error || location.error || pick.error || migrate.error || removePrevious.error || resetLocation.error
+  const busy = grant.isPending || clear.isPending || moving || exportDiagnostics.isPending
+  const error = overview.error || grant.error || location.error || pick.error || migrate.error || removePrevious.error || resetLocation.error || exportDiagnostics.error
   let locationControl: ReactNode = null
   if (place?.supported && !place.available) {
     locationControl = (
@@ -226,6 +257,13 @@ export function PluginBlobSettings() {
             {place.previousRoot && place.available && <small className="plugin-blob-path">旧位置：{place.previousRoot}</small>}
           </div>
         )}
+        <div className="plugin-blob-diagnostics">
+          <small>导出仅含用量汇总、位置状态与管理审计，不含插件数据、键名、哈希或存储路径。</small>
+          <button type="button" className="ui-btn" disabled={busy} onClick={() => exportDiagnostics.mutate()}>
+            {exportDiagnostics.isPending ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            复制诊断信息
+          </button>
+        </div>
         {message && (
           <p className="plugin-blob-message" role="status">
             {message}

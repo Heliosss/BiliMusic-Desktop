@@ -10,7 +10,7 @@ use super::params::{DEFAULT_QUOTA_BYTES, MAX_CHUNK_BYTES, MAX_KEY_BYTES, MAX_NAM
 use rusqlite::{Connection, TransactionBehavior};
 use std::time::Duration;
 
-pub const VERSION: i64 = 3;
+pub const VERSION: i64 = 4;
 
 pub(super) fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     connection.busy_timeout(Duration::from_secs(5))?;
@@ -48,6 +48,29 @@ pub(super) fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
             "ALTER TABLE blob_object ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0;",
         )?;
         transaction.execute_batch("PRAGMA user_version=3;")?;
+        transaction.commit()?;
+    }
+    // Management events are audited separately from the diagnostics journal:
+    // they must survive a restart and be exportable without content. The
+    // retention pass in `audit::record` keeps the table bounded.
+    if version < 4 {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
+            "CREATE TABLE IF NOT EXISTS blob_audit (
+               id INTEGER PRIMARY KEY,
+               at_ms INTEGER NOT NULL CHECK(at_ms >= 0),
+               action TEXT NOT NULL,
+               plugin_id TEXT,
+               old_limit_bytes INTEGER,
+               new_limit_bytes INTEGER,
+               bytes INTEGER,
+               object_count INTEGER,
+               reason TEXT,
+               retained INTEGER CHECK(retained IS NULL OR retained IN (0, 1))
+             );
+             CREATE INDEX IF NOT EXISTS blob_audit_at ON blob_audit(at_ms);",
+        )?;
+        transaction.execute_batch("PRAGMA user_version=4;")?;
         transaction.commit()?;
     }
     connection.execute_batch(

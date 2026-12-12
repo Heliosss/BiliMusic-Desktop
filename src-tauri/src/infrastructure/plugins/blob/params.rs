@@ -90,6 +90,12 @@ pub(super) const MAX_QUOTA_BYTES: u64 = QUOTA_TIERS[3];
 /// starts, so a full target disk cannot leave a half-written chunk tree.
 pub(super) const MIGRATION_HEADROOM_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Audit rows are kept for seven days, but never fewer than the most recent
+/// thousand entries. Both bounds come from `docs/PLUGIN_BLOB_STORAGE.md`; the
+/// retention pass runs inside the transaction that writes the new row.
+pub(super) const AUDIT_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub(super) const AUDIT_MAX_ROWS: u64 = 1_000;
+
 /// A folder picked by the native chooser is remembered for this long. The
 /// token is single-use, so an abandoned picker dialog never leaves a path
 /// usable by a later request.

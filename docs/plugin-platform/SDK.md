@@ -333,6 +333,33 @@ B 站关联收藏夹遵循远程视频级规则，按 BV 去重，在 `applied[]
 
 插件可用 `blob.onChanged(handler)` 订阅 `storage.changed`，需 `storage.blob`。`blob.put` 或 `blob.finish` 成功时触发 `write`，`blob.delete` 实际移除对象时触发 `delete`。宿主只向当前订阅实例推送 `{kind, limitBytes, usedBytes, objectCount, physicalBytes}`。连续操作可能合并为一次通知，`kind` 取最后一次变更的类型。需要主动刷新时可调用 `blob.usage()`。没有订阅者时不额外查询用量。
 
+### Blob 配额、上限与错误码
+
+每个插件默认有 20 MiB 配额。用户在宿主设置页主动选择 50 / 100 / 200 / 512 MiB 档位；插件不能自行扩容，也不应把档位写进业务假设，只按 `blob.usage().limitBytes` 决定是否继续写入。桌面端可选 512 MiB，移动端默认不提供该档。
+
+| 边界 | 值 | 超出时 |
+| --- | --- | --- |
+| 单次 `put` / `write` 载荷 | 1 MiB | `storage_too_large` |
+| 单次 `read` 返回 | 1 MiB | `storage_too_large`，改用更小的 `length` |
+| 对象数 | 10,000 | `storage_too_large` |
+| key | 256 字节（UTF-8） | `invalid_argument` |
+| 未完成上传 | 24 h 后回收 | 重新 `createUpload` |
+| 读租约 | 每插件 8 个，空闲 2 min | 最久未用的租约被回收 |
+
+| 错误码 | 含义与处理 |
+| --- | --- |
+| `permission_denied` | 未获授 `storage.blob`，或用户撤销了能力权限 |
+| `storage_full` | 逻辑用量超过当前配额。可删除不需要的对象或缓存；非缓存对象不会被宿主自动回收 |
+| `storage_too_large` | 超出对象数、key 或单次载荷上限；缩小单次写入或拆分对象 |
+| `invalid_argument` | key、offset 形状不合法，或 `write` 的 offset 不连续；按返回值重新定位 |
+| `blob_revision_conflict` | `expected` 与当前 revision 不符；重新 `stat`/`get` 后重试 |
+| `storage_migrating` | 用户正在迁移存储位置；退避后重试，不要清理或重写数据 |
+| `storage_insufficient_space` | 迁移目标盘空间不足；由用户在设置页处理 |
+| `storage_unavailable` | 当前存储位置不可用；提示用户重新连接磁盘或恢复默认位置 |
+| `not_found` | 对象或上传不存在；`get`/`openRead` 对不存在的 key 返回 `null`，不抛该错误 |
+
+宿主设置页可复制一份脱敏诊断：用量汇总、存储位置状态与管理审计（授予、清理、迁移及失败码）。导出不含插件数据、key、chunk 哈希或文件系统路径，插件无需自行拼装诊断。
+
 `blob` 的键按 UTF-8 字节计长，最多 256 字节；键不能为空，不能包含 `..`、`\`、`:`，也不能以 `/` 开头。`prefix` 是普通字符串前缀，长度同样按字节限制。`revision` 是不透明令牌，只用于相等比较和并发校验，不保证可排序或可解析。`list` 按 UTF-8 字节序升序返回，默认 100 项、最多 1000 项，`cursor` 传上一页最后一项的键。每个插件默认 20 MiB 配额，超出时写入返回 `storage_full`。
 
 `tasks.on('changed')` 和 `extensions.on('providersChanged')`，分别需 `tasks.background` 和 `extensions.call`，提供本插件的任务状态和可见提供方。定时任务保存在当前设备的应用账号分区，每个插件可保留 32 项。启用插件且命令仍获授权时，运行中的应用按时间调度任务。应用恢复时，每项重复任务将错过的触发合并为一次，任务的开始时间至少间隔一秒。取消或替换影响后续调度，已经开始的命令仍受宿主执行预算约束。私有数据默认保留在本机，停用时保留，卸载时按用户选择清理。写入音乐库的数据按现有同步和移除规则管理。插件间服务消息经过大小、调用次数、嵌套深度和超时限制。协作接口不会转发原调用的用户动作或授权令牌。
