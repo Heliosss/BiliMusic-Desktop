@@ -3,7 +3,7 @@ import type {StandardNode, ContentEntry} from '../../../packages/plugin-sdk/sdk.
 import {WindowedRows} from '../../shared/WindowedRows'
 import {ListSkeleton} from '../../shared/ListSkeleton'
 import {Artwork} from '../../shared/Artwork'
-import {ChevronDown, ListVideo, Music2, Check} from '../../shared/icons'
+import {ChevronDown, ChevronRight, ListVideo, Music2, Check} from '../../shared/icons'
 import {ReplacementDialog, ReplacementSearch, type VideoPickerProps} from '../library/ReplacementDialog'
 import type {Snapshot} from './content'
 import type {StandardPage} from './standardPages'
@@ -85,14 +85,15 @@ function picker(page: StandardPage, snapshot: Snapshot, entry: ContentEntry, clo
   }
 }
 
-type RowProps = {item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
-function Song({item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
+type RowProps = {item: ContentEntry; rank?: number; hasMenu: boolean; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
+function Song({item, rank, hasMenu, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
   const key = 'content-' + item.sourceEntryId
+  const directoryLink = Boolean(item.directory && rank !== undefined && !hasMenu && !item.album && !item.artistCredit)
   return (
     <>
-      <div className={css.song}>
+      <div className={css.song} data-place={rank} data-directory={item.directory ? true : undefined}>
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}
@@ -100,16 +101,18 @@ function Song({item, rank, cover, expanded, selected, bound, play, select, toggl
             <strong>{item.title}</strong>
             {(artists || item.subtitle) && <small>{artists || item.subtitle}</small>}
           </span>
-          <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>
+          {directoryLink ? <ChevronRight className={css.next} size={17} aria-hidden="true" /> : <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>}
         </button>
         {select && (
           <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'选择视频 ' + item.title} data-focus={key + '-pick'} onClick={select}>
             <ListVideo size={18} />
           </button>
         )}
-        <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'展开 ' + item.title} data-focus={key + '-more'} aria-expanded={expanded} onClick={toggle}>
-          <ChevronDown size={18} />
-        </button>
+        {!directoryLink && (
+          <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'展开 ' + item.title} data-focus={key + '-more'} aria-expanded={expanded} onClick={toggle}>
+            <ChevronDown size={18} />
+          </button>
+        )}
       </div>
       {expanded && <div className={css.details}>{[item.title, item.artistCredit ?? names.join(' / '), item.album, item.subtitle].filter(Boolean).join(' · ')}</div>}
     </>
@@ -136,6 +139,7 @@ export function ContentList(props: Readonly<Props>) {
       <Song
         item={item}
         rank={rank}
+        hasMenu={Boolean(page.runtime.tree.row(id)?.actions.menu)}
         cover={<Cover page={page} entry={item} snapshot={state!} />}
         expanded={expanded === key}
         selected={selected === key}
