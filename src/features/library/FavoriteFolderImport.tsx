@@ -33,6 +33,8 @@ export function FavoriteFolderImport({
   const folders = useQuery({
     queryKey: accountKeyAt(epoch, 'bili-favorites', account.data?.userId),
     queryFn: getFavoriteFolders,
+    // Folders can be created on Bilibili while this tab is closed.
+    staleTime: 0,
     enabled: active && Boolean(account.data?.loggedIn)
   })
   const [mode, setMode] = useState<FavoriteFolderImportMode>('link')
@@ -53,9 +55,9 @@ export function FavoriteFolderImport({
   }, [])
 
   const rows = folders.data || []
-  const allSelected = rows.length > 0 && rows.every(folder => selected.has(folder.id))
+  const chosen = rows.filter(folder => selected.has(folder.id))
+  const allSelected = rows.length > 0 && chosen.length === rows.length
   const run = async () => {
-    const chosen = rows.filter(folder => selected.has(folder.id))
     if (saving.current || !chosen.length || epoch !== accountEpoch()) return
     const stopped = () => !alive.current || epoch !== accountEpoch()
     saving.current = true
@@ -237,7 +239,7 @@ export function FavoriteFolderImport({
         )}
       </div>
       <footer className="import-footer">
-        <small>{selected.size ? `已选 ${selected.size} 个收藏夹` : '导入到歌单'}</small>
+        <small>{chosen.length ? `已选 ${chosen.length} 个收藏夹` : '导入到歌单'}</small>
         {busy && (
           <button type="button" className="import-secondary" onClick={onStop}>
             <Square size={14} />
@@ -250,7 +252,7 @@ export function FavoriteFolderImport({
             <ArrowRight size={16} />
           </button>
         )}
-        <button type="button" className="import-primary" disabled={busy || !account.data?.loggedIn || !selected.size} onClick={() => void run()}>
+        <button type="button" className="import-primary" disabled={busy || !account.data?.loggedIn || !chosen.length} onClick={() => void run()}>
           {busy ? <LoaderCircle size={17} className="spin" /> : mode === 'copy' ? <ListPlus size={17} /> : <Link2 size={17} />}
           {busy ? '正在处理…' : results.some(result => result.error) ? '重试所选' : mode === 'copy' ? '导入歌单' : '关联收藏夹'}
         </button>
