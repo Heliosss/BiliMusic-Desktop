@@ -46,7 +46,7 @@ import {ExtensionTools} from '../features/plugins/Contributions'
 import {StandardOutlet} from '../features/plugins/StandardView'
 import {EmbeddedExtensionPage} from '../features/plugins/EmbeddedExtensionPage'
 import {PluginPermissionDialog} from '../features/plugins/PluginPermissionDialog'
-import {dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
+import {backEmbeddedView, dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
 
 type ReturnPoint = {route: Route; scroll: number; focus?: FocusBookmark}
 export function LargeScreenApp() {
@@ -106,7 +106,7 @@ export function LargeScreenApp() {
   )
   const back = useCallback(() => {
     if (useEmbeddedExtensionView.getState().current) {
-      dismissEmbeddedView()
+      backEmbeddedView()
       return true
     }
     if (route.kind === 'search' && query) {

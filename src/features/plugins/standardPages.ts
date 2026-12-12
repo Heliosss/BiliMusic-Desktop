@@ -1,5 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {create} from 'zustand'
+import type {StandardAction} from '../../../packages/plugin-ui/index.mjs'
+import {PROTOCOL_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import type {ViewDeclaration, StandardNode, IconReference} from '../../../packages/plugin-sdk/sdk.mjs'
 import type {IconOwner} from '../../shared/icons'
 import {requireRandomUuid} from '../../shared/randomUuid'
@@ -11,9 +13,14 @@ import {StandardSession} from './standardSession'
 type Direct = {id: string; title: string; directory: string; ranked: boolean; icon?: IconReference; skeleton?: 'list'; components?: never}
 type Declaration = Extract<ViewDeclaration, {renderer: 'standard'}> | Direct
 type Registry = ReturnType<typeof createContentRegistry>
-type ItemState = {expanded?: string; selected?: string; anchor?: number; input: Map<number, string>}
-const saved = new WeakMap<PluginSession, Map<string, {memory: ItemState; state: unknown}>>()
-type PageState = {loading: boolean; error: boolean}
+type ItemState = {expanded?: string; selected?: string; anchor?: number; input: Map<string, string>}
+type Route = {state: unknown; memory: ItemState}
+const saved = new WeakMap<PluginSession, Map<string, Route>>()
+function copyMemory(memory: ItemState) {
+  return {...memory, input: new Map(memory.input)}
+}
+const navigationEvents = new Set(['press', 'select', 'menu', 'selectVideo', 'submit', 'change'])
+type PageState = {loading: boolean; error: boolean; route: number}
 export const useStandardPages = create<{pages: StandardPage[]}>(() => ({pages: []}))
 const pages = () => useStandardPages.getState().pages
 function store(pages: StandardPage[]) {
@@ -26,8 +33,11 @@ function validIcon(owner: IconOwner, icon?: IconReference) {
 export class StandardPage {
   readonly id = requireRandomUuid()
   readonly runtime: StandardSession
-  readonly status = create<PageState>(() => ({loading: true, error: false}))
-  readonly memory: ItemState = {input: new Map()}
+  readonly status = create<PageState>(() => ({loading: true, error: false, route: 0}))
+  memory: ItemState = {input: new Map()}
+  private readonly history: Route[] = []
+  private pushing?: {from: Route; applying: boolean}
+  private restoring?: number
   private alive = true
   private active = true
   private opened = false
@@ -64,6 +74,16 @@ export class StandardPage {
   check() {
     this.session.check()
     if (!this.alive) failure('stale_context', '页面已关闭')
+  }
+  // Plain-JS renderers may allocate fresh node IDs when the parent is rebuilt.
+  inputKey(node: number, label: string) {
+    const tree = this.runtime.tree
+    const path: number[] = []
+    for (let row = tree.row(node); row; row = tree.row(row.parent)) {
+      const siblings = tree.row(row.parent)?.children ?? tree.roots
+      path.push(siblings.indexOf(row.id))
+    }
+    return JSON.stringify([label, path])
   }
   remember(key: 'expanded' | 'selected', value?: string) {
     this.memory[key] = value
@@ -112,7 +132,10 @@ export class StandardPage {
       this.status.setState({loading: false, error: false})
       return
     }
-    ++this.version
+    const revision = ++this.version
+    const reset = initial !== undefined && (this.history.length || this.pushing || this.restoring)
+    this.pushing = undefined
+    this.restoring = undefined
     if (initial !== undefined) this.latest = initial
     this.initial = this.latest
     try {
@@ -120,9 +143,13 @@ export class StandardPage {
       else if (initial !== undefined) await this.runtime.update(initial)
       this.opened = true
       this.check()
-      this.status.setState({loading: false, error: false})
+      if (revision !== this.version) return
+      if (reset) {
+        this.history.length = 0
+        this.commitRoute({state: initial, memory: {input: new Map()}})
+      } else this.status.setState({loading: false, error: false})
     } catch {
-      this.fail()
+      if (revision === this.version) this.fail()
     }
   }
   private fail() {
@@ -139,27 +166,87 @@ export class StandardPage {
       this.fail()
     }
   }
-  async event(node: number, event: string, value?: unknown, entry?: string) {
-    if (!this.visible || !this.runtime.tree.row(node)?.actions[event]) return
+  private parentRoute(): Route {
+    const memory = copyMemory(this.memory)
+    const data = JSON.stringify([this.latest, {...memory, input: [...memory.input]}])
+    if (this.history.length >= PROTOCOL_LIMITS.navigationDepth || new TextEncoder().encode(data).length > PROTOCOL_LIMITS.navigationBytes) {
+      failure('limit_exceeded', '无法保存更多页面')
+    }
+    return {state: this.latest, memory}
+  }
+  private commitRoute(route: Route) {
+    this.latest = route.state
+    this.memory = route.memory
+    this.status.setState(previous => ({route: previous.route + 1, loading: false, error: false}))
+  }
+  private async restore(route: Route) {
+    const revision = ++this.version
+    this.restoring = revision
     try {
-      const revision = event === 'range' ? this.version : ++this.version
+      this.check()
+      await this.runtime.update(route.state)
+      if (this.alive && this.version === revision) this.commitRoute(route)
+    } catch {
+      if (this.alive && this.version === revision) {
+        this.history.push(route)
+        this.fail()
+      }
+    } finally {
+      if (this.restoring === revision) this.restoring = undefined
+    }
+  }
+  back = () => {
+    if (!this.visible) return false
+    const pending = this.pushing
+    this.pushing = undefined
+    if (pending) {
+      // A cancelled dispatch must not enter the child later. If the UI update
+      // already began, the session serializes restoration after its final ack.
+      if (pending.applying) void this.restore(pending.from)
+      else ++this.version
+      return true
+    }
+    const previous = this.history.pop()
+    if (!previous) return false
+    void this.restore(previous)
+    return true
+  }
+  async event(node: number, event: string, value?: unknown, entry?: string) {
+    if (!this.visible || this.restoring || this.pushing || !this.runtime.tree.row(node)?.actions[event]) return
+    const revision = event === 'range' ? this.version : ++this.version
+    try {
       const result = await this.runtime.event(node, event, value, entry)
       if (result == null || !this.visible || revision !== this.version) return
-      const request = typeof result === 'string' ? {action: result} : (result as {action?: unknown; payload?: unknown})
-      if (typeof request.action !== 'string') return
-      this.check()
-      const state = await this.call({kind: 'dispatch', action: request.action, payload: 'payload' in request ? request.payload : null, event, entry})
-      if (state != null && this.visible && revision === this.version) {
-        this.latest = state
-        await this.runtime.update(state)
-      }
+      await this.dispatch(result, event, revision, entry)
     } catch (error) {
-      if ((error as {code?: string})?.code !== 'stale_context') this.fail()
+      if (this.visible && revision === this.version && (error as {code?: string})?.code !== 'stale_context') this.fail()
+    }
+  }
+  private async dispatch(result: unknown, event: string, revision: number, entry?: string) {
+    const request = typeof result === 'string' ? {action: result} : (result as StandardAction)
+    if (typeof request.action !== 'string') return
+    this.check()
+    const push = request.navigation === 'push' && navigationEvents.has(event) ? {from: this.parentRoute(), applying: false} : undefined
+    if (push) this.pushing = push
+    try {
+      const state = await this.call({kind: 'dispatch', action: request.action, payload: 'payload' in request ? request.payload : null, event, entry})
+      if (state == null || !this.visible || revision !== this.version) return
+      if (push) push.applying = true
+      await this.runtime.update(state)
+      if (!this.visible || revision !== this.version) return
+      if (push) {
+        this.history.push(push.from)
+        this.commitRoute({state, memory: {input: new Map()}})
+      } else this.latest = state
+    } finally {
+      if (this.pushing === push) this.pushing = undefined
     }
   }
   suspend = () => {
     this.active = false
-    ++this.version
+    if (this.pushing?.applying) void this.restore(this.pushing.from)
+    else if (!this.restoring) ++this.version
+    this.pushing = undefined
     const hidden = pages().filter(page => !page.active)
     for (const old of hidden.slice(2)) old.destroy(true)
   }
@@ -168,8 +255,9 @@ export class StandardPage {
     this.alive = false
     this.session.signal.removeEventListener('abort', this.dispose)
     if (retain && this.opened) {
-      const records = saved.get(this.session) ?? new Map<string, {memory: ItemState; state: unknown}>()
-      records.set(this.declaration.id, {memory: {...this.memory, input: new Map(this.memory.input)}, state: this.latest})
+      const records = saved.get(this.session) ?? new Map<string, Route>()
+      // If a suspended view is evicted, retain a restorable root, never an orphan child.
+      records.set(this.declaration.id, this.history[0] ?? {memory: copyMemory(this.memory), state: this.latest})
       if (records.size > 12) records.delete(records.keys().next().value!)
       saved.set(this.session, records)
     }
@@ -177,6 +265,8 @@ export class StandardPage {
     forgetEmbeddedView(this.session.instance, this.id)
     this.session.closeView(this.id)
     this.memory.input.clear()
+    this.history.length = 0
+    this.pushing = undefined
     if ('directory' in this.declaration) this.runtime.tree.close()
     else void this.runtime.close().catch(() => undefined)
   }
@@ -209,7 +299,7 @@ export function openStandard(session: PluginSession, declaration: Declaration, o
   if (active?.view !== page.id) {
     const decoration = declaration.icon ? {plugin: owner.manifest.id, icon: declaration.icon} : undefined
     const attach = beginEmbeddedView({instance: session.instance, title: declaration.title, decoration})
-    if (!attach({instance: session.instance, view: page.id, title: declaration.title, standard: page.suspend})) {
+    if (!attach({instance: session.instance, view: page.id, title: declaration.title, standard: page.suspend, back: page.back})) {
       page.destroy()
       failure('cancelled', '页面已切换')
     }

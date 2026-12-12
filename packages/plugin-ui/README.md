@@ -24,3 +24,15 @@ export default defineView((root, state) => {
 ```
 
 清单中的 `renderer` 设为 `standard`，`uiEntry` 指向编译出的 `code/ui.js`，组件列表包含 `Button`。打包时标准页只保留对 `preact` 核心模块的引用。宿主在独立上下文提供 Preact 11.3.0，JSX 运行时、Hooks 和其他依赖随视图一起编译。网络、存储和播放请求经由业务入口及其已授权的 SDK 能力处理。
+
+## 在标准页中打开子页
+
+在业务入口读取 `(await sdk.host.getInfo()).protocols?.['standard-navigation'] === 1`，把结果作为 `canPush` 放进页面状态。需要打开详情时，可从标准组件的用户操作返回以下对象。
+
+```ts
+onPress: id => ({action: 'detail', payload: {id}, ...(state.canPush && {navigation: 'push'})})
+```
+
+业务处理函数返回新的页面状态后，宿主才记录上一级。顶部返回、系统返回和侧滑返回会恢复之前的页面状态及列表位置，回到根页面再次返回才退出。视图的 `update` 要能根据收到的完整状态重绘。普通动作仍在当前页更新，返回空值或动作失败不会新建层级。未声明导航协议的旧宿主可沿用页面内的返回按钮。
+
+每个标准页最多保留 8 层历史，每层的状态和输入记录合计不超过 128 KiB。歌曲列表等大数据使用目录引用即可。

@@ -43,12 +43,13 @@ function Frame({page, id}: Readonly<Target>) {
       )
     case 'Button':
       return (
-        <button type="button" className="ui-btn" data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>
+        <button type="button" className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>
           {value.props.icon && <ResourceIcon owner={page.owner} icon={value.props.icon} />}
           {value.props.label}
         </button>
       )
-    case 'Input':
+    case 'Input': {
+      const key = page.inputKey(id, value.props.label)
       return (
         <input
           className={css.input}
@@ -56,9 +57,9 @@ function Frame({page, id}: Readonly<Target>) {
           data-focus={focus}
           disabled={value.props.disabled}
           placeholder={value.props.placeholder}
-          defaultValue={page.memory.input.get(id) ?? value.props.value}
+          defaultValue={page.memory.input.get(key) ?? value.props.value}
           onChange={event => {
-            page.memory.input.set(id, event.target.value)
+            page.memory.input.set(key, event.target.value)
             emit('input', event.target.value)
           }}
           onKeyDown={event => {
@@ -66,6 +67,7 @@ function Frame({page, id}: Readonly<Target>) {
           }}
         />
       )
+    }
     case 'Tabs':
       return (
         <div role="group" className={css.tabs} data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>
@@ -144,7 +146,7 @@ function Skeleton({variant, rows}: Readonly<{variant?: string; rows?: number}>) 
 
 export function StandardView({page}: Readonly<{page: StandardPage}>) {
   const tree = page.runtime.tree
-  const {loading, error} = page.status()
+  const {loading, error, route} = page.status()
   const host = useRef<HTMLDivElement>(null)
   const roots = useSyncExternalStore(
     useCallback(fn => tree.subscribe(0, fn), [tree]),
@@ -153,13 +155,26 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
   useLayoutEffect(() => {
     const target = host.current
     if (!target) return
-    if (page.memory.anchor) target.scrollTop = page.memory.anchor
+    const memory = page.memory
+    const anchor = memory.anchor ?? 0
+    // Virtual rows mount a short measuring window first. Its initial height
+    // can clamp a deep anchor, and its first scroll event must not erase it.
+    target.scrollTop = anchor
     const remember = () => {
-      page.memory.anchor = target.scrollTop
+      memory.anchor = target.scrollTop
     }
-    target.addEventListener('scroll', remember, {passive: true})
-    return () => target.removeEventListener('scroll', remember)
-  }, [page, loading])
+    const attach = () => {
+      target.scrollTop = anchor
+      target.addEventListener('scroll', remember, {passive: true})
+    }
+    let cancelled = false
+    if (anchor) void Promise.resolve().then(() => !cancelled && attach())
+    else attach()
+    return () => {
+      cancelled = true
+      target.removeEventListener('scroll', remember)
+    }
+  }, [page, loading, route])
   return (
     <div className={'stage-scroll ' + css.page} ref={host} data-virtual-scroll="" aria-label={page.declaration.title} aria-busy={loading}>
       {loading && <Skeleton variant={page.declaration.skeleton} />}
@@ -173,7 +188,7 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
       )}
       {'directory' in page.declaration && <ContentList page={page} id={0} model={{component: 'TrackList', props: {snapshot: page.declaration.directory, ranked: page.declaration.ranked}}} />}
       {roots.map(id => (
-        <NodeView key={id} page={page} id={id} />
+        <NodeView key={route + '-' + id} page={page} id={id} />
       ))}
     </div>
   )

@@ -61,7 +61,7 @@ import {ContributionIcon, ExtensionCommands, ExtensionTools, useHasExploreSlots}
 import {PluginPermissionDialog} from '../features/plugins/PluginPermissionDialog'
 import {StandardOutlet} from '../features/plugins/StandardView'
 import {EmbeddedExtensionPage} from '../features/plugins/EmbeddedExtensionPage'
-import {dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
+import {backEmbeddedView, dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
 import {EXTENSION_NAVIGATION} from '../features/plugins/workspace'
 import {seasonCollection} from '../services/mediaSources'
 import type {SeasonSummary} from '../domain/bilibili'
@@ -766,7 +766,7 @@ export function App() {
       }
       if (embeddedActive) {
         event.preventDefault()
-        dismissEmbeddedView(true, true)
+        backEmbeddedView(true)
         return
       }
       if (libraryDetail) {
@@ -1096,7 +1096,7 @@ export function App() {
           <div ref={stageFrame} className="stage-route-frame" data-edge-track>
             {embeddedActive && embeddedView ? (
               <header className="topbar recommendation-topbar">
-                <button type="button" aria-label="返回上一页" onClick={() => dismissEmbeddedView(true, true)}>
+                <button type="button" aria-label="返回上一页" onClick={() => backEmbeddedView(true)}>
                   <ArrowLeft size={19} />
                 </button>
                 <h1 className="embedded-extension-heading">

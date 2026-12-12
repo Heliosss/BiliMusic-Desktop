@@ -63,6 +63,12 @@
 .page [data-tone='danger'] {
   color: var(--danger);
 }
+.text[data-tone='secondary'] {
+  font-size: 0.875rem;
+}
+.text[data-tone='primary'] {
+  font-weight: 600;
+}
 .text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -79,6 +85,15 @@
 }
 .media[data-shape='avatar'] {
   border-radius: 50%;
+}
+.stack[data-direction='row'] > .media[data-shape='avatar'] {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding-top: 0;
+}
+.stack[data-direction='row'] > .media[data-shape='avatar'] + .stack {
+  flex: 1 1 0%;
 }
 .media .cover {
   position: absolute;
