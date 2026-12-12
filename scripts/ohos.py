@@ -121,6 +121,9 @@ def overlay():
     # Preserve all common dependencies from the authoritative manifest. Platform
     # dependency tables are irrelevant to this OHOS-only overlay.
     common, rest = manifest.split('[target.', 1)
+    # Desktop binding tests are not built here. Keep the native bridge under
+    # [dependencies] even when a dev table precedes the target tables.
+    common = common.split('[dev-dependencies]', 1)[0]
     common = re.sub(r'^tauri-plugin-(dialog|notification|opener) = .*\n', '', common, flags=re.M)
     common = common.replace('features = ["macos-private-api"]', 'features = []')
     plugins = [re.search(rf'^{name} = .+$', rest, re.M) for name in ('rquickjs', 'image', 'percent-encoding')]

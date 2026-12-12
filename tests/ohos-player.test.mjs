@@ -41,8 +41,14 @@ const output = await build({
       export const asset = globalThis.ohosTest.asset;
       export const preferences = {getPreferencesSync:()=>({getSync:()=>false,putSync(){},flush:async()=>{}})};
       export const fileIo = { readTextSync: () => globalThis.ohosTest.scope };
-      export const fileUri = {};
-      export const picker = {};
+      export const fileUri = {FileUri: class { constructor(uri) {this.path = uri.slice(7)} }};
+      export const picker = {
+        DocumentSaveOptions: class {},
+        DocumentPickerMode: { DOWNLOAD: 1 },
+        DocumentViewPicker: class {
+          save(options) {return globalThis.ohosTest.downloadFolder(options.pickerMode)}
+        }
+      };
       export const util = globalThis.ohosTest.util;
       export const window = { AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_CUTOUT: 1, TYPE_NAVIGATION_INDICATOR: 4 } };
     `
@@ -1705,6 +1711,20 @@ test('Harmony mixing activates only during playback and preserves forced pauses 
     await control('resume')
     assert.equal(h.player.state, 'playing')
     assert.deepEqual(h.mixing, [1, false, 1, false])
+  } finally {
+    await h.plugin.destroy()
+  }
+})
+
+test('Harmony exports to the directory returned by the system download picker', async () => {
+  const h = setup()
+  try {
+    h.mock.downloadFolder = mode => (mode === 1 ? ['file:///Download/app.bilimusic.harmony'] : [])
+    const response = await h.command('download_directory', {path: '/ignored'})
+    assert.equal(response.ok, true)
+    assert.equal(response.value, '/Download/app.bilimusic.harmony')
+    h.mock.downloadFolder = () => []
+    assert.equal((await h.command('download_directory')).ok, false)
   } finally {
     await h.plugin.destroy()
   }

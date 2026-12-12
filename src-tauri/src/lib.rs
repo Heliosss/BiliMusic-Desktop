@@ -539,7 +539,7 @@ pub fn run() {
             interface::downloads::mobile_download_directory,
             #[cfg(target_os = "android")]
             interface::downloads::android_download_destination,
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
             interface::downloads::mobile_export_download,
             window_lifecycle::window_close_to_tray,
             interface::downloads::downloads_list,

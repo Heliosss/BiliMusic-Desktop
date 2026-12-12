@@ -1,3 +1,4 @@
+import { picker, fileUri } from '@kit.CoreFileKit';
 import { OutputGain } from './OutputGain';
 import { common, Want, wantAgent } from '@kit.AbilityKit';
 import { avSession } from '@kit.AVSessionKit';
@@ -387,8 +388,25 @@ export class PlayerPlugin {
     });
   }
 
+  private async downloadDirectory(id: number): Promise<void> {
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+      const uris = await new picker.DocumentViewPicker(this.context).save(options);
+      if (!uris.length || !uris[0].startsWith('file://')) throw new Error('下载目录不可用');
+      const directory = new fileUri.FileUri(uris[0]).path;
+      native.tauriOhosPluginResponse(id, true, JSON.stringify(directory));
+    } catch (_) {
+      native.tauriOhosPluginResponse(id, false, JSON.stringify({ message: '系统下载目录不可用' } as BridgeError));
+    }
+  }
+
   dispatch(raw: string): void {
     const request = JSON.parse(raw) as Request;
+    if (request.plugin === 'ohos-player' && request.command === 'download_directory') {
+      void this.downloadDirectory(request.id);
+      return;
+    }
     if (request.plugin === 'ohos-player' && request.command === 'netease_web_login') {
       void this.openNeteaseLogin(request.id);
       return;
