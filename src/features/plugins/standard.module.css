@@ -263,7 +263,14 @@
 .song[data-place='1'],
 .song[data-place='2'],
 .song[data-place='3'] {
-  background: linear-gradient(95deg, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 84%);
+  background: linear-gradient(95deg, var(--panel-raised), transparent 84%);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  .song[data-place='1'],
+  .song[data-place='2'],
+  .song[data-place='3'] {
+    background: linear-gradient(95deg, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 84%);
+  }
 }
 .song[data-place='1'] {
   border-radius: 10px 10px 0 0;
