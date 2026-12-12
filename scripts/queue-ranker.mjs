@@ -1,21 +1,10 @@
 // Built into the host. This bundle runs only trusted, synchronous scoring code.
-import {rankImportSongCandidates} from '../src/services/externalSongMatch'
-import {chooseImportMatch, importKeyword} from '../src/services/playlistImportModel'
+import {chooseImportMatch, confirmedImportLeader, importShortlist, importKeyword} from '../src/services/playlistImportModel'
 import {toTrack} from '../src/services/collectionTrack'
 import {songTextIdentity} from '../src/domain/songIdentity'
 import {validateProtocolPayload} from '../packages/plugin-sdk/contract.mjs'
 import {IMPORT_DETAIL_INTERVAL, IMPORT_SEARCH_INTERVAL, validImportBvid} from '../src/services/playlistImportPolicy'
 
-function candidates(song, items, options) {
-  return rankImportSongCandidates(
-    song,
-    items.filter(item => validImportBvid(item.bvid)),
-    options
-  )
-    .ranked.filter(r => !r.versionConflict)
-    .slice(0, 5)
-    .map(r => r.candidate)
-}
 function parts(detail, hit) {
   const {bvid, title: videoTitle, uploaderName} = detail
   return detail.parts
@@ -65,11 +54,16 @@ function score(op, input, items, details, affinities) {
     if (uploaderName) uploaderAffinities.set('name:' + songTextIdentity(uploaderName), musicPlays)
   }
   const options = {uploaderAffinities}
-  if (op === 'shortlist') return candidates(song, items, options)
+  if (op === 'shortlist')
+    return importShortlist(
+      song,
+      items.filter(item => validImportBvid(item.bvid)),
+      options
+    )
   if (op === 'choose') {
     const choices = details.flatMap(({detail, hit}) => parts(detail, hit))
     const best = chooseImportMatch(song, choices, options)
-    return best ? {track: best.track, popular: best.evidence.playCount >= 10000} : null
+    return best ? {track: best.track, decisive: details.length === 1 && details[0].hit.decisive === true && confirmedImportLeader(song, best, options), popular: best.evidence.playCount >= 10000} : null
   }
   throw Error('Unsupported queue operation')
 }
