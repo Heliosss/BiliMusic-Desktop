@@ -3,6 +3,7 @@ import type {StandardNode, ContentEntry} from '../../../packages/plugin-sdk/sdk.
 import {WindowedRows} from '../../shared/WindowedRows'
 import {ListSkeleton} from '../../shared/ListSkeleton'
 import {Artwork} from '../../shared/Artwork'
+import {artworkQueue} from '../../shared/artworkQueue'
 import {ChevronDown, ChevronRight, ListVideo, Music2, Check} from '../../shared/icons'
 import {ReplacementDialog, ReplacementSearch, type VideoPickerProps} from '../library/ReplacementDialog'
 import type {Snapshot} from './content'
@@ -25,7 +26,10 @@ function Cover({entry, page, snapshot}: Readonly<{entry: ContentEntry; page: Sta
     })
   }, [page, entry, snapshot.revision])
   const [failed, setFailed] = useState<{entry: ContentEntry; index: number}>()
-  const index = failed?.entry === entry ? failed.index : 0
+  // A previously successful fallback should not wait on failed candidates
+  // again when virtualization remounts a row.
+  const initial = useMemo(() => Math.max(0, sources.findIndex(artworkQueue.has)), [sources])
+  const index = failed?.entry === entry ? failed.index : initial
   const next = useCallback(() => {
     if (index + 1 < sources.length) setFailed({entry, index: index + 1})
   }, [entry, index, sources.length])
