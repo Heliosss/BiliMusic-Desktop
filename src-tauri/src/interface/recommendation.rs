@@ -526,7 +526,7 @@ pub(super) async fn netease_account_read(
         let (source, music_u, csrf) =
             recommendation_store::source_credentials(&connection, source_id)
                 .map_err(CommandError::recommendation)?
-                .ok_or_else(CommandError::recommendation_not_found)?;
+                .ok_or_else(CommandError::recommendation_source_changed)?;
         if source.provider != "netease" || source.credential_token != expected_token {
             return Err(CommandError::recommendation_source_changed());
         }
@@ -1273,6 +1273,9 @@ fn now_millis() -> i64 {
         .map(|value| value.as_millis() as i64)
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod account_routes;
 
 #[cfg(test)]
 mod tests {
