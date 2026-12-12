@@ -1,4 +1,3 @@
-import {PageAcceleration} from './PageAcceleration'
 import {Select} from '../../shared/Select'
 import {DialogScrollRegion} from '../../shared/DialogScrollRegion'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
@@ -152,12 +151,6 @@ export function ExtensionsSettings({pluginId, onOpenPlugin, visible = true}: Rea
           <RefreshCw size={17} className={busy === 'initial' || busy === 'refresh' ? 'spin' : undefined} aria-hidden="true" />
         </button>
       </div>
-      {tab === 'installed' && hasExtensionHost && (
-        <>
-          <PageAcceleration />
-          <PluginSafeMode />
-        </>
-      )}
       {tab === 'market' && (
         <div className="plugin-market-tools">
           <div className="plugin-search">
@@ -245,59 +238,6 @@ export function ExtensionsSettings({pluginId, onOpenPlugin, visible = true}: Rea
         </PluginEmpty>
       ) : null}
     </section>
-  )
-}
-
-function PluginSafeMode() {
-  const [enabled, setEnabled] = useState<boolean>()
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let active = true
-    void invoke<boolean>('extension_safe_mode').then(
-      value => {
-        if (active) setEnabled(value)
-      },
-      () => {
-        if (active) setFailed(true)
-      }
-    )
-    return () => {
-      active = false
-    }
-  }, [])
-  const toggle = async () => {
-    if (enabled === undefined || saving) return
-    setSaving(true)
-    setFailed(false)
-    try {
-      await invoke('extension_set_safe_mode', {enabled: !enabled})
-      setEnabled(!enabled)
-      window.dispatchEvent(new Event('bilimusic-plugin-safe-mode-changed'))
-    } catch {
-      setFailed(true)
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <>
-      {enabled !== undefined && (
-        <button className="plugin-secondary" type="button" aria-pressed={enabled} disabled={saving} onClick={() => void toggle()}>
-          {enabled ? '退出插件安全模式' : '开启插件安全模式'}
-        </button>
-      )}
-      {enabled && (
-        <p className="plugin-message" role="status">
-          插件安全模式已开启，可执行插件已暂停。
-        </p>
-      )}
-      {failed && (
-        <p className="plugin-message plugin-error" role="alert">
-          暂时无法读取或切换插件安全模式。
-        </p>
-      )}
-    </>
   )
 }
 
