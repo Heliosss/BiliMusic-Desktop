@@ -36,7 +36,7 @@ export async function prepareWidget(root) {
         type: 'app-extension',
         platform: 'iOS',
         deploymentTarget: bundle.iOS.minimumSystemVersion,
-        sources: [model, {path: widget}],
+        sources: [model, {path: widget}, {path: '../../../public/app-icon.png', buildPhase: 'resources'}],
         settings: {
           base: {
             PRODUCT_BUNDLE_IDENTIFIER: `${identifier}.playback`,

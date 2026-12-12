@@ -5,7 +5,7 @@ import WidgetKit
 /// Receives the same coalesced updates as Control Center. Neither the playhead nor lyric ticks invalidate a widget.
 final class PlaybackWidgetPublisher {
     private let current: () -> WidgetPlayback?
-    private let perform: (WidgetTransport) -> Void
+    private let perform: (WidgetTransport) -> Bool
     private let writer = DispatchQueue(label: "app.bilimusic.ios.widget", qos: .utility)
     private var observer: NSObjectProtocol?
     private var last: WidgetPlayback?
@@ -14,19 +14,23 @@ final class PlaybackWidgetPublisher {
     private var token = ""
     private var version = UUID()
 
-    init(current: @escaping () -> WidgetPlayback?, perform: @escaping (WidgetTransport) -> Void) {
+    private var clock: WidgetClock?
+    private var reportedFailure = false
+
+    init(current: @escaping () -> WidgetPlayback?, perform: @escaping (WidgetTransport) -> Bool) {
         self.current = current
         self.perform = perform
-        observer = NotificationCenter.default.addObserver(
-            forName: PlaybackWidgetModel.notification, object: nil, queue: .main
-        ) { [weak self] note in
-            guard let self, let input = note.userInfo, let action = input["action"] as? String,
-                  let command = WidgetTransport(rawValue: action), let token = input["token"] as? String,
-                  !token.isEmpty, self.token == token, let now = self.current(),
-                  self.last == now, now.accepts(command) else { return }
+        // The observer is independent of file access. iOS executes both playback intents in this process.
+        observer = WidgetPlayback.observe { [weak self] input in
+            guard let self, let now = self.current() else { return nil }
+            guard let command = now.command(input, expected: self.token, previous: self.last) else { return false }
+            let oldToken = self.token
             self.token = ""
-            self.perform(command)
-            (input["accepted"] as? () -> Void)?()
+            guard self.perform(command) else {
+                if self.token.isEmpty { self.token = oldToken }
+                return false
+            }
+            return true
         }
     }
 
@@ -34,15 +38,25 @@ final class PlaybackWidgetPublisher {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    func update(_ artwork: MPMediaItemArtwork?) {
-        guard let file = PlaybackWidgetModel.file else { return }
+    func update(_ artwork: MPMediaItemArtwork?, position: Double = 0, duration: Double = 0, rate: Double = 0) {
+        guard let file = PlaybackWidgetModel.file else {
+            if !initialized {
+                initialized = true
+                NSLog("BiliMusic widget: shared group unavailable, using transport controls")
+                WidgetCenter.shared.reloadTimelines(ofKind: PlaybackWidgetModel.kind)
+            }
+            return
+        }
         let state = current()
         let art = state == nil ? nil : artwork
-        guard !initialized || state != last || art !== lastArt || (state != nil && token.isEmpty) else { return }
+        let anchor = WidgetClock(position: position, duration: duration, rate: rate)
+        guard !initialized || state != last || art !== lastArt ||
+            (state != nil && (token.isEmpty || clock?.needsUpdate(anchor) != false)) else { return }
         initialized = true
         if state != last || token.isEmpty { token = state == nil ? "" : UUID().uuidString }
         last = state
         lastArt = art
+        clock = anchor
         version = UUID()
         let side = CGSize(width: 320, height: 320)
         let image = art?.image(at: side)
@@ -51,24 +65,24 @@ final class PlaybackWidgetPublisher {
                 PlaybackWidgetModel(
                     title: String($0.title.prefix(256)), artist: String($0.artist.prefix(256)),
                     playing: $0.playing, canSkip: $0.canSkip, token: token,
-                    cover: image.flatMap { Self.thumbnail($0, size: side) }
+                    cover: image.flatMap { Self.thumbnail($0, size: side) }, recent: $0.recent,
+                    position: anchor.position, duration: anchor.duration, updatedAt: anchor.date, rate: anchor.rate
                 )
             }
-            let bytes = model.flatMap { try? PropertyListEncoder().encode($0) }
+            let bytes = try? PropertyListEncoder().encode(WidgetSnapshot(model: model))
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.version == version, self.current() == state else { return }
-                if let bytes {
-                    do {
-                        try bytes.write(
-                            to: file,
-                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-                        )
-                    } catch {
-                        self.initialized = false
-                        return
-                    }
+                if let bytes, (try? bytes.write(
+                    to: file,
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )) != nil {
+                    self.reportedFailure = false
                 } else {
                     try? FileManager.default.removeItem(at: file)
+                    if !self.reportedFailure {
+                        NSLog("BiliMusic widget: shared snapshot write failed")
+                        self.reportedFailure = true
+                    }
                 }
                 WidgetCenter.shared.reloadTimelines(ofKind: PlaybackWidgetModel.kind)
             }

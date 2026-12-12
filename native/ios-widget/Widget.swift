@@ -2,19 +2,33 @@ import SwiftUI
 import WidgetKit
 
 private struct PlaybackEntry: TimelineEntry {
-    let date = Date()
+    let date: Date
     let model: PlaybackWidgetModel?
+    let remote: Bool
+    var preview = false
 }
 
 private struct PlaybackTimeline: TimelineProvider {
-    func placeholder(in _: Context) -> PlaybackEntry { PlaybackEntry(model: nil) }
+    func placeholder(in _: Context) -> PlaybackEntry { sample() }
 
-    func getSnapshot(in _: Context, completion: @escaping (PlaybackEntry) -> Void) {
-        completion(PlaybackEntry(model: PlaybackWidgetModel.read()))
+    private func sample() -> PlaybackEntry {
+        let model = PlaybackWidgetModel(title: "我不难过", artist: "孙燕姿", playing: true, canSkip: true,
+                                        token: "", cover: nil, position: 83, duration: 320)
+        return PlaybackEntry(date: Date(), model: model, remote: false, preview: true)
+    }
+
+    private func current() -> PlaybackEntry {
+        let snapshot = WidgetSnapshot.read()
+        return PlaybackEntry(date: Date(), model: snapshot?.model, remote: snapshot == nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (PlaybackEntry) -> Void) {
+        completion(context.isPreview ? sample() : current())
     }
 
     func getTimeline(in _: Context, completion: @escaping (Timeline<PlaybackEntry>) -> Void) {
-        completion(Timeline(entries: [PlaybackEntry(model: PlaybackWidgetModel.read())], policy: .never))
+        let entry = current()
+        completion(Timeline(entries: [entry], policy: .never))
     }
 }
 
@@ -23,7 +37,8 @@ private struct PlaybackEntryView: View {
     let entry: PlaybackEntry
 
     var body: some View {
-        let content = PlaybackWidgetView(model: entry.model, compact: family == .systemSmall)
+        let content = PlaybackWidgetView(model: entry.model, compact: family == .systemSmall,
+                                         remote: entry.remote, preview: entry.preview)
         if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) { Color.clear }
         } else {
@@ -39,7 +54,7 @@ struct BiliMusicWidget: Widget {
             PlaybackEntryView(entry: entry)
         }
         .configurationDisplayName("正在播放")
-        .description("查看 BiliMusic 当前歌曲和封面。")
+        .description("查看歌曲信息，控制 BiliMusic 播放。")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }
