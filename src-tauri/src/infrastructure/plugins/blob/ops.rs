@@ -9,6 +9,8 @@
 //! window has passed. That keeps a crashed writer or a slow reader from
 //! observing a hole between the refcount update and the file removal.
 
+#[cfg(test)]
+use super::faults;
 use super::params::{
     CHUNK_BYTES, DEFAULT_NAMESPACE, GC_GRACE_MS, LEASE_IDLE_MS, LIST_DEFAULT, LIST_MAX,
     MAX_KEY_BYTES, MAX_LEASES, MAX_OBJECTS, MAX_QUOTA_BYTES, MAX_READ_BYTES, MAX_WRITE_BYTES,
@@ -537,6 +539,8 @@ impl BlobStorage {
         if staged.saturating_add(bytes.len() as u64) > quota_limit(&transaction, plugin_id)? {
             return Err(BlobError::Full);
         }
+        #[cfg(test)]
+        faults::fail_point(faults::Point::UploadWrite).map_err(BlobError::Io)?;
         let mut file = fs::OpenOptions::new()
             .append(true)
             .open(&path)
@@ -1299,8 +1303,15 @@ fn install_chunk(root: &Path, hash: &str, bytes: &[u8]) -> Result<(), BlobError>
         return tree::read(root, hash, bytes.len() as u64).map(drop);
     }
     let temporary = root.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    #[cfg(test)]
+    faults::fail_point(faults::Point::ChunkWrite).map_err(BlobError::Io)?;
     fs::write(&temporary, bytes).map_err(BlobError::Io)?;
-    match fs::rename(&temporary, &path) {
+    #[cfg(test)]
+    let renamed =
+        faults::fail_point(faults::Point::ChunkRename).and_then(|()| fs::rename(&temporary, &path));
+    #[cfg(not(test))]
+    let renamed = fs::rename(&temporary, &path);
+    match renamed {
         Ok(()) => Ok(()),
         Err(_) if path.exists() => {
             let _ = fs::remove_file(&temporary);
@@ -2526,6 +2537,444 @@ mod tests {
                 .unwrap()
                 .unwrap(),
             b"ok".to_vec()
+        );
+    }
+
+    #[test]
+    fn a_failed_chunk_write_keeps_the_last_committed_object() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let first = storage
+            .put("demo.plugin", None, None, write("body", b"first"))
+            .unwrap();
+
+        faults::fail_next(faults::Point::ChunkWrite, std::io::ErrorKind::StorageFull);
+        let error = storage
+            .put("demo.plugin", None, None, write("body", b"second"))
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            BlobError::Io(ref error) if error.kind() == std::io::ErrorKind::StorageFull
+        ));
+
+        assert_eq!(storage.stat("demo.plugin", "body").unwrap().unwrap(), first);
+        assert_eq!(
+            storage
+                .get("demo.plugin", "body", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"first".to_vec()
+        );
+        assert_eq!(
+            (
+                storage.usage("demo.plugin").unwrap().used_bytes,
+                storage.usage("demo.plugin").unwrap().object_count,
+            ),
+            (5, 1)
+        );
+        // Only the committed chunk exists; the failed write left no file.
+        let chunks = root.0.join("data/demo.plugin/chunks");
+        assert_eq!(fs::read_dir(chunks).unwrap().count(), 1);
+        faults::verify_sample(&storage, "demo.plugin");
+
+        storage
+            .put("demo.plugin", None, None, write("body", b"second"))
+            .unwrap();
+        assert_eq!(
+            storage
+                .get("demo.plugin", "body", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"second".to_vec()
+        );
+        faults::verify_sample(&storage, "demo.plugin");
+    }
+
+    #[test]
+    fn a_chunk_rename_failure_removes_the_temporary_file() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        faults::fail_next(faults::Point::ChunkRename, std::io::ErrorKind::Other);
+        assert!(matches!(
+            storage.put("demo.plugin", None, None, write("body", b"body")),
+            Err(BlobError::Io(_))
+        ));
+        assert!(storage.stat("demo.plugin", "body").unwrap().is_none());
+        assert!(
+            storage
+                .list("demo.plugin", "", None, None)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        // The temporary file is gone and no chunk row was recorded, so a retry
+        // starts from a clean tree.
+        assert_eq!(
+            fs::read_dir(root.0.join("data/demo.plugin/chunks"))
+                .unwrap()
+                .count(),
+            0
+        );
+        assert_eq!(
+            root.connection()
+                .query_row("SELECT count(*) FROM blob_chunk", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        storage
+            .put("demo.plugin", None, None, write("body", b"body"))
+            .unwrap();
+        assert_eq!(
+            storage
+                .get("demo.plugin", "body", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"body".to_vec()
+        );
+    }
+
+    #[test]
+    fn an_upload_append_failure_keeps_the_accepted_offset() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let created = storage
+            .create_upload("demo.plugin", upload("streamed"))
+            .unwrap();
+        faults::fail_next(faults::Point::UploadWrite, std::io::ErrorKind::StorageFull);
+        assert!(matches!(
+            storage.write_upload("demo.plugin", &created.id, 0, b"first"),
+            Err(BlobError::Io(ref error)) if error.kind() == std::io::ErrorKind::StorageFull
+        ));
+        assert!(storage.stat("demo.plugin", "streamed").unwrap().is_none());
+        assert_eq!(storage.usage("demo.plugin").unwrap().used_bytes, 0);
+
+        // The accepted offset did not move, so the same block can be retried.
+        assert_eq!(
+            storage
+                .write_upload("demo.plugin", &created.id, 0, b"first")
+                .unwrap(),
+            5
+        );
+        storage
+            .finish_upload("demo.plugin", None, None, &created.id)
+            .unwrap();
+        assert_eq!(
+            storage
+                .get("demo.plugin", "streamed", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"first".to_vec()
+        );
+        faults::verify_sample(&storage, "demo.plugin");
+    }
+
+    #[test]
+    fn a_failed_finish_survives_a_restart_and_keeps_the_old_revision() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let old = storage
+            .put("demo.plugin", None, None, write("body", b"old"))
+            .unwrap();
+        let created = storage
+            .create_upload("demo.plugin", upload("body"))
+            .unwrap();
+        storage
+            .write_upload("demo.plugin", &created.id, 0, b"new!")
+            .unwrap();
+
+        faults::fail_next(faults::Point::ChunkWrite, std::io::ErrorKind::StorageFull);
+        assert!(matches!(
+            storage.finish_upload("demo.plugin", None, None, &created.id),
+            Err(BlobError::Io(_))
+        ));
+        assert_eq!(storage.stat("demo.plugin", "body").unwrap().unwrap(), old);
+        assert_eq!(
+            storage
+                .get("demo.plugin", "body", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"old".to_vec()
+        );
+
+        // A restart drops an upload that was never committed, exactly like a
+        // crash between staging and finish.
+        drop(storage);
+        let cold = BlobStorage::at(&root.0);
+        cold.initialize().unwrap();
+        assert_eq!(
+            cold.get("demo.plugin", "body", 0, None).unwrap().unwrap(),
+            b"old".to_vec()
+        );
+        assert!(matches!(
+            cold.finish_upload("demo.plugin", None, None, &created.id),
+            Err(BlobError::NotFound)
+        ));
+        faults::verify_sample(&cold, "demo.plugin");
+    }
+
+    #[test]
+    fn a_corrupted_chunk_is_never_served() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let payload = b"trusted bytes";
+        storage
+            .put("demo.plugin", None, None, write("body", payload))
+            .unwrap();
+        let path = root
+            .0
+            .join("data/demo.plugin/chunks")
+            .join(crate::sync::causal::hash(payload));
+        let mut corrupted = payload.to_vec();
+        corrupted[0] ^= 0xff;
+        fs::write(&path, &corrupted).unwrap();
+
+        // A same-length replacement must fail the digest check instead of
+        // leaking the modified bytes back to the plugin.
+        assert!(matches!(
+            storage.get("demo.plugin", "body", 0, None),
+            Err(BlobError::Invalid)
+        ));
+        let lease = storage.open_read("demo.plugin", "body").unwrap().unwrap();
+        assert!(matches!(
+            storage.read_lease("demo.plugin", &lease.id, 0, None),
+            Err(BlobError::Invalid)
+        ));
+        storage.close_read("demo.plugin", &lease.id).unwrap();
+
+        // Other content still works; a full integrity pass refuses the sample.
+        storage
+            .put("demo.plugin", None, None, write("other", b"healthy"))
+            .unwrap();
+        let chunks = tree::index(&storage.open().unwrap(), Some("demo.plugin")).unwrap();
+        assert!(tree::verify(&storage.data_root(), &chunks).is_err());
+    }
+
+    #[test]
+    fn concurrent_writers_with_one_expected_revision_commit_once() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let revision = storage
+            .put("demo.plugin", None, None, write("race", b"base"))
+            .unwrap()
+            .revision;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(5));
+        let mut writers = Vec::new();
+        for index in 0..4u8 {
+            let storage = storage.clone();
+            let expected = revision.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            writers.push(std::thread::spawn(move || {
+                let bytes = [b'0' + index];
+                barrier.wait();
+                storage
+                    .put(
+                        "demo.plugin",
+                        None,
+                        None,
+                        BlobWrite {
+                            key: "race",
+                            bytes: &bytes,
+                            content_type: None,
+                            expected: Some(Some(&expected)),
+                            cache: false,
+                        },
+                    )
+                    .map(|_| bytes[0])
+                    .map_err(|error| matches!(error, BlobError::RevisionConflict))
+            }));
+        }
+        barrier.wait();
+        let results: Vec<_> = writers
+            .into_iter()
+            .map(|writer| writer.join().unwrap())
+            .collect();
+        let winners: Vec<u8> = results
+            .iter()
+            .filter_map(|result| result.as_ref().ok().copied())
+            .collect();
+        assert_eq!(winners.len(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(result, Err(true)))
+                .count(),
+            3
+        );
+        let meta = storage.stat("demo.plugin", "race").unwrap().unwrap();
+        assert_ne!(meta.revision, revision);
+        assert_eq!(
+            storage
+                .get("demo.plugin", "race", 0, None)
+                .unwrap()
+                .unwrap(),
+            vec![winners[0]]
+        );
+        faults::verify_sample(&storage, "demo.plugin");
+    }
+
+    /// BLOB-15 performance spike. Run manually on a quiet machine with
+    /// `cargo test --lib blob_performance_spike -- --ignored --nocapture`.
+    /// Results are recorded in the PR and the Blob storage document; this
+    /// test is a repeatable measurement, not a CI threshold.
+    #[test]
+    #[ignore = "performance spike; run explicitly with --ignored --nocapture"]
+    fn blob_performance_spike() {
+        use std::time::Instant;
+
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage.set_quota("demo.plugin", MAX_QUOTA_BYTES).unwrap();
+        let payload: Vec<u8> = (0..20 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+
+        let started = Instant::now();
+        let created = storage
+            .create_upload(
+                "demo.plugin",
+                BlobUploadRequest {
+                    size_hint: Some(payload.len() as u64),
+                    ..upload("big")
+                },
+            )
+            .unwrap();
+        let mut offset = 0u64;
+        for block in payload.chunks(MAX_WRITE_BYTES as usize) {
+            offset = storage
+                .write_upload("demo.plugin", &created.id, offset, block)
+                .unwrap();
+        }
+        let meta = storage
+            .finish_upload("demo.plugin", None, None, &created.id)
+            .unwrap();
+        let sequential_write = started.elapsed();
+        assert_eq!(meta.size_bytes, payload.len() as u64);
+
+        let started = Instant::now();
+        let lease = storage.open_read("demo.plugin", "big").unwrap().unwrap();
+        let mut offset = 0u64;
+        let mut read_back = Vec::with_capacity(payload.len());
+        while offset < payload.len() as u64 {
+            let block = storage
+                .read_lease("demo.plugin", &lease.id, offset, Some(MAX_READ_BYTES))
+                .unwrap();
+            offset += block.len() as u64;
+            read_back.extend_from_slice(&block);
+        }
+        storage.close_read("demo.plugin", &lease.id).unwrap();
+        let sequential_read = started.elapsed();
+        assert_eq!(read_back, payload);
+
+        let chunks = payload.len().div_ceil(MAX_WRITE_BYTES as usize);
+        let lease = storage.open_read("demo.plugin", "big").unwrap().unwrap();
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut random = Vec::with_capacity(200);
+        for _ in 0..200 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let chunk = (state >> 33) as usize % chunks;
+            let started = Instant::now();
+            let block = storage
+                .read_lease(
+                    "demo.plugin",
+                    &lease.id,
+                    (chunk * MAX_WRITE_BYTES as usize) as u64,
+                    Some(MAX_READ_BYTES),
+                )
+                .unwrap();
+            random.push(started.elapsed());
+            assert_eq!(block.len(), MAX_WRITE_BYTES as usize);
+        }
+        storage.close_read("demo.plugin", &lease.id).unwrap();
+        random.sort();
+        let median = random[random.len() / 2];
+        let p95 = random[random.len() * 95 / 100];
+
+        let started = Instant::now();
+        for index in 0..MAX_OBJECTS {
+            let key = format!("k{index:05}");
+            storage
+                .put("bulk.plugin", None, None, write(&key, b"x"))
+                .unwrap();
+        }
+        let insert_many = started.elapsed();
+        assert_eq!(
+            storage.usage("bulk.plugin").unwrap().object_count,
+            MAX_OBJECTS
+        );
+
+        let started = Instant::now();
+        let mut cursor = None;
+        let mut listed = 0usize;
+        loop {
+            let page = storage
+                .list("bulk.plugin", "k", cursor.as_deref(), Some(LIST_MAX))
+                .unwrap();
+            listed += page.items.len();
+            cursor = page.next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        let list_all = started.elapsed();
+        assert_eq!(listed, MAX_OBJECTS as usize);
+
+        let started = Instant::now();
+        let writers: Vec<_> = (0..4u8)
+            .map(|index| {
+                let storage = storage.clone();
+                std::thread::spawn(move || {
+                    let body = vec![index; MAX_WRITE_BYTES as usize];
+                    let key = format!("concurrent-{index}");
+                    let created = storage
+                        .create_upload(
+                            "demo.plugin",
+                            BlobUploadRequest {
+                                size_hint: Some(body.len() as u64),
+                                ..upload(&key)
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        storage
+                            .write_upload("demo.plugin", &created.id, 0, &body)
+                            .unwrap(),
+                        MAX_WRITE_BYTES
+                    );
+                    storage
+                        .finish_upload("demo.plugin", None, None, &created.id)
+                        .unwrap();
+                    let lease = storage.open_read("demo.plugin", &key).unwrap().unwrap();
+                    let bytes = storage
+                        .read_lease("demo.plugin", &lease.id, 0, None)
+                        .unwrap();
+                    storage.close_read("demo.plugin", &lease.id).unwrap();
+                    assert_eq!(bytes, body);
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let concurrent = started.elapsed();
+
+        let usage = storage.usage("demo.plugin").unwrap();
+        println!("Blob performance spike (debug build, single machine):");
+        println!(
+            "  sequential write 20 MiB: {:.1} MiB/s in {sequential_write:?}",
+            20.0 / sequential_write.as_secs_f64()
+        );
+        println!(
+            "  sequential read 20 MiB:  {:.1} MiB/s in {sequential_read:?}",
+            20.0 / sequential_read.as_secs_f64()
+        );
+        println!("  1 MiB random read: median {median:?}, p95 {p95:?}");
+        println!("  insert 10,000 objects: {insert_many:?}");
+        println!("  list 10,000 objects:   {list_all:?}");
+        println!("  4 concurrent upload+read: {concurrent:?}");
+        println!(
+            "  logical {} bytes, physical {} bytes",
+            usage.used_bytes, usage.physical_bytes
         );
     }
 }

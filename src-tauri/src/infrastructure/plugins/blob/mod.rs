@@ -19,6 +19,9 @@ mod root;
 mod schema;
 mod tree;
 
+#[cfg(test)]
+mod faults;
+
 pub(crate) use ops::now_ms;
 pub(crate) use ops::{BlobOverview, BlobUploadRequest, BlobUsage, BlobWrite};
 pub(crate) use params::TARGET_TOKEN_TTL_MS;
