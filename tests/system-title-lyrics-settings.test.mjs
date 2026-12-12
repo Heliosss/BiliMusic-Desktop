@@ -20,6 +20,7 @@ const stubComponents = [
   'SettingsDisclosure',
   'ExtensionSettingsEntry',
   'PluginSettingsEntry',
+  'PluginBlobSettings',
   'PluginThemeSetting',
   'LocalDataSettings',
   'AutoMatchLinkedSetting'

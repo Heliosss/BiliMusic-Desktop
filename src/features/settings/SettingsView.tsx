@@ -5,6 +5,7 @@ import {WidgetSettings} from './WidgetSettings'
 import {PluginThemeSetting} from './PluginThemeSetting'
 import {PluginIconThemeSetting} from './PluginIconThemeSetting'
 import {LocalDataSettings} from './LocalDataSettings'
+import {PluginBlobSettings} from './PluginBlobSettings'
 import {AutoMatchLinkedSetting} from './AutoMatchLinkedSetting'
 import {PluginSettingsEntry} from './PluginSettings'
 import {ExtensionSettingsEntry} from './ExtensionsSettings'
@@ -81,6 +82,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
         <div className="settings-group-body">
           <ExtensionSettingsEntry onOpen={onOpenExtensions} />
           <PluginSettingsEntry onOpen={onOpenPluginSettings} />
+          <PluginBlobSettings />
         </div>
       </section>
       <section className="settings-group" aria-labelledby="settings-playback">

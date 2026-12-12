@@ -83,3 +83,19 @@ pub(super) const QUOTA_TIERS: [u64; 4] = [
 /// Largest grant the host accepts. A smaller value than `DEFAULT_QUOTA_BYTES`
 /// is allowed so a user can shrink a plugin's storage.
 pub(super) const MAX_QUOTA_BYTES: u64 = QUOTA_TIERS[3];
+
+/// Extra space a root migration reserves beyond the copied bytes. The formula
+/// is Frozen in `docs/PLUGIN_BLOB_STORAGE.md` (D-16): the target must hold
+/// `ceil(copyBytes × 1.1) + MIGRATION_HEADROOM_BYTES` free when the copy
+/// starts, so a full target disk cannot leave a half-written chunk tree.
+pub(super) const MIGRATION_HEADROOM_BYTES: u64 = 256 * 1024 * 1024;
+
+/// A folder picked by the native chooser is remembered for this long. The
+/// token is single-use, so an abandoned picker dialog never leaves a path
+/// usable by a later request.
+pub(crate) const TARGET_TOKEN_TTL_MS: u64 = 10 * 60 * 1000;
+
+/// Marker written into every host-owned data root. Deleting an old copy after
+/// a migration requires it, so a user-selected folder that merely shares a
+/// path with a stale journal can never be removed.
+pub(super) const ROOT_MARKER: &str = ".bilimusic-blob-root";

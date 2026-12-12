@@ -842,6 +842,7 @@
       "src/features/settings/MyView.tsx": "component",
       "src/features/settings/PlaybackCacheSettings.tsx": "overlay",
       "src/features/settings/PluginAppearanceDisclosure.tsx": "component",
+      "src/features/settings/PluginBlobSettings.tsx": "overlay",
       "src/features/settings/PluginConfiguration.tsx": "component",
       "src/features/settings/PluginDetails.tsx": "overlay",
       "src/features/settings/PluginIconThemeChoices.tsx": "component",
@@ -864,6 +865,7 @@
       "src/features/settings/extensions-settings.css": "styles",
       "src/features/settings/feedback-settings.css": "styles",
       "src/features/settings/local-data.css": "styles",
+      "src/features/settings/plugin-blob-settings.css": "styles",
       "src/features/settings/plugin-settings.css": "styles",
       "src/features/settings/text-size-settings.css": "styles",
       "src/features/settings/update-settings.css": "styles"

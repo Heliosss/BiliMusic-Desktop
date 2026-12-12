@@ -14,7 +14,7 @@ use super::params::{
     MAX_KEY_BYTES, MAX_LEASES, MAX_OBJECTS, MAX_QUOTA_BYTES, MAX_READ_BYTES, MAX_WRITE_BYTES,
     UPLOAD_TTL_MS,
 };
-use super::{BlobError, BlobStorage};
+use super::{BlobError, BlobStorage, tree};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -78,6 +78,19 @@ pub struct BlobUploadRequest<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlobUsage {
+    pub limit_bytes: u64,
+    pub used_bytes: u64,
+    pub object_count: u64,
+    pub physical_bytes: u64,
+}
+
+/// One plugin row in the settings page. Same numbers as `BlobUsage`, with the
+/// plugin id the row belongs to.
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobOverview {
+    pub plugin_id: String,
     pub limit_bytes: u64,
     pub used_bytes: u64,
     pub object_count: u64,
@@ -187,7 +200,7 @@ impl LeaseRegistry {
 
     /// Drops idle leases and returns every `(plugin, chunk hash)` pair that is
     /// still pinned, so the sweep can leave those chunks on disk.
-    fn expire(&self, now: u64) -> HashSet<(String, String)> {
+    pub(super) fn expire(&self, now: u64) -> HashSet<(String, String)> {
         let mut leases = self.lock();
         leases.retain(|_, lease| lease.touched_at.saturating_add(LEASE_IDLE_MS) > now);
         leases
@@ -237,14 +250,16 @@ impl BlobStorage {
         key_id: Option<&str>,
         write: BlobWrite<'_>,
     ) -> Result<BlobMeta, BlobError> {
+        let _activity = self.activity()?;
         valid_key(write.key)?;
         if write.bytes.len() as u64 > MAX_WRITE_BYTES {
             return Err(BlobError::TooLarge);
         }
         valid_content_type(write.content_type)?;
         let chunks = chunk_manifest(write.bytes);
-        let chunks_root = self.plugin_chunks(plugin_id)?;
-        fs::create_dir_all(&chunks_root).map_err(BlobError::Io)?;
+        let root = self.data_root();
+        tree::owned(&root).map_err(|_| BlobError::Unavailable)?;
+        let chunks_root = tree::directory(&root, plugin_id, true)?;
         write_chunks(&chunks_root, write.bytes, &chunks)?;
         self.commit_object(
             plugin_id,
@@ -439,6 +454,7 @@ impl BlobStorage {
         plugin_id: &str,
         request: BlobUploadRequest<'_>,
     ) -> Result<BlobUpload, BlobError> {
+        let _activity = self.activity()?;
         valid_key(request.key)?;
         valid_content_type(request.content_type)?;
         let connection = self.open()?;
@@ -487,6 +503,7 @@ impl BlobStorage {
         offset: u64,
         bytes: &[u8],
     ) -> Result<u64, BlobError> {
+        let _activity = self.activity()?;
         if bytes.len() as u64 > MAX_WRITE_BYTES {
             return Err(BlobError::TooLarge);
         }
@@ -546,6 +563,7 @@ impl BlobStorage {
         key_id: Option<&str>,
         upload_id: &str,
     ) -> Result<BlobMeta, BlobError> {
+        let _activity = self.activity()?;
         let connection = self.open()?;
         let upload = connection
             .query_row(
@@ -571,8 +589,9 @@ impl BlobStorage {
         if fs::metadata(&path).map_err(BlobError::Io)?.len() != written {
             return Err(BlobError::Invalid);
         }
-        let chunks_root = self.plugin_chunks(plugin_id)?;
-        fs::create_dir_all(&chunks_root).map_err(BlobError::Io)?;
+        let root = self.data_root();
+        tree::owned(&root).map_err(|_| BlobError::Unavailable)?;
+        let chunks_root = tree::directory(&root, plugin_id, true)?;
         let chunks = stream_chunks(&path, written, &chunks_root)?;
         let expected = match expected_kind {
             1 => Some(None),
@@ -603,6 +622,7 @@ impl BlobStorage {
     }
 
     pub fn stat(&self, plugin_id: &str, key: &str) -> Result<Option<BlobMeta>, BlobError> {
+        let _activity = self.activity()?;
         valid_key(key)?;
         let connection = self.open()?;
         connection
@@ -631,6 +651,7 @@ impl BlobStorage {
         offset: u64,
         length: Option<u64>,
     ) -> Result<Option<Vec<u8>>, BlobError> {
+        let _activity = self.activity()?;
         valid_key(key)?;
         let connection = self.open()?;
         let row: Option<(String, u64)> = connection
@@ -664,6 +685,7 @@ impl BlobStorage {
     /// the key does not exist; an empty object still opens a lease so a caller
     /// can tell "absent" from "zero bytes".
     pub fn open_read(&self, plugin_id: &str, key: &str) -> Result<Option<BlobLease>, BlobError> {
+        let _activity = self.activity()?;
         valid_key(key)?;
         let connection = self.open()?;
         let row: Option<(String, u64, Option<String>)> = connection
@@ -698,6 +720,7 @@ impl BlobStorage {
         offset: u64,
         length: Option<u64>,
     ) -> Result<Vec<u8>, BlobError> {
+        let _activity = self.activity()?;
         if length.is_some_and(|length| length > MAX_READ_BYTES) {
             return Err(BlobError::TooLarge);
         }
@@ -713,6 +736,7 @@ impl BlobStorage {
     }
 
     pub fn close_read(&self, plugin_id: &str, read_id: &str) -> Result<(), BlobError> {
+        let _activity = self.activity()?;
         if self.leases.remove(plugin_id, read_id) {
             Ok(())
         } else {
@@ -739,10 +763,7 @@ impl BlobStorage {
         for chunk in chunks {
             let chunk_end = position + chunk.length;
             if chunk_end > offset && position < end {
-                let bytes = fs::read(root.join(&chunk.hash)).map_err(BlobError::Io)?;
-                if bytes.len() as u64 != chunk.length {
-                    return Err(BlobError::Invalid);
-                }
+                let bytes = tree::read(&root, &chunk.hash, chunk.length)?;
                 let start = offset.saturating_sub(position) as usize;
                 let stop = (end - position).min(chunk.length) as usize;
                 output.extend_from_slice(&bytes[start..stop]);
@@ -765,6 +786,7 @@ impl BlobStorage {
         cursor: Option<&str>,
         limit: Option<u32>,
     ) -> Result<BlobPage, BlobError> {
+        let _activity = self.activity()?;
         if prefix.len() > MAX_KEY_BYTES || prefix.contains('\0') {
             return Err(BlobError::Invalid);
         }
@@ -821,6 +843,7 @@ impl BlobStorage {
         key: &str,
         expected: Option<Option<&str>>,
     ) -> Result<bool, BlobError> {
+        let _activity = self.activity()?;
         valid_key(key)?;
         let mut connection = self.open()?;
         let transaction = connection
@@ -883,7 +906,53 @@ impl BlobStorage {
         Ok(true)
     }
 
+    /// Lists every plugin that currently stores objects, for the settings
+    /// page. A store that was never created stays untouched: reading the
+    /// overview must not create `plugin-blobs/` or initialize a database, so
+    /// an installation that never used Blob renders no entry at all.
+    pub fn overview(&self) -> Result<Vec<BlobOverview>, BlobError> {
+        let _activity = self.activity()?;
+        if !self.index_path().try_exists().map_err(BlobError::Io)? {
+            return Ok(Vec::new());
+        }
+        let connection = self.open()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT o.plugin_id,
+                        coalesce(q.limit_bytes, ?1),
+                        coalesce(sum(o.size_bytes), 0),
+                        count(*),
+                        coalesce((
+                          SELECT sum(c.length) FROM blob_chunk c
+                          WHERE c.plugin_id = o.plugin_id
+                        ), 0)
+                   FROM blob_object o
+                   LEFT JOIN blob_quota q ON q.plugin_id = o.plugin_id
+                  GROUP BY o.plugin_id
+                  ORDER BY o.plugin_id",
+            )
+            .map_err(BlobError::Database)?;
+        let rows = statement
+            .query_map([super::params::DEFAULT_QUOTA_BYTES], |row| {
+                Ok(BlobOverview {
+                    plugin_id: row.get(0)?,
+                    limit_bytes: row.get(1)?,
+                    used_bytes: row.get(2)?,
+                    object_count: row.get(3)?,
+                    physical_bytes: row.get(4)?,
+                })
+            })
+            .map_err(BlobError::Database)?;
+        rows.collect::<rusqlite::Result<Vec<BlobOverview>>>()
+            .map_err(BlobError::Database)
+    }
+
     pub fn usage(&self, plugin_id: &str) -> Result<BlobUsage, BlobError> {
+        let _activity = self.activity()?;
+        self.current_usage(plugin_id)
+    }
+
+    fn current_usage(&self, plugin_id: &str) -> Result<BlobUsage, BlobError> {
         // Read all counters from one SQLite snapshot, even during concurrent writes.
         self.open()?
             .query_row(
@@ -909,6 +978,7 @@ impl BlobStorage {
     /// evicted: if they alone exceed the new limit, `usage` reports the
     /// overflow and the next write fails with `storage_full`.
     pub fn set_quota(&self, plugin_id: &str, limit: u64) -> Result<BlobUsage, BlobError> {
+        let _activity = self.activity()?;
         if limit > MAX_QUOTA_BYTES {
             return Err(BlobError::Invalid);
         }
@@ -931,7 +1001,7 @@ impl BlobStorage {
         let used = used_bytes(&transaction, plugin_id)?;
         sync_quota(&transaction, plugin_id, limit, used, now)?;
         transaction.commit().map_err(BlobError::Database)?;
-        self.usage(plugin_id)
+        self.current_usage(plugin_id)
     }
 
     /// Removes everything one plugin stored: objects, chunks, uploads, GC
@@ -944,11 +1014,32 @@ impl BlobStorage {
     /// becoming addressable again. Purge is idempotent and leaves no quota row:
     /// a reinstall starts at the default limit.
     pub fn purge(&self, plugin_id: &str) -> Result<(), BlobError> {
-        let plugin_root = self.plugin_root(plugin_id)?;
+        self.erase(plugin_id, false)
+    }
+
+    /// Removes the objects, chunks, unfinished uploads and GC records of one
+    /// plugin but keeps the quota grant the user made, then reports the
+    /// remaining usage. This is what "清理插件" in the settings page does: the
+    /// plugin rebuilds what it still needs under the same grant, and live
+    /// reads of the deleted generation end because their leases are revoked.
+    pub fn clear(&self, plugin_id: &str) -> Result<BlobUsage, BlobError> {
+        self.erase(plugin_id, true)?;
+        self.current_usage(plugin_id)
+    }
+
+    fn erase(&self, plugin_id: &str, keep_quota: bool) -> Result<(), BlobError> {
+        if keep_quota {
+            self.gate()?;
+        }
+        let _files = self.file_cleanup();
+        // Uninstall can run before the first plugin request after launch.
+        let root = self.configured_root()?;
+        tree::owned(&root).map_err(|_| BlobError::Unavailable)?;
         let mut connection = self.open()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(BlobError::Database)?;
+        let chunks = tree::index(&transaction, Some(plugin_id))?;
         let uploads: Vec<String> = {
             let mut statement = transaction
                 .prepare("SELECT id FROM blob_upload WHERE plugin_id = ?1")
@@ -959,23 +1050,30 @@ impl BlobStorage {
             rows.collect::<rusqlite::Result<Vec<String>>>()
                 .map_err(BlobError::Database)?
         };
-        for statement in [
+        let mut statements = vec![
             "DELETE FROM blob_object_chunk WHERE plugin_id = ?1",
             "DELETE FROM blob_object WHERE plugin_id = ?1",
             "DELETE FROM blob_chunk WHERE plugin_id = ?1",
             "DELETE FROM blob_gc WHERE plugin_id = ?1",
             "DELETE FROM blob_upload WHERE plugin_id = ?1",
-            "DELETE FROM blob_quota WHERE plugin_id = ?1",
-        ] {
+        ];
+        if !keep_quota {
+            statements.push("DELETE FROM blob_quota WHERE plugin_id = ?1");
+        }
+        for statement in statements {
             transaction
                 .execute(statement, [plugin_id])
                 .map_err(BlobError::Database)?;
+        }
+        if keep_quota {
+            let limit = quota_limit(&transaction, plugin_id)?;
+            sync_quota(&transaction, plugin_id, limit, 0, now_ms())?;
         }
         transaction.commit().map_err(BlobError::Database)?;
         for id in uploads {
             let _ = fs::remove_file(self.upload_path(&id));
         }
-        let _ = fs::remove_dir_all(plugin_root);
+        let _ = tree::remove_chunks(&root, &chunks);
         self.leases.purge_plugin(plugin_id);
         Ok(())
     }
@@ -988,6 +1086,7 @@ impl BlobStorage {
     }
 
     fn sweep_at(&self, now: u64) -> Result<(), BlobError> {
+        let _files = self.file_cleanup();
         let connection = self.open()?;
         // A reader pinned this manifest generation before the object was
         // overwritten or deleted. Its chunks stay until the lease closes or
@@ -1017,26 +1116,31 @@ impl BlobStorage {
         }
 
         let chunk_cutoff = now.saturating_sub(GC_GRACE_MS);
-        let stale_chunks: Vec<(String, String)> = {
+        let stale_chunks: Vec<(String, String, u64)> = {
             let mut statement = connection
                 .prepare(
-                    "SELECT g.plugin_id, g.hash FROM blob_gc g
+                    "SELECT g.plugin_id, g.hash, c.length FROM blob_gc g
                      JOIN blob_chunk c ON c.plugin_id = g.plugin_id AND c.hash = g.hash
                      WHERE c.refs = 0 AND g.orphaned_at <= ?1",
                 )
                 .map_err(BlobError::Database)?;
             let rows = statement
-                .query_map([chunk_cutoff], |row| Ok((row.get(0)?, row.get(1)?)))
+                .query_map([chunk_cutoff], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
                 .map_err(BlobError::Database)?;
-            rows.collect::<rusqlite::Result<Vec<(String, String)>>>()
+            rows.collect::<rusqlite::Result<Vec<(String, String, u64)>>>()
                 .map_err(BlobError::Database)?
         };
-        for (plugin_id, hash) in stale_chunks {
+        for (plugin_id, hash, length) in stale_chunks {
             if pinned.contains(&(plugin_id.clone(), hash.clone())) {
                 continue;
             }
-            if let Ok(root) = self.plugin_chunks(&plugin_id) {
-                let _ = fs::remove_file(root.join(&hash));
+            if let Ok(root) = self.plugin_chunks(&plugin_id)
+                && let Ok(path) = tree::file(&root, &hash)
+                && tree::read(&root, &hash, length).is_ok()
+            {
+                let _ = fs::remove_file(path);
             }
             connection
                 .execute(
@@ -1055,10 +1159,10 @@ impl BlobStorage {
         // A writer can crash after installing chunk files but before the
         // metadata transaction commits. Those rows are unreferenced and were
         // never marked in `blob_gc`, so age them out by their creation time.
-        let orphan_chunks: Vec<(String, String)> = {
+        let orphan_chunks: Vec<(String, String, u64)> = {
             let mut statement = connection
                 .prepare(
-                    "SELECT c.plugin_id, c.hash FROM blob_chunk c
+                    "SELECT c.plugin_id, c.hash, c.length FROM blob_chunk c
                      WHERE c.refs = 0 AND c.created_at <= ?1
                        AND NOT EXISTS (
                          SELECT 1 FROM blob_gc g
@@ -1067,17 +1171,22 @@ impl BlobStorage {
                 )
                 .map_err(BlobError::Database)?;
             let rows = statement
-                .query_map([chunk_cutoff], |row| Ok((row.get(0)?, row.get(1)?)))
+                .query_map([chunk_cutoff], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
                 .map_err(BlobError::Database)?;
-            rows.collect::<rusqlite::Result<Vec<(String, String)>>>()
+            rows.collect::<rusqlite::Result<Vec<(String, String, u64)>>>()
                 .map_err(BlobError::Database)?
         };
-        for (plugin_id, hash) in orphan_chunks {
+        for (plugin_id, hash, length) in orphan_chunks {
             if pinned.contains(&(plugin_id.clone(), hash.clone())) {
                 continue;
             }
-            if let Ok(root) = self.plugin_chunks(&plugin_id) {
-                let _ = fs::remove_file(root.join(&hash));
+            if let Ok(root) = self.plugin_chunks(&plugin_id)
+                && let Ok(path) = tree::file(&root, &hash)
+                && tree::read(&root, &hash, length).is_ok()
+            {
+                let _ = fs::remove_file(path);
             }
             connection
                 .execute(
@@ -1096,19 +1205,9 @@ impl BlobStorage {
     }
 
     fn plugin_chunks(&self, plugin_id: &str) -> Result<PathBuf, BlobError> {
-        Ok(self.plugin_root(plugin_id)?.join("chunks"))
-    }
-
-    fn plugin_root(&self, plugin_id: &str) -> Result<PathBuf, BlobError> {
-        if plugin_id.is_empty()
-            || plugin_id.len() > 128
-            || plugin_id.contains(['/', '\\', ':', '\0'])
-            || plugin_id == "."
-            || plugin_id == ".."
-        {
-            return Err(BlobError::Invalid);
-        }
-        Ok(self.data_root().join(plugin_id))
+        let root = self.data_root();
+        tree::owned(&root).map_err(|_| BlobError::Unavailable)?;
+        tree::directory(&root, plugin_id, false)
     }
 }
 
@@ -1195,9 +1294,9 @@ fn write_chunks(root: &Path, bytes: &[u8], chunks: &[ManifestChunk]) -> Result<(
 /// writer may have installed the same content-addressed chunk first, and that
 /// is a dedup hit rather than an error.
 fn install_chunk(root: &Path, hash: &str, bytes: &[u8]) -> Result<(), BlobError> {
-    let path = root.join(hash);
-    if fs::metadata(&path).is_ok_and(|metadata| metadata.len() == bytes.len() as u64) {
-        return Ok(());
+    let path = tree::file(root, hash)?;
+    if fs::symlink_metadata(&path).is_ok() {
+        return tree::read(root, hash, bytes.len() as u64).map(drop);
     }
     let temporary = root.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
     fs::write(&temporary, bytes).map_err(BlobError::Io)?;
@@ -1205,7 +1304,7 @@ fn install_chunk(root: &Path, hash: &str, bytes: &[u8]) -> Result<(), BlobError>
         Ok(()) => Ok(()),
         Err(_) if path.exists() => {
             let _ = fs::remove_file(&temporary);
-            Ok(())
+            tree::read(root, hash, bytes.len() as u64).map(drop)
         }
         Err(error) => {
             let _ = fs::remove_file(&temporary);
@@ -1419,7 +1518,7 @@ fn next_revision() -> String {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as u64)
@@ -1915,9 +2014,8 @@ mod tests {
     fn sweep_reclaims_chunks_left_by_a_crashed_writer() {
         let root = TemporaryRoot::new();
         let storage = root.storage();
-        let chunks = storage.plugin_chunks("demo.plugin").unwrap();
-        fs::create_dir_all(&chunks).unwrap();
-        let hash = "a".repeat(64);
+        let chunks = tree::directory(&storage.data_root(), "demo.plugin", true).unwrap();
+        let hash = crate::sync::causal::hash(b"partial");
         fs::write(chunks.join(&hash), b"partial").unwrap();
         let connection = root.connection();
         connection
@@ -2230,6 +2328,144 @@ mod tests {
             storage
                 .put("demo.plugin", None, None, write("body", &[7u8; 2_000]))
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn overview_stays_empty_without_a_store_and_lists_plugins_with_objects() {
+        let root = TemporaryRoot::new();
+        // Reading the settings page must not create plugin-blobs/.
+        let untouched = BlobStorage::at(&root.0);
+        assert!(untouched.overview().unwrap().is_empty());
+        assert!(!root.0.join("index.sqlite3").exists());
+
+        let storage = root.storage();
+        assert!(storage.overview().unwrap().is_empty());
+        storage
+            .put("other.plugin", None, None, write("body", b"four"))
+            .unwrap();
+        storage
+            .put("demo.plugin", None, None, write("body", b"payload"))
+            .unwrap();
+        storage.set_quota("demo.plugin", 100 * 1024 * 1024).unwrap();
+
+        let rows = storage.overview().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.plugin_id.as_str())
+                .collect::<Vec<_>>(),
+            ["demo.plugin", "other.plugin"]
+        );
+        assert_eq!(rows[0].used_bytes, 7);
+        assert_eq!(rows[0].physical_bytes, 7);
+        assert_eq!(rows[0].object_count, 1);
+        assert_eq!(rows[0].limit_bytes, 100 * 1024 * 1024);
+        assert_eq!(rows[1].limit_bytes, DEFAULT_QUOTA_BYTES);
+    }
+
+    #[test]
+    fn clearing_during_put_or_finish_never_leaves_an_unreadable_object() {
+        use std::sync::Barrier;
+
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let plugin = "demo.plugin";
+        for streamed in [false, true] {
+            for round in 0..8 {
+                let body = format!("new content {round}");
+                let upload = streamed.then(|| {
+                    let upload = storage.create_upload(plugin, upload("key")).unwrap();
+                    storage
+                        .write_upload(plugin, &upload.id, 0, body.as_bytes())
+                        .unwrap();
+                    upload
+                });
+                let barrier = Barrier::new(2);
+                let writer = storage.clone();
+                let result = std::thread::scope(|scope| {
+                    let pending = scope.spawn(|| {
+                        barrier.wait();
+                        match &upload {
+                            Some(upload) => writer.finish_upload(plugin, None, None, &upload.id),
+                            None => writer.put(plugin, None, None, write("key", body.as_bytes())),
+                        }
+                    });
+                    barrier.wait();
+                    storage.clear(plugin).unwrap();
+                    pending.join().unwrap()
+                });
+                // A clear may win before a streamed upload finishes. A direct
+                // put may also win after clear, but its bytes must then exist.
+                if streamed {
+                    assert!(result.is_ok() || matches!(result, Err(BlobError::NotFound)));
+                } else {
+                    result.unwrap();
+                }
+                let meta = storage.stat(plugin, "key").unwrap();
+                let data = storage.get(plugin, "key", 0, None).unwrap();
+                assert_eq!(data.as_deref(), meta.map(|_| body.as_bytes()));
+                if streamed {
+                    assert!(data.is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clear_drops_objects_and_live_reads_but_keeps_the_grant() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage
+            .put("demo.plugin", None, None, write("body", b"payload"))
+            .unwrap();
+        storage
+            .put("other.plugin", None, None, write("body", b"other"))
+            .unwrap();
+        let pending = storage
+            .create_upload("demo.plugin", upload("half"))
+            .unwrap();
+        storage
+            .write_upload("demo.plugin", &pending.id, 0, b"partial")
+            .unwrap();
+        storage.set_quota("demo.plugin", 100 * 1024 * 1024).unwrap();
+        let lease = storage.open_read("demo.plugin", "body").unwrap().unwrap();
+
+        let usage = storage.clear("demo.plugin").unwrap();
+        assert_eq!(usage.object_count, 0);
+        assert_eq!(usage.used_bytes, 0);
+        assert_eq!(usage.physical_bytes, 0);
+        assert_eq!(usage.limit_bytes, 100 * 1024 * 1024);
+        assert!(
+            storage
+                .overview()
+                .unwrap()
+                .iter()
+                .all(|row| row.plugin_id != "demo.plugin")
+        );
+        assert!(matches!(
+            storage.read_lease("demo.plugin", &lease.id, 0, None),
+            Err(BlobError::NotFound)
+        ));
+        assert!(matches!(
+            storage.write_upload("demo.plugin", &pending.id, 7, b"x"),
+            Err(BlobError::NotFound)
+        ));
+        assert!(!root.0.join("data").join("demo.plugin").exists());
+
+        // Another plugin keeps its objects, and the grant still applies.
+        assert_eq!(
+            storage
+                .get("other.plugin", "body", 0, None)
+                .unwrap()
+                .unwrap(),
+            b"other".to_vec()
+        );
+        storage
+            .put("demo.plugin", None, None, write("again", b"ok"))
+            .unwrap();
+        assert_eq!(
+            storage.usage("demo.plugin").unwrap().limit_bytes,
+            100 * 1024 * 1024
         );
     }
 

@@ -419,6 +419,13 @@ pub fn run() {
             interface::plugin_blob::plugin_blob_quota,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             interface::plugin_blob::plugin_blob_grant,
+            interface::plugin_blob::plugin_blob_overview,
+            interface::plugin_blob::plugin_blob_location,
+            interface::plugin_blob::plugin_blob_pick_target,
+            interface::plugin_blob::plugin_blob_migrate,
+            interface::plugin_blob::plugin_blob_delete_previous_root,
+            interface::plugin_blob::plugin_blob_reset_root,
+            interface::plugin_blob::plugin_blob_clear,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             interface::plugin_settings::plugin_settings,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]

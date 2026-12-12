@@ -195,7 +195,7 @@ const ports = {
   installed: () => useDesktopExtensions.getState().extensions,
   isInstalled: (id: string) => useDesktopExtensions.getState().extensions.some(item => item.manifest.id === id)
 }
-type StorageChange = 'write' | 'delete'
+type StorageChange = 'write' | 'delete' | 'quota' | 'cleanup'
 type StorageBatch = {next?: StorageChange}
 const pendingStorage = new WeakMap<PluginSession, StorageBatch>()
 
@@ -224,6 +224,13 @@ async function notifyStorageChanged(session: PluginSession, change: StorageChang
     }
   }
   if (pendingStorage.get(session) === batch) pendingStorage.delete(session)
+}
+
+/// Tells every running instance of a plugin that its Blob grant or data
+/// changed. The settings page calls this after `plugin_blob_grant` and
+/// `plugin_blob_clear`; plugins without the subscription cost no query.
+export async function notifyPluginBlobChanged(plugin: string, kind: 'quota' | 'cleanup') {
+  await Promise.all([...sessions.values()].filter(item => item.manifest.id === plugin).map(session => notifyStorageChanged(session, kind)))
 }
 
 export function notifyPluginSettingsChanged(plugin: string, snapshot: unknown) {

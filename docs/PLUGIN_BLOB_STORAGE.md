@@ -2,7 +2,7 @@
 
 > 状态：参数默认值已确认（#126，2026-12-10），实现按本文推进；后续变化先改 issue，再改本文与常量。
 > 范围：宿主侧 Blob 的数据边界、目录布局、冻结参数、错误映射与迁移规则。SDK 方法形状见 #126；Windows 根迁移由宿主设置页负责（#126 评审结论；bm-file-storage 不再作为插件交付）。
-> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`；规划：设置页展示用量与授予、无对象隐藏、按插件清理（确认页列明后果）。根迁移与设置页按第 8 节顺序继续。
+> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`，以及宿主设置页：按插件展示用量、授予档位、无对象时不显示入口、按插件清理并说明后果。P6 实现 Windows 根迁移：设置页选择目标目录、复制并逐个校验 chunk、原子切换根配置、旧根保留与显式删除，以及中断恢复。
 
 ## 1. 能力边界
 
@@ -26,12 +26,18 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 
 ```
 <app_data>/plugin-blobs/
-├── data/<pluginId>/chunks/<sha256>     # 内容寻址的 chunk
+├── data/<pluginId>/chunks/<sha256>     # 内容寻址的 chunk；可迁移
 ├── uploads/                            # 未完成上传的临时数据，初始化时清理
-└── index.sqlite3                      # 元数据；不随根迁移
+├── index.sqlite3                      # 元数据；不随根迁移
+├── blob-root.json                     # 根偏好；迁移后指向新 data 根
+└── blob-migration.json                # 迁移日志；成功后删除，中断时用于回滚
 ```
 
-- 根目录可在 Windows 上由宿主设置页迁移到用户选择的本地固定盘；迁移只移动 `data/`，`index.sqlite3` 留在应用数据目录。迁移是宿主自身的数据管理能力，不开放 `storage.manage` 之类的插件权限。
+- 根目录可在 Windows 上由宿主设置页迁移到用户选择的本地固定盘；迁移只移动 `data/`，`index.sqlite3`、`uploads/` 与两份配置文件留在应用数据目录。迁移是宿主自身的数据管理能力，不开放 `storage.manage` 之类的插件权限。
+- `data/` 根写入 `.bilimusic-blob-root` 标记；删除迁移后的旧副本必须以该标记和配置中记录的旧根为准，避免误删用户选择的其它目录。
+- `blob-root.json` 记录当前目录、上一份副本的位置及迁移时的块清单。重启后先从配置读取位置。原位置不可用时，恢复默认位置需要先逐块校验默认副本中的现有对象及租约引用的数据，校验失败则保留原配置，等待原磁盘重新连接。
+- 迁移前写入日志。宿主按索引复制并校验数据块，切换成功后删除日志。复制中断后仅清理有标记且与记录匹配的副本。删除旧副本前重新校验当前数据。迁移、回滚和清理保留目录内的其他文件和链接。
+- 文件操作使用同一把读写锁。写入从安装数据块到元数据提交持有共享锁，清理和迁移持有独占锁。迁移开始前等待已进入的读写完成，期间新请求返回 `storage_migrating`。这样用户清理时，正在完成的上传不会留下缺少文件的索引。
 - 惰性初始化：用户从未使用 Blob 时不建目录、不开 SQLite；首次实际使用（BLOB-02 接入 `app.manage`）时才创建布局并清理遗留上传。
 - 设备级隔离：每个安装实例一份；不按账号分区，账号切换不影响已存对象。
 - 元数据表：`blob_object`（key、namespace、manifest、revision、publisher、时间）、`blob_chunk`（hash、length、refs）、`blob_object_chunk`、`blob_upload`（TTL、进度）、`blob_quota`（limit、policy、used）、`blob_gc`（宽限记录）。
@@ -68,10 +74,10 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 - **读**：`openRead` 固定 manifest generation 并持读租约，返回 `{id, sizeBytes, contentType?}`；`read({readId, offset, length?})` 支持任意 offset，单次最多返回 1 MiB，`closeRead({readId})` 释放租约。读租约期间 GC 不得删除活跃 chunk；租约空闲超时自动释放。
 - **覆盖**：产生新 revision；旧 revision 不再按 key 寻址，旧 chunk 由引用计数回收。写入可带 `expected`：省略为 last-writer-wins，不匹配返回 `blob_revision_conflict`。
 - **删除**：幂等；删除是标记 + 引用计数递减，物理回收交给 GC。
-- **卸载**：默认保留私有数据（与 KV 设置一致），重装后可继续读取；用户选择“同时清除私有数据”时，宿主在一个事务里删除该插件的对象、chunk、上传、GC 记录与配额授予，再删除 `data/<pluginId>` 与未完成上传的临时文件，并清掉进程内该插件的读租约。配额授予随数据删除，重装回到默认 20 MiB；从未使用过 Blob 的安装不会因卸载创建 `plugin-blobs/`。
+- **卸载**：默认保留私有数据（与 KV 设置一致），重装后可继续读取；用户选择“同时清除私有数据”时，宿主在一个事务里删除该插件的对象、chunk、上传、GC 记录与配额授予，再删除索引中的数据块与未完成上传的临时文件，并清掉进程内该插件的读租约。配额授予随数据删除，重装回到默认 20 MiB；从未使用过 Blob 的安装不会因卸载创建 `plugin-blobs/`。
 - **配额与 cache**：写入前若 `已用 + 新对象` 超过配额，按 `last_used_at`（读取时间）从旧到新回收 `cache: true` 的对象，直到放得下；非缓存对象永不自动回收，仍超出时写入返回 `storage_full`。单对象大于配额同样返回 `storage_full`。宿主调低配额时立即按同一顺序清理 cache；`last_used_at` 在 `get` 与 `openRead` 时更新。
-- **管理入口**：宿主设置页按插件展示已用字节与授予档位，读取走 `plugin_blob_quota`、授予走 `plugin_blob_grant`；孤儿 chunk 由 sweep 自动回收，不需要用户操作。没有任何插件存在 Blob 对象时不显示该入口，也不显示空状态。磁盘剩余空间、低空间通知与跨消费者清理属于空间治理需求，Blob 只执行授予额度，不把 `storage_full` 与磁盘不足混用。
-- **清理插件**（v0）：设置页的“清理插件”先选择插件 id，再进入确认页；确认页必须列明：删除该插件的全部对象（缓存与非缓存）、未完成上传与 GC 记录，无法撤销；插件下次使用时会重新生成数据；已授予的配额保留。宿主在一个事务里删除元数据并关闭该插件的读租约，插件正在进行的读取会失败并需重试；没有对象的插件不显示清理入口。
+- **管理入口**：宿主设置页按插件展示已用字节与授予档位，读取走 `plugin_blob_overview`、授予走 `plugin_blob_grant`、清理走 `plugin_blob_clear`；授予或清理后向已订阅的插件实例补发 `storage.changed`。设置页同时显示当前存储位置：读取走 `plugin_blob_location`，选择目标走 `plugin_blob_pick_target`（原生目录选择器，返回 10 分钟单次 token），迁移走 `plugin_blob_migrate`，删除旧副本走 `plugin_blob_delete_previous_root`；根不可用时提供 `plugin_blob_reset_root` 恢复默认位置。孤儿 chunk 由 sweep 自动回收，不需要用户操作。没有对象时隐藏入口，仅在已迁移目录失联或有旧副本待清理时显示位置管理；只读取概览不会创建 `plugin-blobs/` 或初始化元数据库。磁盘剩余空间、低空间通知与跨消费者清理属于空间治理需求，Blob 只执行授予额度，不把 `storage_full` 与磁盘不足混用。
+- **清理插件**（v0）：设置页的“清理插件”先选择插件 id，再进入确认页；确认页必须列明：删除该插件的全部对象（缓存与非缓存）、未完成上传与 GC 记录，无法撤销；插件下次使用时会重新生成数据；已授予的配额保留。宿主在一个事务里删除元数据并关闭该插件的读租约，插件正在进行的读取会失败并需重试；没有对象的插件不显示清理入口。`plugin_blob_clear` 保留 `blob_quota` 行并把 used/object count 归零，与卸载时的 `purge`（连同授予一起删除）区分。
 
 ## 5. 错误映射
 
@@ -84,7 +90,7 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 | `expected` 与当前 revision 不符 | `blob_revision_conflict` |
 | 迁移进行中 | `storage_migrating` |
 | 目标盘空间不足 | `storage_insufficient_space {required, available}` |
-| 平台未实现（例如非 Windows 的根迁移） | `unsupported` |
+| 平台未实现（例如非 Windows 的根迁移） | `storage_unsupported` |
 
 错误消息不得包含真实路径或对象内容；诊断导出按允许列表脱敏。
 
@@ -110,9 +116,9 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 2. 上传、去重提交、读租约与 revision。
 3. 引用计数、GC、资源授权与配额执行、卸载清理。
 4. SDK 写/读路径与 `storage.changed` 事件。
-5. 根迁移状态机与路径安全（入口在宿主设置页）。
-6. 设置页（Blob 占用与授予、无对象隐藏、清理插件）、根迁移、故障注入与文档。
+5. 根迁移状态机与路径安全（入口在宿主设置页）——已实现 Windows 根迁移、路径校验、复制校验、原子切换与中断回滚。
+6. 设置页（Blob 占用与授予、无对象隐藏、清理插件、存储位置）、故障注入与文档；根迁移已在 P6 一并实现。
 
 ## 9. 未决问题
 
-配额档位、chunk 大小、对象与 key 上限、publisher 隔离方式、清理入口与审计留存均在 #126 中讨论；默认值已确认，管理入口、清理插件与审计留存按 §4 与参数表执行。publisher 隔离仍待实现；`storage.changed` 在写入成功或实际删除后向订阅实例推送当前用量，连续变更可合并为最新快照，授予与清理的补发随设置页实现；后续变化仍先改 issue。
+配额档位、chunk 大小、对象与 key 上限、publisher 隔离方式、清理入口与审计留存均在 #126 中讨论；默认值已确认，管理入口、清理插件与审计留存按 §4 与参数表执行。publisher 隔离仍待实现；`storage.changed` 在写入成功、实际删除、授予与清理后向订阅实例推送当前用量，连续变更可合并为最新快照；GC 的补发仍待实现（迁移期间数据面返回 `storage_migrating`，完成后由设置页提示，插件按需重试）；后续变化仍先改 issue。

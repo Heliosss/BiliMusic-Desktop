@@ -314,6 +314,35 @@ export const commands = {
 	 *  settings entry offers the documented tiers. Plugins cannot call this.
 	 */
 	pluginBlobGrant: (id: string, limitBytes: number, options?: InvokeOptions) => __TAURI_INVOKE<BlobUsage>("plugin_blob_grant", { id, limitBytes }, options),
+	/**
+	 *  Lists the plugins that currently store Blob objects. The settings page
+	 *  hides its entry when this is empty. Reading does not initialize the store.
+	 */
+	pluginBlobOverview: (options?: InvokeOptions) => __TAURI_INVOKE<BlobOverview[]>("plugin_blob_overview", undefined, options),
+	/**
+	 *  Current Blob location for the settings page. Reading does not initialize
+	 *  the store, so an installation that never used Blob still shows nothing.
+	 */
+	pluginBlobLocation: (options?: InvokeOptions) => __TAURI_INVOKE<BlobLocation_Serialize>("plugin_blob_location", undefined, options),
+	/**
+	 *  Opens the native folder picker and validates the chosen folder. Returns
+	 *  `null` when the user cancels. The folder stays in the host window; plugins
+	 *  only ever see their key namespace.
+	 */
+	pluginBlobPickTarget: (options?: InvokeOptions) => __TAURI_INVOKE<BlobMigrationTarget | null>("plugin_blob_pick_target", undefined, options),
+	/**
+	 *  Copies and verifies the chunk tree, then switches the root. The old tree
+	 *  stays until `plugin_blob_delete_previous_root`.
+	 */
+	pluginBlobMigrate: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<BlobMigrationReport>("plugin_blob_migrate", { token }, options),
+	pluginBlobDeletePreviousRoot: (options?: InvokeOptions) => __TAURI_INVOKE<BlobLocation_Serialize>("plugin_blob_delete_previous_root", undefined, options),
+	pluginBlobResetRoot: (options?: InvokeOptions) => __TAURI_INVOKE<BlobLocation_Serialize>("plugin_blob_reset_root", undefined, options),
+	/**
+	 *  Deletes one plugin's objects, unfinished uploads and GC records while
+	 *  keeping the quota the user granted. The settings page confirms the
+	 *  consequences before calling it; plugins rebuild what they still need.
+	 */
+	pluginBlobClear: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BlobUsage>("plugin_blob_clear", { id }, options),
 	playbackQueueRead: (backup: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("playback_queue_read", { backup }, options),
 	playbackQueueCommit: (session: string, change: Commit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("playback_queue_commit", { session, change }, options),
 	playbackQueueResolve: (target: Target, ticket: string, options?: InvokeOptions) => __TAURI_INVOKE<Value>("playback_queue_resolve", { target, ticket }, options),
@@ -447,11 +476,73 @@ export type BindingError = {
 	message: string,
 };
 
+/**
+ *  Root state for the settings page. `root` and `previousRoot` are real host
+ *  paths: they stay in the app window and never reach a plugin session.
+ */
+export type BlobLocation = BlobLocation_Serialize | BlobLocation_Deserialize;
+
+/**
+ *  Root state for the settings page. `root` and `previousRoot` are real host
+ *  paths: they stay in the app window and never reach a plugin session.
+ */
+export type BlobLocation_Deserialize = {
+	supported: boolean,
+	root: string,
+	defaultRoot: string,
+	previousRoot?: string | null,
+	available: boolean,
+};
+
+/**
+ *  Root state for the settings page. `root` and `previousRoot` are real host
+ *  paths: they stay in the app window and never reach a plugin session.
+ */
+export type BlobLocation_Serialize = {
+	supported: boolean,
+	root: string,
+	defaultRoot: string,
+	previousRoot: string | null,
+	available: boolean,
+};
+
+/**  Result of a finished migration, for the settings page confirmation. */
+export type BlobMigrationReport = {
+	copiedBytes: number,
+	chunkCount: number,
+	root: string,
+	previousRoot: string,
+};
+
+/**
+ *  A folder the user picked, with the space check already applied. The token
+ *  is single-use and expires; the path is only shown in the host settings page.
+ */
+export type BlobMigrationTarget = {
+	token: string,
+	path: string,
+	copyBytes: number,
+	requiredBytes: number,
+	availableBytes: number,
+};
+
 export type BlobOperation = BlobOperation_Serialize | BlobOperation_Deserialize;
 
 export type BlobOperation_Deserialize = { kind: "put"; key: string; bytes: string; contentType?: string | null; cache?: boolean | null; expected?: string | null } | { kind: "get"; key: string; offset?: number | null; length?: number | null } | { kind: "stat"; key: string } | { kind: "list"; prefix?: string | null; cursor?: string | null; limit?: number | null } | { kind: "delete"; key: string; expected?: string | null } | { kind: "usage" } | { kind: "createUpload"; key: string; sizeHint?: number | null; contentType?: string | null; cache?: boolean | null; expected?: string | null } | { kind: "writeUpload"; uploadId: string; offset: number; bytes: string } | { kind: "finishUpload"; uploadId: string } | { kind: "openRead"; key: string } | { kind: "read"; readId: string; offset: number; length?: number | null } | { kind: "closeRead"; readId: string };
 
 export type BlobOperation_Serialize = { kind: "put"; key: string; bytes: string; contentType: string | null; cache: boolean | null; expected: string | null } | { kind: "get"; key: string; offset: number | null; length: number | null } | { kind: "stat"; key: string } | { kind: "list"; prefix: string | null; cursor: string | null; limit: number | null } | { kind: "delete"; key: string; expected: string | null } | { kind: "usage" } | { kind: "createUpload"; key: string; sizeHint: number | null; contentType: string | null; cache: boolean | null; expected: string | null } | { kind: "writeUpload"; uploadId: string; offset: number; bytes: string } | { kind: "finishUpload"; uploadId: string } | { kind: "openRead"; key: string } | { kind: "read"; readId: string; offset: number; length: number | null } | { kind: "closeRead"; readId: string };
+
+/**
+ *  One plugin row in the settings page. Same numbers as `BlobUsage`, with the
+ *  plugin id the row belongs to.
+ */
+export type BlobOverview = {
+	pluginId: string,
+	limitBytes: number,
+	usedBytes: number,
+	objectCount: number,
+	physicalBytes: number,
+};
 
 export type BlobUsage = {
 	limitBytes: number,

@@ -1,7 +1,11 @@
 use super::plugin_platform::{PluginHost, main_window};
 use crate::{
     infrastructure::plugins::{
-        blob::{BlobError, BlobStorage, BlobUploadRequest, BlobUsage, BlobWrite, sweep_interval},
+        blob::{
+            BlobError, BlobLocation, BlobMigrationReport, BlobMigrationTarget, BlobOverview,
+            BlobStorage, BlobUploadRequest, BlobUsage, BlobWrite, TARGET_TOKEN_TTL_MS, now_ms,
+            sweep_interval,
+        },
         valid_plugin_id,
     },
     plugin_runtime::PluginFailure,
@@ -21,6 +25,15 @@ const MAX_PUT_BYTES: usize = 1024 * 1024;
 pub struct Blobs {
     storage: BlobStorage,
     ready: Mutex<bool>,
+    /// Folder returned by the native picker, waiting for the confirmation
+    /// dialog. One entry is enough: a second pick replaces the first.
+    target: Mutex<Option<PendingTarget>>,
+}
+
+struct PendingTarget {
+    token: String,
+    path: std::path::PathBuf,
+    expires_at_ms: u64,
 }
 
 impl Blobs {
@@ -28,7 +41,124 @@ impl Blobs {
         Self {
             storage,
             ready: Mutex::new(false),
+            target: Mutex::new(None),
         }
+    }
+
+    /// Reads the settings-page overview without creating `plugin-blobs/`:
+    /// a device that never used Blob storage renders no entry.
+    pub fn overview(&self) -> Result<Vec<BlobOverview>, PluginFailure> {
+        self.storage.overview().map_err(failure)
+    }
+
+    /// Root state for the settings page; does not initialize the store.
+    pub fn location(&self) -> BlobLocation {
+        self.storage.location()
+    }
+
+    /// Opens the native folder picker and validates the choice, returning a
+    /// single-use token for the confirmation step.
+    pub async fn pick_target(
+        &self,
+        window: &WebviewWindow,
+    ) -> Result<Option<BlobMigrationTarget>, PluginFailure> {
+        if !BlobStorage::root_supported() {
+            return Err(failure(BlobError::Unsupported));
+        }
+        // Starting another picker (including a cancellation) revokes the
+        // previous unconfirmed choice.
+        self.target
+            .lock()
+            .map_err(|_| failure(BlobError::Invalid))?
+            .take();
+        #[cfg(desktop)]
+        let picked = {
+            use tauri_plugin_dialog::DialogExt;
+            let picker = window.clone();
+            let folder = tauri::async_runtime::spawn_blocking(move || {
+                picker
+                    .dialog()
+                    .file()
+                    .set_title("选择插件大文件存储位置")
+                    .blocking_pick_folder()
+            })
+            .await
+            .map_err(|_| failure(BlobError::Invalid))?;
+            folder
+                .map(|folder| folder.into_path().map_err(|_| failure(BlobError::Invalid)))
+                .transpose()?
+        };
+        #[cfg(not(desktop))]
+        let picked: Option<std::path::PathBuf> = {
+            let _ = window;
+            None
+        };
+        let Some(path) = picked else {
+            return Ok(None);
+        };
+        let (path, copy_bytes, required_bytes, available_bytes) =
+            self.storage()?.validate_target(&path).map_err(failure)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let target = BlobMigrationTarget {
+            token: token.clone(),
+            path: path.display().to_string(),
+            copy_bytes,
+            required_bytes,
+            available_bytes,
+        };
+        *self
+            .target
+            .lock()
+            .map_err(|_| failure(BlobError::Invalid))? = Some(PendingTarget {
+            token,
+            path,
+            expires_at_ms: now_ms().saturating_add(TARGET_TOKEN_TTL_MS),
+        });
+        Ok(Some(target))
+    }
+
+    /// Runs the migration on a blocking thread so the webview stays
+    /// responsive; data-plane calls fail with `storage_migrating` meanwhile.
+    pub async fn migrate(&self, token: &str) -> Result<BlobMigrationReport, PluginFailure> {
+        let target = self
+            .target
+            .lock()
+            .map_err(|_| failure(BlobError::Invalid))?
+            .take()
+            .filter(|target| target.token == token && target.expires_at_ms > now_ms())
+            .ok_or_else(|| failure(BlobError::Invalid))?;
+        let storage = self.storage()?;
+        tauri::async_runtime::spawn_blocking(move || storage.migrate_to(&target.path))
+            .await
+            .map_err(|_| failure(BlobError::Invalid))?
+            .map_err(failure)
+    }
+
+    pub fn delete_previous_root(&self) -> Result<BlobLocation, PluginFailure> {
+        if !BlobStorage::root_supported() {
+            return Err(failure(BlobError::Unsupported));
+        }
+        self.storage.delete_previous_root().map_err(failure)?;
+        Ok(self.storage.location())
+    }
+
+    /// Recovery for "the configured root is missing": point back at the
+    /// default root. Only offered while the current root is unavailable.
+    pub fn reset_root(&self) -> Result<BlobLocation, PluginFailure> {
+        if !BlobStorage::root_supported() {
+            return Err(failure(BlobError::Unsupported));
+        }
+        let location = self.storage.location();
+        if location.available {
+            return Err(failure(BlobError::Invalid));
+        }
+        self.storage.reset_root().map_err(|error| match error {
+            BlobError::Unavailable => PluginFailure::new(
+                "storage_unavailable",
+                "默认位置的副本不完整，已保留原设置。请重新连接原磁盘。",
+            ),
+            other => failure(other),
+        })
     }
 
     fn storage(&self) -> Result<BlobStorage, PluginFailure> {
@@ -166,6 +296,22 @@ fn failure(error: BlobError) -> PluginFailure {
             PluginFailure::new("blob_revision_conflict", "Blob 内容已更新，请重新读取")
         }
         BlobError::NotFound => PluginFailure::new("not_found", "Blob 对象或上传不存在"),
+        BlobError::Unavailable => {
+            PluginFailure::new("storage_unavailable", "Plugin Blob 存储位置不可用")
+        }
+        BlobError::Migrating => {
+            PluginFailure::new("storage_migrating", "Plugin Blob 存储正在迁移，请稍后重试")
+        }
+        BlobError::InsufficientSpace {
+            required,
+            available,
+        } => PluginFailure::new(
+            "storage_insufficient_space",
+            format!("迁移目标空间不足：需要 {required} 字节，可用 {available} 字节"),
+        ),
+        BlobError::Unsupported => {
+            PluginFailure::new("storage_unsupported", "当前平台不支持 Plugin Blob 根迁移")
+        }
         BlobError::Io(_) | BlobError::Database(_) => {
             PluginFailure::new("internal", "Blob 存储暂时不可用")
         }
@@ -419,6 +565,37 @@ pub async fn plugin_blob_grant(
         .map_err(failure)
 }
 
+/// Lists the plugins that currently store Blob objects. The settings page
+/// hides its entry when this is empty. Reading does not initialize the store.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_overview(
+    window: WebviewWindow,
+) -> Result<Vec<BlobOverview>, PluginFailure> {
+    main_window(&window)?;
+    window.state::<Blobs>().overview()
+}
+
+/// Deletes one plugin's objects, unfinished uploads and GC records while
+/// keeping the quota the user granted. The settings page confirms the
+/// consequences before calling it; plugins rebuild what they still need.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_clear(
+    window: WebviewWindow,
+    id: String,
+) -> Result<BlobUsage, PluginFailure> {
+    main_window(&window)?;
+    if !valid_plugin_id(&id) {
+        return Err(failure(BlobError::Invalid));
+    }
+    window
+        .state::<Blobs>()
+        .storage()?
+        .clear(&id)
+        .map_err(failure)
+}
+
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn plugin_blob(
@@ -438,4 +615,55 @@ pub async fn plugin_blob(
     let plugin = owner.id.clone();
     let storage = blobs.storage()?;
     run(&storage, &plugin, operation)
+}
+
+/// Current Blob location for the settings page. Reading does not initialize
+/// the store, so an installation that never used Blob still shows nothing.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_location(window: WebviewWindow) -> Result<BlobLocation, PluginFailure> {
+    main_window(&window)?;
+    Ok(window.state::<Blobs>().location())
+}
+
+/// Opens the native folder picker and validates the chosen folder. Returns
+/// `null` when the user cancels. The folder stays in the host window; plugins
+/// only ever see their key namespace.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_pick_target(
+    window: WebviewWindow,
+) -> Result<Option<BlobMigrationTarget>, PluginFailure> {
+    main_window(&window)?;
+    let blobs = window.state::<Blobs>();
+    blobs.pick_target(&window).await
+}
+
+/// Copies and verifies the chunk tree, then switches the root. The old tree
+/// stays until `plugin_blob_delete_previous_root`.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_migrate(
+    window: WebviewWindow,
+    token: String,
+) -> Result<BlobMigrationReport, PluginFailure> {
+    main_window(&window)?;
+    let blobs = window.state::<Blobs>();
+    blobs.migrate(&token).await
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_delete_previous_root(
+    window: WebviewWindow,
+) -> Result<BlobLocation, PluginFailure> {
+    main_window(&window)?;
+    window.state::<Blobs>().delete_previous_root()
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_reset_root(window: WebviewWindow) -> Result<BlobLocation, PluginFailure> {
+    main_window(&window)?;
+    window.state::<Blobs>().reset_root()
 }

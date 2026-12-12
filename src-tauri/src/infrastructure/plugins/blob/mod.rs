@@ -15,14 +15,20 @@
 
 mod ops;
 mod params;
+mod root;
 mod schema;
+mod tree;
 
-pub(crate) use ops::{BlobUploadRequest, BlobUsage, BlobWrite};
+pub(crate) use ops::now_ms;
+pub(crate) use ops::{BlobOverview, BlobUploadRequest, BlobUsage, BlobWrite};
+pub(crate) use params::TARGET_TOKEN_TTL_MS;
+pub(crate) use root::{BlobLocation, BlobMigrationReport, BlobMigrationTarget};
 
 use rusqlite::Connection;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, RwLockReadGuard, RwLockWriteGuard},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -41,13 +47,32 @@ pub enum BlobError {
     RevisionConflict,
     #[error("Blob 对象或上传不存在")]
     NotFound,
+    /// The configured data root is missing or unusable. The host reports
+    /// `storage_unavailable` and never silently falls back to the default.
+    #[error("Blob 存储位置不可用")]
+    Unavailable,
+    /// A root migration owns the chunk tree; every data-plane call must fail
+    /// with `storage_migrating` until it finishes.
+    #[error("Blob 存储正在迁移")]
+    Migrating,
+    #[error("Blob 迁移目标空间不足")]
+    InsufficientSpace { required: u64, available: u64 },
+    /// Root management is Windows-only in v0; other platforms report it as
+    /// unsupported instead of offering a switch that cannot work.
+    #[error("当前平台不支持 Blob 根迁移")]
+    Unsupported,
 }
 
 /// A device-scoped Blob root. One instance exists per installation, not per
 /// account, and account switching never partitions stored objects.
 #[derive(Clone, Debug)]
 pub struct BlobStorage {
+    /// Application data directory (`plugin-blobs/`). The metadata database
+    /// and unfinished uploads always stay here; only `data/` can move.
     root: PathBuf,
+    /// The movable chunk tree, shared by every clone so a migration is
+    /// visible to plugin sessions, settings commands and uninstall at once.
+    state: Arc<root::RootState>,
     /// Open reads, keyed by host-generated lease id. Leases live in the
     /// process that opened them: they pin chunk hashes for `sweep` and carry
     /// no on-disk row, so a restart drops them without cleanup.
@@ -57,8 +82,11 @@ pub struct BlobStorage {
 impl BlobStorage {
     /// Share the lease registry with uninstall without opening the database.
     pub fn at(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        let state = root::RootState::new(root.join("data"));
         Self {
-            root: root.into(),
+            root,
+            state: Arc::new(state),
             leases: ops::LeaseRegistry::default(),
         }
     }
@@ -75,12 +103,14 @@ impl BlobStorage {
     /// unavailable" and keep the rest of the app running; no plugin content is
     /// touched.
     pub fn initialize(&self) -> Result<(), BlobError> {
-        fs::create_dir_all(self.data_root()).map_err(BlobError::Io)?;
+        let exclusive = self.file_cleanup();
+        self.load_root()?;
         fs::create_dir_all(self.upload_root()).map_err(BlobError::Io)?;
         let mut connection = self.open()?;
         schema::migrate(&mut connection).map_err(BlobError::Database)?;
         self.clean_uploads(&connection)?;
         drop(connection);
+        drop(exclusive);
         self.sweep()?;
         Ok(())
     }
@@ -92,9 +122,33 @@ impl BlobStorage {
         Ok(())
     }
 
-    /// Root of the movable chunk tree; `data/<pluginId>/chunks/<sha256>`.
+    /// Root of the movable chunk tree; `<root>/<pluginId>/chunks/<sha256>`.
+    /// Defaults to `plugin-blobs/data` until a Windows migration switches it.
     fn data_root(&self) -> PathBuf {
-        self.root.join("data")
+        self.state.data()
+    }
+
+    pub(super) fn set_data_root(&self, path: PathBuf) {
+        self.state.set_data(path);
+    }
+
+    /// Refuse every data-plane call while a migration owns the chunk tree.
+    pub(super) fn gate(&self) -> Result<(), BlobError> {
+        if self.state.migrating() {
+            Err(BlobError::Migrating)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// SQLite serializes metadata, but file changes span both sides of a
+    /// transaction. One shared guard per operation, including streamed writes.
+    fn activity(&self) -> Result<RwLockReadGuard<'_, ()>, BlobError> {
+        self.state.activity()
+    }
+
+    fn file_cleanup(&self) -> RwLockWriteGuard<'_, ()> {
+        self.state.cleanup()
     }
 
     fn upload_root(&self) -> PathBuf {
