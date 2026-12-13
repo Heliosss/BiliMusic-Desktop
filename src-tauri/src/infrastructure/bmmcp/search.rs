@@ -50,7 +50,8 @@ impl ToolSearch {
             Some(value) => value
                 .as_u64()
                 .filter(|limit| *limit > 0)
-                .map(|limit| limit as usize)
+                // Clamp before the cast so 32-bit targets cannot truncate.
+                .map(|limit| limit.min(MAX_PAGE_SIZE as u64) as usize)
                 .ok_or_else(|| McpError::invalid_params("limit 必须是正整数", None))?,
         };
         let cursor = match arguments.get("cursor") {
