@@ -107,13 +107,7 @@ const models = Object.entries(components).map(([name, schema]) => {
 })
 const uiTypes = [...types.filter(row => row.startsWith('export type IconReference ') || /Props = /.test(row)), 'export type Models = {' + models.join(',') + '}']
 const registryPath = 'packages/plugin-ui/src/registry.mts'
-const registry = [
-  '// ' + header,
-  ...uiTypes,
-  'export const bindings = ' + json(metadata) + ' as const',
-  'export const limits = ' + json(limits) + ' as const',
-  ''
-].join('\n')
+const registry = ['// ' + header, ...uiTypes, 'export const bindings = ' + json(metadata) + ' as const', 'export const limits = ' + json(limits) + ' as const', ''].join('\n')
 const {code, errors} = await format(registryPath, registry, config)
 if (errors.length) throw new Error(json(errors))
 await save(registryPath, code)
