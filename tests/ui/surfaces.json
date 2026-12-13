@@ -109,7 +109,9 @@
       "src/styles/search-suggestions.css": "styles",
       "src/styles/tablet.css": "styles",
       "src/styles/theme.css": "styles",
-      "src/styles/tray-player.css": "styles"
+      "src/styles/tray-player.css": "styles",
+      "src/features/plugins/ThemeBackdrop.tsx": "component",
+      "src/styles/theme-material.css": "styles"
     },
     "routes": {
       "src/app/App.tsx": [
@@ -743,7 +745,8 @@
       "src/features/plugins/contributions.css": "styles",
       "src/features/plugins/embedded-view.css": "styles",
       "src/features/plugins/safe-area-controls.css": "styles",
-      "src/features/plugins/theme.ts": "dynamic"
+      "src/features/plugins/theme.ts": "dynamic",
+      "src/features/plugins/ContentDetails.tsx": "component"
     },
     "behavior": "授权由宿主管理，嵌入页单独转交可用区域",
     "regression": [
