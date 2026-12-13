@@ -4,6 +4,12 @@
 
 把 [material.json](examples/material.json) 作为 `contributes.themes[].entry` 指向的主题文件，或把其中的 `material` 合并到已有主题。纯主题插件可以继续使用 `entry: null` 和 `permissions: []`。播放封面由宿主读取和绘制，插件不会因此获得播放信息、封面地址或宿主 DOM 的访问权。
 
+下图为同一张播放封面在移动端布局中的浏览器预览，使用示例数据。
+
+| 浅色音乐库 | 深色音乐库 | 播放队列 |
+| --- | --- | --- |
+| ![浅色音乐库](../screenshots/cover-glass-light.png) | ![深色音乐库](../screenshots/cover-glass-dark.png) | ![播放队列](../screenshots/cover-glass-queue.png) |
+
 ## 从玻璃原型迁移
 
 | 原型效果 | 主题声明 | 宿主行为 |
