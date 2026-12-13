@@ -83,3 +83,5 @@
   .desktop-lyrics-surface .lyrics-dock-actions { gap:1px; }
   .desktop-lyrics-surface .lyrics-dock-actions > button { width:25px;flex-basis:25px; }
 }
+.chapter-source.ui-btn { min-height:36px; padding:5px 9px; gap:6px; color:var(--cyan); font-size:var(--text-13); }
+.chapter-sheet .chapter-source.ui-btn { min-height:44px; }
