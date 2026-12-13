@@ -1,5 +1,5 @@
 import {useLayoutEffect, useRef, useState} from 'react'
-import {Pencil, X} from '../../shared/icons'
+import {Repeat2, Pencil, X} from '../../shared/icons'
 import {chapterIndexAt, type PlaybackChapter} from '../../domain/playbackChapters'
 import {usePlayerStore} from '../player/playerStore'
 import {CollectionDialog} from '../../shared/CollectionDialog'
@@ -100,6 +100,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
   }, [open, mobile])
   const rows = (
     <ChapterRows
+      key={model.origin}
       items={model.items}
       duration={model.duration}
       snapshot={query.data}
@@ -123,7 +124,15 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
       编辑
     </button>
   )
-  const source = <small>{model.origin === 'official' ? 'B 站章节' : '来自评论'}</small>
+  const label = model.origin === 'official' ? 'B 站章节' : '自定义'
+  const source = model.switchSource ? (
+    <button type="button" className="ui-btn ui-btn-ghost chapter-source" onClick={model.switchSource} aria-label={model.origin === 'official' ? '切换到自定义章节' : '切换到 B 站章节'}>
+      {label}
+      <Repeat2 size={15} />
+    </button>
+  ) : (
+    <small>{label}</small>
+  )
   return (
     <>
       {mobile ? (

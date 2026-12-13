@@ -12,19 +12,19 @@
 
 | 组件 | 属性 | 事件 | 子节点 | 依赖 |
 | --- | --- | --- | --- | --- |
-| Stack | direction?, gap?, padding? | — | 允许 | — |
-| Grid | columns, gap? | — | 允许 | — |
-| Text | value, tone?, lines? | — | 无 | — |
-| Button | label, icon?, disabled?, tone? | press | 无 | — |
-| Input | label, value, placeholder?, disabled? | input, submit | 无 | — |
-| Tabs | items, selected | change | 无 | — |
-| Skeleton | variant, rows? | — | 无 | — |
-| Artwork | artwork, label, shape? | — | 无 | — |
-| TrackRow | snapshot, sourceEntryId, rank? | press, menu, selectVideo | 无 | bilimusic.content.browse |
-| TrackList | snapshot, ranked? | range, press, menu, selectVideo | 无 | bilimusic.content.browse |
-| VideoPicker | snapshot, sourceEntryId | select, cancel | 无 | catalog.search |
-| Menu | label, items | select | 无 | — |
-| Status | state, message? | retry, refresh | 无 | — |
+| Stack | (direction?, gap?, padding?) | — | 允许 | — |
+| Grid | (columns, gap?) 或 (minColumnWidth, gap?) | — | 允许 | — |
+| Text | (value, tone?, lines?) | — | 无 | — |
+| Button | (label, icon?, disabled?, tone?) | press | 无 | — |
+| Input | (label, value, placeholder?, disabled?, labelPosition?) | input, submit | 无 | — |
+| Tabs | (items, selected) | change | 无 | — |
+| Skeleton | (variant, rows?) | — | 无 | — |
+| Artwork | (artwork, label, shape?) | — | 无 | — |
+| TrackRow | (snapshot, sourceEntryId, rank?) | press, menu, selectVideo | 无 | bilimusic.content.browse |
+| TrackList | (snapshot, ranked?) | range, press, menu, selectVideo | 无 | bilimusic.content.browse |
+| VideoPicker | (snapshot, sourceEntryId) | select, cancel | 无 | catalog.search |
+| Menu | (label, items) | select | 无 | — |
+| Status | (state, message?) | retry, refresh | 无 | — |
 
 ## 传输上限
 
@@ -54,10 +54,10 @@ export type QueueEntry = {queueEntryId:string,sourceEntryId:string,title:string,
 export type QueueEntries = {queueId:string,revision:string,items:Array<QueueEntry>,current?:string,next?:string}
 export type QueueEntryEdit = {kind:"addList",snapshot:string,where:"next" | "last" | number} | {kind:"moveEntry",queueEntryId:string,where:"next" | "last" | number} | {kind:"removeEntries",entryIds:Array<string>}
 export type StackProps = {direction?:"row" | "column",gap?:"none" | "small" | "medium" | "large",padding?:"none" | "small" | "medium" | "large"}
-export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large"}
+export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large"} | {minColumnWidth:number,gap?:"none" | "small" | "medium" | "large"}
 export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number}
 export type ButtonProps = {label:string,icon?:IconReference,disabled?:boolean,tone?:"primary" | "secondary" | "accent" | "danger"}
-export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean}
+export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean,labelPosition?:"hidden" | "above"}
 export type TabsProps = {items:Array<{id:string,label:string}>,selected:string}
 export type SkeletonProps = {variant:"list" | "detail" | "grid",rows?:number}
 export type ArtworkProps = {artwork:string,label:string,shape?:"cover" | "avatar"}
