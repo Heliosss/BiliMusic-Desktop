@@ -1,7 +1,8 @@
 import {PluginError} from './contract.mjs'
 
 export const MATERIAL_MIN_APP = '0.6.2'
-export const materialRoles = ['canvas', 'surface', 'chrome', 'chrome.header', 'chrome.sidebar', 'chrome.playback', 'chrome.navigation', 'overlay', 'row', 'control'] as const
+export const surfaceRoles = ['surface.featured', 'surface.card', 'surface.group', 'surface.tile'] as const
+export const materialRoles = ['canvas', 'surface', ...surfaceRoles, 'chrome', 'chrome.header', 'chrome.sidebar', 'chrome.playback', 'chrome.navigation', 'overlay', 'row', 'control'] as const
 export const materialStates = ['hovered', 'pressed', 'selected', 'disabled'] as const
 type Role = (typeof materialRoles)[number]
 type State = (typeof materialStates)[number]
@@ -10,6 +11,7 @@ export type MaterialColor = string | {mix: readonly [string, string, number]}
 type Paint = {color: MaterialColor; alpha?: number}
 type Fill = ({type: 'solid'} & Paint) | {type: 'linear' | 'radial'; angle?: number; stops: readonly (Paint & {at: number})[]}
 export type MaterialPaint = {
+  glass?: {rim: number; refraction?: boolean}
   opacity?: number
   radius?: number
   blur?: number
@@ -51,7 +53,7 @@ function paint(v: Data) {
   }
   if ('alpha' in v && !range(v.alpha, 1)) fail('alpha')
 }
-const attributes = ['opacity', 'radius', 'blur', 'fill', 'stroke', 'divider', 'shadow']
+const attributes = ['glass', 'opacity', 'radius', 'blur', 'fill', 'stroke', 'divider', 'shadow']
 
 function stroke(item: unknown, name: string) {
   keys(item, name === 'stroke' ? ['color', 'alpha', 'width', 'edge'] : ['color', 'alpha', 'width'], name)
@@ -90,6 +92,10 @@ function fillCost(layer: unknown): number {
 }
 function fieldCost(name: string, item: unknown): number {
   switch (name) {
+    case 'glass':
+      keys(item, ['rim', 'refraction'], 'glass')
+      if (!range(item.rim, 1) || ('refraction' in item && typeof item.refraction !== 'boolean')) fail('glass')
+      return 4
     case 'blur':
     case 'radius':
     case 'opacity':
@@ -176,8 +182,10 @@ function checkPlan(plan: MaterialPlan) {
       continue
     }
     cost += validatePaint(style)
+    if (style.glass && name !== 'chrome' && !name.startsWith('surface') && name !== 'overlay') fail('glass target')
+    if (style.glass?.refraction && name !== 'chrome') fail('glass refraction target')
     if (style.blur !== undefined && name.startsWith('chrome') && style.blur > 20) fail('chrome blur')
-    if (name.includes('.') && !name.startsWith('chrome.') && Object.keys(style).some(k => k !== 'fill' && k !== 'opacity')) fail('state supports fill and opacity')
+    if (!(materialRoles as readonly string[]).includes(name) && Object.keys(style).some(k => k !== 'fill' && k !== 'opacity')) fail('state supports fill and opacity')
   }
   if (cost > 256) fail('expanded material budget')
 }
@@ -203,6 +211,12 @@ export function compileMaterials(input: MaterialLibrary & {material?: unknown}, 
       const name = key as MaterialTarget
       plan[name] = {...plan[name], ...resolve(raw)}
     }
+  }
+  // Inherit before computing the expanded cost. A local override changes only
+  // its own fields (including stroke and shadow, which share one CSS token).
+  for (const key of surfaceRoles) {
+    const spec = plan[key]
+    if (spec && Object.keys(spec).length) plan[key] = {...plan.surface, ...spec}
   }
   checkPlan(plan)
   return plan

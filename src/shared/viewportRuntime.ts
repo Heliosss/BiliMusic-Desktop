@@ -36,11 +36,12 @@ function measure(probe: HTMLElement, host?: ViewRect, keyboard?: Keyboard) {
   const cut = keyboard?.boundingRect
   const overlay = cut ? avoidOcclusion(area, cut) : area
   const tail = !host && overlay.top + overlay.height === layout.height - safe.bottom ? safe.bottom : 0
-  return {layout, area, overlay, tail}
+  return {layout, area, overlay, tail, insetTop: safe.top}
 }
-function publish({layout, area, overlay, tail}: ReturnType<typeof measure>) {
+function publish({layout, area, overlay, tail, insetTop}: ReturnType<typeof measure>) {
   const root = document.documentElement
   const values = {
+    'inset-top': insetTop,
     'frame-x': area.left,
     'frame-y': area.top,
     'frame-width': area.width,

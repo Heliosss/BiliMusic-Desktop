@@ -1,6 +1,6 @@
 import {PageFrame} from './Frames'
 import {trapTab, focusReturn} from './overlayFocus'
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react'
+import {createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {createPortal, flushSync} from 'react-dom'
 import {ChevronLeft} from './icons'
 
@@ -12,6 +12,7 @@ import {edgeBackTiming} from './gestureRelease'
 import {ListActivity} from './useListMotion'
 import {holdListUpdates} from './navigationListMotion'
 
+export const PageBackdrop = createContext<ReactNode>(null)
 const pages: HTMLElement[] = []
 function updatePageStack() {
   if (pages.length) document.documentElement.dataset.mobilePageOpen = 'true'
@@ -22,6 +23,7 @@ function updatePageStack() {
 // A navigation page, with its own scroll view and fixed layout.
 // Keeping the previous page mounted preserves drafts and the search position.
 export function MobilePage({title, onBack, actions, children, scrollContent = true, className = ''}: {title: string; onBack: () => void; actions?: ReactNode; children?: ReactNode; scrollContent?: boolean; className?: string}) {
+  const backdrop = useContext(PageBackdrop)
   const [closing, setClosing] = useState(false)
   const layer = useRef<HTMLElement>(null)
   const back = useRef(onBack)
@@ -77,6 +79,7 @@ export function MobilePage({title, onBack, actions, children, scrollContent = tr
     <>
       <div className="mobile-page-scrim" aria-hidden="true" onClick={() => close()} />
       <PageFrame ref={layer} className={`mobile-page ${className}`} data-mobile-page data-edge-back role="dialog" aria-modal="true" aria-label={title}>
+        {backdrop}
         {header}
         <div className={scrollContent ? 'mobile-page-content' : 'mobile-page-content mobile-page-content-expanded'}>
           <ListActivity.Provider value={!closing}>{children}</ListActivity.Provider>

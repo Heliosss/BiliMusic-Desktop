@@ -173,6 +173,7 @@ function ExtensionSlot({plugin, slot, active}: Readonly<{plugin: string; slot: S
         data-focus={`extension-card-${key}`}
         className="explore-card extension-explore-card"
         data-material-role="surface"
+        data-surface="card"
         disabled={!action}
         onClick={event => {
           if (!action) return
@@ -195,7 +196,7 @@ function ExtensionSlot({plugin, slot, active}: Readonly<{plugin: string; slot: S
   const visible = model?.layout?.initialVisibleRows ? rows.slice(0, model.layout.initialVisibleRows) : rows
   const retry = model?.retry
   return (
-    <section className="explore-hot-board" data-material-role="surface" data-columns={model?.layout?.maxColumns ?? 1} data-span={rankingSpan(model?.layout)}>
+    <section className="explore-hot-board" data-material-role="surface" data-surface="card" data-columns={model?.layout?.maxColumns ?? 1} data-span={rankingSpan(model?.layout)}>
       <h2>
         {slot.icon && <ContributionIcon plugin={plugin} icon={slot.icon} />}
         {slot.title}

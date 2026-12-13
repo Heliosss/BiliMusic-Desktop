@@ -18,7 +18,11 @@
 | 固定壁纸 | `material.background.source: "app"` | 使用包内 `backgrounds.app` 的 PNG，沿用[主题资源限制](SDK.md) |
 | 模糊底图、调整饱和度 | `background.blur`、`background.saturation` | 只处理背景图层，文字和列表保持清晰 |
 | 明暗渐变纱层 | `background.shade` | 以当前模式的 `background` 配色叠加遮罩，单个数值表示均匀遮罩，三个数值分别对应顶部、中间、底部 |
-| 顶栏、主导航和播放栏 | `chrome` | 使用 `surface` 配色，保留播放器专属背景和沉浸歌词 |
+| 顶栏、主导航和播放栏 | `surface.featured` | 首页播放卡、聆听总览等重点卡片 |
+| `surface.card` | 歌单、账号、统计卡及插件入口 |
+| `surface.group` | 设置分组和插件标准页面分组 |
+| `surface.tile` | 设置图标底座 |
+| `chrome` | 使用 `surface` 配色，保留播放器专属背景和沉浸歌词 |
 | 首页卡片、侧栏、歌单卡片、设置分组 | `panel` | 基础版本调整底色透明度，滚动列表不逐行模糊 |
 | 队列、操作菜单、通用对话框 | `overlay` | 独立控制弹层底色和模糊 |
 
@@ -71,12 +75,37 @@
 | --- | --- |
 | `canvas` | 使用共享页面容器的内容区域。全局封面仍由 `material.background` 控制 |
 | `surface` | 对应 `material.panel`。播放卡、歌单卡、账号卡、设置分组和插件标准卡片 |
+| `surface.featured` | 首页播放卡、聆听总览等重点卡片 |
+| `surface.card` | 歌单、账号、统计卡及插件入口 |
+| `surface.group` | 设置分组和插件标准页面分组 |
+| `surface.tile` | 设置图标底座 |
 | `chrome` | 对应 `material.chrome`。手机播放栏和导航栏连续绘制同一条渐变。需要独立绘制时可用 `chrome.header`、`chrome.sidebar`、`chrome.playback`、`chrome.navigation` |
 | `overlay` | 对应 `material.overlay`。通用对话框、菜单、队列、底部面板。贴屏边缘由宿主裁切 |
 | `row` | 音乐库和插件标准列表行。宿主管理行高和当前播放标记 |
 | `control` | 标签组、搜索框、选择器及标准页的次级控件。主要操作、危险操作、焦点环保留宿主语义 |
 
 `row`、`surface`、`control` 可追加 `.hovered`、`.pressed`、`.selected` 或 `.disabled`。状态只能设置 `fill`、`opacity`，仅在控件提供该状态时生效。宿主管理安全区、分段滑动指示器和布局，主题无需定位标题栏或获取 DOM。
+
+子角色按属性继承 `surface`，局部指定圆角时仍保留父级填充、描边和阴影。未声明子角色的主题无需更改。页面切换保留旧页面位置，半透明 `canvas` 只显示自己的背景和封面。
+
+### 玻璃边缘和滚动透色
+
+参见[完整玻璃主题](examples/material-lens.json)。以下配置可单独使用。
+
+```json
+{
+  "bindings": {
+    "surface": {"radius": 16, "opacity": 0.48, "glass": {"rim": 0.65}},
+    "surface.featured": {"radius": 26},
+    "chrome": {"blur": 10, "opacity": 0.6, "glass": {"rim": 0.8, "refraction": true}}
+  }
+}
+```
+
+- `glass.rim` 为 0–1 的边缘光强度。卡片使用方向性亮边，弹层使用内侧高光。列表卡片不逐行采样或模糊。
+- 只有 `chrome` 接受开启 `refraction`。手机布局在支持背景模糊时让播放栏和导航栏共用玻璃层，首页、音乐库、搜索和设置等宿主管理的滚动区可从下方经过。保留列表末尾的可操作空间。独立设置播放栏或导航栏填充时改用各自材质，单独更改模糊或描边不会切断共享渐变。
+- 共享玻璃的实时模糊范围为 8–20 px。宿主仅对上缘 20 px 应用固定的曲面位移。浏览器不支持 SVG 背景滤镜时仍可显示模糊与亮边。静态或关闭材质模式不启用实时玻璃，主题无法传入外部滤镜、选择器或着色器。
+- 文字对比度按实际背景遮罩计算。底栏和浮层可能覆盖任意内容，单独执行对比度保护。
 
 ### 绘制参数
 

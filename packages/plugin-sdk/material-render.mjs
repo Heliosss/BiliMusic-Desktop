@@ -1,4 +1,4 @@
-import { compileMaterials, needsMaterialUpgrade } from './materials.mjs';
+import { compileMaterials, needsMaterialUpgrade, surfaceRoles } from './materials.mjs';
 function rgb(color) {
     return [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
 }
@@ -33,7 +33,7 @@ function blurFilter(spec) {
 }
 // Bound contrast against the worst possible image pixel, even for cross-origin
 // covers. Calculated on theme changes only, independent of the playing track.
-export function resolveMaterial(material, mode, base, panel) {
+export function resolveMaterial(material, mode, base, panel, layered = false) {
     const alternate = material?.[mode];
     const layer = (common, override) => (override ? { ...common, ...override } : common);
     const background = layer(material?.background, alternate?.background);
@@ -42,14 +42,14 @@ export function resolveMaterial(material, mode, base, panel) {
     const surfaces = [];
     const worst = mode === 'dark' ? '#ffffff' : '#000000';
     const report = [];
-    function safeAlpha(color, requested) {
+    function safeAlpha(color, requested, underlay = worst) {
         let percent = Math.round(requested * 100);
-        while (percent < 100 && contrast(mix(color, worst, percent / 100), worst) < 7)
+        while (percent < 100 && contrast(mix(color, underlay, percent / 100), worst) < 7)
             percent++;
         const alpha = percent / 100;
         if (alpha !== requested)
             report.push(zone + ' opacity ' + requested + ' → ' + alpha);
-        surfaces.push(mix(color, worst, alpha));
+        surfaces.push(mix(color, underlay, alpha));
         return alpha;
     }
     let zone = 'background';
@@ -67,10 +67,14 @@ export function resolveMaterial(material, mode, base, panel) {
         // already has an author-designed composition and keeps its original veil.
         if (background.source === 'nowPlaying') {
             coverFloor = Math.min(...alphas);
-            tokens['--material-reading-wash'] = 'linear-gradient(165deg, ' + [0.06, 0.48, 0.04].map(alpha => opacity(base, alpha)).join(', ') + ')';
+            // Enhanced themes already supply a validated veil. The legacy reading
+            // wash is retained for existing four-zone themes only.
+            if (!layered)
+                tokens['--material-reading-wash'] = 'linear-gradient(165deg, ' + [0.06, 0.48, 0.04].map(alpha => opacity(base, alpha)).join(', ') + ')';
         }
         zones.push('background');
     }
+    const backdrop = mix(base, worst, coverFloor);
     for (const [name, spec, fallback] of [
         ['chrome', layer(material?.chrome, alternate?.chrome), 0.8],
         ['panel', layer(material?.panel, alternate?.panel), 0.86],
@@ -80,7 +84,8 @@ export function resolveMaterial(material, mode, base, panel) {
             continue;
         zone = name;
         zones.push(name);
-        const alpha = safeAlpha(panel, spec.opacity ?? fallback);
+        // Overlays can cover arbitrary artwork and need their own guard.
+        const alpha = safeAlpha(panel, spec.opacity ?? fallback, layered && name === 'panel' ? backdrop : worst);
         tokens['--material-' + name] = opacity(panel, alpha);
         // Dock and rail sit directly over the already shaded cover. Account for
         // that veil once, retaining a light surface tint over a fully shaded image.
@@ -94,7 +99,7 @@ export function resolveMaterial(material, mode, base, panel) {
             tokens['--material-' + name + '-filter'] = blurFilter(spec);
     }
     const source = background ? (background.source ?? 'app') : undefined;
-    return { tokens, zones: zones.join(' '), surfaces, shade, source, report };
+    return { tokens, zones: zones.join(' '), surfaces, shade, source, report, backdrop };
 }
 export function legible(color, surfaces, monochrome, ratio) {
     for (let step = 0; step < 20; step++) {
@@ -188,20 +193,23 @@ function fillValue(spec, palette, mode, parent, surfaces, report, name) {
 function drawFill(ctx, key, spec, prefix) {
     const { initial, mode, profile, material, base, worst } = ctx;
     const { tokens, report, surfaces } = material;
+    const childSurface = surfaceRoles.includes(key);
     const legacy = ['chrome', 'surface', 'overlay'].includes(key);
     const flat = profile === 'static';
     if (spec.fill || (spec.opacity !== undefined && (!legacy || flat))) {
         let parent = worst;
-        if (key.startsWith('chrome') || key === 'canvas')
+        if (key.startsWith('chrome') || key === 'canvas' || key === 'surface' || childSurface)
             parent = base;
-        if (flat || key.startsWith('row') || key.startsWith('control') || key.startsWith('surface.'))
+        if (flat || key.startsWith('row') || key.startsWith('control') || (key.startsWith('surface.') && !childSurface))
             parent = initial.surface;
+        if (key === 'chrome' && spec.glass && !flat)
+            parent = worst;
         const fill = fillValue(spec, initial, mode, parent, surfaces, report, key);
         tokens[prefix + 'fill'] = fill + (flat ? ', ' + initial.surface : '');
     }
     else if (legacy) {
         const origin = key === 'surface' ? 'panel' : key;
-        const tint = key === 'chrome' ? tokens['--material-chrome-layer'] : undefined;
+        const tint = key === 'chrome' && !spec.glass ? tokens['--material-chrome-layer'] : undefined;
         tokens[prefix + 'fill'] = flat ? initial.surface : (tint ?? tokens['--material-' + origin]);
     }
 }
@@ -219,6 +227,13 @@ function drawEdges(ctx, key, spec, prefix, repeated) {
     const shadow = [];
     if (spec.divider)
         drawDivider(key, spec.divider, color(spec.divider), tokens, prefix, shadow);
+    if (spec.glass && ctx.profile !== 'static') {
+        const strength = spec.glass.rim;
+        const light = (alpha) => opacity('#ffffff', Number((strength * alpha).toFixed(3)));
+        const dark = (alpha) => opacity('#081327', Number((strength * alpha).toFixed(3)));
+        tokens[prefix + 'rim'] = 'linear-gradient(133deg, ' + [light(0.93), light(0.12), dark(0.19), light(0.1), light(0.7)].join(', ') + ')';
+        shadow.push('inset 0 1px 1px ' + light(0.38), 'inset 0 -1px 2px ' + dark(0.13));
+    }
     if (spec.stroke)
         shadow.push('inset 0 0 0 ' + spec.stroke.width + 'px ' + color(spec.stroke));
     if (spec.shadow?.length && repeated)
@@ -260,19 +275,13 @@ function resolveLayers(doc, mode, plan) {
     const background = { ...doc.material?.background, ...doc.material?.[mode]?.background };
     return { background: Object.keys(background).length ? background : undefined, chrome: plan.chrome, panel: plan.surface, overlay: plan.overlay };
 }
-function paintBase(doc, mode, material, worst, initial) {
-    if (material.source !== 'nowPlaying')
-        return worst;
-    const shade = doc.material?.[mode]?.background?.shade ?? doc.material?.background?.shade ?? defaultShade;
-    return mix(initial.background, worst, typeof shade === 'number' ? shade : Math.min(...shade));
-}
 export function renderTheme(doc, mode, profile = 'standard') {
     const initial = themePalette(doc[mode], mode);
     const extended = needsMaterialUpgrade(doc);
     const active = profile === 'standard' || profile === 'android';
     const plan = extended ? compileMaterials(doc, mode) : {};
     const layers = extended ? resolveLayers(doc, mode, plan) : doc.material;
-    const material = resolveMaterial(active ? layers : undefined, mode, initial.background, initial.surface);
+    const material = resolveMaterial(active ? layers : undefined, mode, initial.background, initial.surface, extended);
     const { tokens, surfaces, report } = material;
     const parts = [];
     if (profile === 'android' && tokens['--material-chrome-filter']) {
@@ -281,12 +290,24 @@ export function renderTheme(doc, mode, profile = 'standard') {
     }
     if (extended && profile !== 'off') {
         const worst = mode === 'dark' ? '#ffffff' : '#000000';
-        const base = paintBase(doc, mode, material, worst, initial);
+        const base = material.backdrop;
         if (!active)
             report.push('static: solid backgrounds, no backdrop filters');
         const ctx = { initial, mode, profile, material, worst, base };
         for (const [key, spec] of Object.entries(plan))
             parts.push(drawRole(ctx, key, spec));
+        if (active && Object.entries(plan).some(([k, v]) => k.startsWith('surface') && v.glass))
+            parts.push('surface-glass');
+        if (plan.chrome && !tokens['--bm-chrome-playback-fill'] && !tokens['--bm-chrome-navigation-fill']) {
+            parts.push('chrome-continuous');
+            if (active && plan.chrome.glass) {
+                parts.push('chrome-glass');
+                if (plan.chrome.glass.refraction)
+                    parts.push('chrome-refract');
+                const blur = Math.max(8, plan.chrome.blur ?? 12);
+                tokens['--bm-glass-filter'] = 'blur(' + blur + 'px) saturate(1.45)';
+            }
+        }
     }
     const palette = surfaces.length ? themePalette(doc[mode], mode, surfaces) : initial;
     return { palette, material, parts: parts.join(' ') };

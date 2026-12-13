@@ -41,7 +41,7 @@ export function ContentDetails({text, owner}: Readonly<{text: string; owner: Ico
   const groups = fields(text)
   if (!groups) return <div className={css.subtitle}>{text}</div>
   return (
-    <div data-material-role={groups.some(group => group.header) ? 'surface' : undefined} className={groups.some(group => group.header) ? css.fieldPanel : undefined}>
+    <div data-material-role={groups.some(group => group.header) ? 'surface' : undefined} data-surface="group" className={groups.some(group => group.header) ? css.fieldPanel : undefined}>
       {groups.map(({header, rows}, index) => {
         const compact = header && !header[2] && rows.length <= 3 && rows.every(([label, value, note]) => !note && label.length <= 16 && value.length <= 12)
         const shared = header && rows.every(row => row[2] === rows[0][2]) && rows[0][2]

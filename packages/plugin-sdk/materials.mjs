@@ -1,6 +1,7 @@
 import { PluginError } from './contract.mjs';
 export const MATERIAL_MIN_APP = '0.6.2';
-export const materialRoles = ['canvas', 'surface', 'chrome', 'chrome.header', 'chrome.sidebar', 'chrome.playback', 'chrome.navigation', 'overlay', 'row', 'control'];
+export const surfaceRoles = ['surface.featured', 'surface.card', 'surface.group', 'surface.tile'];
+export const materialRoles = ['canvas', 'surface', ...surfaceRoles, 'chrome', 'chrome.header', 'chrome.sidebar', 'chrome.playback', 'chrome.navigation', 'overlay', 'row', 'control'];
 export const materialStates = ['hovered', 'pressed', 'selected', 'disabled'];
 function fail(message) {
     throw new PluginError('invalid_argument', 'Invalid plugin theme document: ' + message);
@@ -29,7 +30,7 @@ function paint(v) {
     if ('alpha' in v && !range(v.alpha, 1))
         fail('alpha');
 }
-const attributes = ['opacity', 'radius', 'blur', 'fill', 'stroke', 'divider', 'shadow'];
+const attributes = ['glass', 'opacity', 'radius', 'blur', 'fill', 'stroke', 'divider', 'shadow'];
 function stroke(item, name) {
     keys(item, name === 'stroke' ? ['color', 'alpha', 'width', 'edge'] : ['color', 'alpha', 'width'], name);
     if (!range(item.width, 2) || ('edge' in item && item.edge !== 'inside'))
@@ -74,6 +75,11 @@ function fillCost(layer) {
 }
 function fieldCost(name, item) {
     switch (name) {
+        case 'glass':
+            keys(item, ['rim', 'refraction'], 'glass');
+            if (!range(item.rim, 1) || ('refraction' in item && typeof item.refraction !== 'boolean'))
+                fail('glass');
+            return 4;
         case 'blur':
         case 'radius':
         case 'opacity':
@@ -178,9 +184,13 @@ function checkPlan(plan) {
             continue;
         }
         cost += validatePaint(style);
+        if (style.glass && name !== 'chrome' && !name.startsWith('surface') && name !== 'overlay')
+            fail('glass target');
+        if (style.glass?.refraction && name !== 'chrome')
+            fail('glass refraction target');
         if (style.blur !== undefined && name.startsWith('chrome') && style.blur > 20)
             fail('chrome blur');
-        if (name.includes('.') && !name.startsWith('chrome.') && Object.keys(style).some(k => k !== 'fill' && k !== 'opacity'))
+        if (!materialRoles.includes(name) && Object.keys(style).some(k => k !== 'fill' && k !== 'opacity'))
             fail('state supports fill and opacity');
     }
     if (cost > 256)
@@ -208,6 +218,13 @@ export function compileMaterials(input, mode) {
             const name = key;
             plan[name] = { ...plan[name], ...resolve(raw) };
         }
+    }
+    // Inherit before computing the expanded cost. A local override changes only
+    // its own fields (including stroke and shadow, which share one CSS token).
+    for (const key of surfaceRoles) {
+        const spec = plan[key];
+        if (spec && Object.keys(spec).length)
+            plan[key] = { ...plan.surface, ...spec };
     }
     checkPlan(plan);
     return plan;

@@ -1,0 +1,87 @@
+{
+  "light": {"background": "#fffaf6", "surface": "#ffffff", "surfaceRaised": "#fff8f4", "accent": "#07778b", "textPrimary": "#15263b"},
+  "dark": {"background": "#080b12", "surface": "#171c26", "surfaceRaised": "#232935", "accent": "#4be1eb", "textPrimary": "#eef3fc"},
+  "material": {
+    "background": {"source": "nowPlaying", "shade": [0.68, 0.46, 0.63], "blur": 48, "saturation": 1.4},
+    "dark": {"background": {"shade": [0.73, 0.5, 0.68], "saturation": 1.3}},
+    "panel": {"use": "glass"},
+    "overlay": {"use": "glass", "opacity": 0.66, "radius": 24, "blur": 28}
+  },
+  "recipes": {
+    "glass": {
+      "glass": {"rim": 0.94},
+      "opacity": 0.45,
+      "radius": 16,
+      "stroke": {"width": 1, "color": "#ffffff", "alpha": 0.16},
+      "divider": {"width": 1, "color": "#ffffff", "alpha": 0.4},
+      "dark": {"glass": {"rim": 0.39}, "opacity": 0.5, "stroke": {"width": 1, "color": "#ffffff", "alpha": 0.06}, "divider": {"width": 1, "color": "#ffffff", "alpha": 0.09}}
+    },
+    "mist": {
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 136,
+          "stops": [
+            {"at": 0, "color": "#ffffff", "alpha": 0.24},
+            {"at": 0.45, "color": "#ffffff", "alpha": 0.04},
+            {"at": 1, "color": "#ffffff", "alpha": 0.12}
+          ]
+        },
+        {"type": "solid", "color": "surface"}
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 138,
+            "stops": [
+              {"at": 0, "color": "#ffffff", "alpha": 0.09},
+              {"at": 0.48, "color": "#ffffff", "alpha": 0},
+              {"at": 1, "color": "#ffffff", "alpha": 0.04}
+            ]
+          },
+          {"type": "solid", "color": "surface"}
+        ]
+      }
+    },
+    "bar": {
+      "glass": {"rim": 1, "refraction": true},
+      "blur": 8,
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 180,
+          "stops": [
+            {"at": 0, "color": "surface", "alpha": 0.05},
+            {"at": 0.48, "color": "surface", "alpha": 0.26},
+            {"at": 1, "color": "surface", "alpha": 0.29}
+          ]
+        }
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 180,
+            "stops": [
+              {"at": 0, "color": "#070b12", "alpha": 0.24},
+              {"at": 1, "color": "#070b12", "alpha": 0.67}
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "bindings": {
+    "canvas": {"fill": [{"type": "solid", "color": "surface", "alpha": 0.08}]},
+    "chrome": "bar",
+    "chrome.header": {"fill": [{"type": "solid", "color": "surface", "alpha": 0.19}], "dark": {"fill": [{"type": "solid", "color": "#070a0d", "alpha": 0.3}]}},
+    "surface.featured": {"use": "mist", "radius": 26, "opacity": 0.46, "shadow": [{"x": 0, "y": 8, "blur": 24, "color": "#14283c", "alpha": 0.065}], "dark": {"opacity": 0.46, "shadow": [{"x": 0, "y": 8, "blur": 24, "color": "#000000", "alpha": 0.27}]}},
+    "surface.card": {"use": "mist", "opacity": 0.38, "dark": {"opacity": 0.43}},
+    "surface.group": {"use": "mist", "opacity": 0.38, "dark": {"opacity": 0.48}},
+    "surface.tile": {"radius": 11, "opacity": 1, "fill": [{"type": "solid", "color": "#ffffff", "alpha": 0.31}], "dark": {"fill": [{"type": "solid", "color": "#b3d7eb", "alpha": 0.06}]}},
+    "control": {"radius": 14, "opacity": 0.21, "dark": {"opacity": 0.26}},
+    "control.selected": {"opacity": 0.59, "dark": {"fill": [{"type": "solid", "color": "#ffffff", "alpha": 0.16}]}},
+    "row.selected": {"fill": [{"type": "solid", "color": "accent", "alpha": 0.12}]}
+  }
+}

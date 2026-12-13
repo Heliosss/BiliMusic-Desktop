@@ -92,6 +92,14 @@ test('hand-drawn UI glyphs are theme fallbacks except for Bilibili profile badge
   ])
   for (const [path, text] of await sources('src', /\.tsx?$/)) {
     if (path === 'src/shared/icons.tsx' || path === 'src/features/account/ProfileBadges.tsx') continue
+    // A zero-size optical filter has no drawable glyphs.
+    if (path === 'src/features/plugins/ThemeBackdrop.tsx') {
+      assert.match(text, /<svg width="0" height="0" focusable="false">\s*<defs>/)
+      assert.match(text, /<feDisplacementMap /)
+      assert.doesNotMatch(text, /<(?:path|circle|line|use|image|rect|polygon|polyline|ellipse|text)\b/i)
+      assert.equal(text.match(/<svg\b/gi)?.length, 1)
+      continue
+    }
     const hasSvg = /<svg\b/i.test(text)
     if (fallbacks.has(path)) assert.ok(hasSvg && text.includes('<AppIcon name=') && text.includes(fallbacks.get(path)), path)
     else assert.ok(!hasSvg, path)

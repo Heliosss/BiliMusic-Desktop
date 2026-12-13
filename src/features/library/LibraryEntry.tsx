@@ -42,7 +42,15 @@ export function LibraryEntry({
   const collectionDrag = useCollectionDrag(title, handle ? undefined : drag)
   const coverClass = sidebar ? 'collection-cover' : 'playlist-card-cover'
   return (
-    <div data-material-role={sidebar ? undefined : 'surface'} className={`library-entry${sidebar ? ' library-entry-sidebar' : ''} ${className}`} style={style} {...order?.organizer.rowProps(order.id)} data-collection-folder={dropFolderId} onContextMenu={handle ? undefined : onContextMenu}>
+    <div
+      data-material-role={sidebar ? undefined : 'surface'}
+      data-surface={sidebar ? undefined : 'card'}
+      className={`library-entry${sidebar ? ' library-entry-sidebar' : ''} ${className}`}
+      style={style}
+      {...order?.organizer.rowProps(order.id)}
+      data-collection-folder={dropFolderId}
+      onContextMenu={handle ? undefined : onContextMenu}
+    >
       <button
         type="button"
         data-material-role={sidebar ? 'row' : undefined}

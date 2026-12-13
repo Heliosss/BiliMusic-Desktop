@@ -34,7 +34,7 @@ test('unmodified four zone themes can opt into individual properties', () => {
     assert.equal(tokens['--bm-chrome-fill'], renderTheme(legacy, mode).material.tokens['--material-chrome-layer'])
   }
 })
-for (const name of ['glass', 'flat', 'paper'])
+for (const name of ['glass', 'flat', 'paper', 'lens'])
   test(name + ' round trips modes, resources, state, and fallback', () => {
     const doc = parseThemeDocument(source(name))
     const packaged = parseThemeDocument(JSON.stringify(packageTheme(doc)))
@@ -125,4 +125,38 @@ test('only the scoped host stylesheet can paint generic roles', () => {
   assert.equal(selectorIssue('src/styles/material-roles.css', rule), undefined)
   assert.equal(selectorIssue('src/styles/other.css', rule), 'global-selector')
   assert.equal(selectorIssue('src/styles/material-roles.css', 'button'), 'global-selector')
+})
+
+test('glass roles inherit validated fields, with no plugin-supplied displacement filter', () => {
+  const doc = parseThemeDocument(source('lens'))
+  const plan = compileMaterials(doc, 'dark')
+  assert.equal(plan['surface.featured'].radius, 26)
+  assert.equal(plan['surface.card'].radius, 16)
+  assert.deepEqual(plan['surface.group'].stroke, plan.surface.stroke)
+  assert.deepEqual(plan['surface.tile'].glass, plan.surface.glass)
+  for (const glass of [{rim: 2}, {rim: 0.5, refraction: 'url(foo)'}, {rim: 0.5, svg: 'x'}]) assert.throws(() => validateThemeDocument({bindings: {chrome: {glass}}}))
+  assert.throws(() => validateThemeDocument({bindings: {'surface.card': {glass: {rim: 1, refraction: true}}}}))
+  assert.throws(() => validateThemeDocument({bindings: {'surface.pressed': {radius: 12}}}))
+  for (const mode of ['light', 'dark']) {
+    const live = renderTheme(doc, mode, 'android')
+    assert.match(live.parts, /chrome-glass chrome-refract/)
+    assert.equal(live.material.tokens['--bm-glass-filter'], 'blur(8px) saturate(1.45)')
+    assert.match(live.material.tokens['--bm-surface-featured-rim'], /linear-gradient/)
+    assert.equal(live.material.tokens['--bm-surface-featured-filter'], undefined)
+    for (const profile of ['static', 'off']) assert.doesNotMatch(renderTheme(doc, mode, profile).parts, /glass|refract/)
+  }
+})
+test('corrected cover stops are used once for glass guard and ordinary panel opacity', () => {
+  const doc = shade => validateThemeDocument({light: {background: '#ffffff'}, material: {background: {source: 'nowPlaying', shade: [0.7, shade, 0.64]}, panel: {opacity: 0.45}}, bindings: {chrome: {fill: [{type: 'solid', color: 'surface', alpha: 0.18}]}}})
+  const a = renderTheme(doc(0.46), 'light').material.tokens
+  const b = renderTheme(doc(0.59), 'light').material.tokens
+  assert.equal(a['--material-veil'], b['--material-veil'])
+  assert.equal(a['--bm-chrome-fill'], b['--bm-chrome-fill'])
+  assert.equal(a['--material-panel'], 'rgba(255, 255, 255, 0.45)')
+})
+test('playing controls keep shared coordinates until a child overrides the fill', () => {
+  const doc = parseThemeDocument(source('lens'))
+  const withChild = spec => renderTheme({...doc, bindings: {...doc.bindings, 'chrome.playback': spec}}, 'dark', 'android')
+  assert.match(withChild({blur: 4}).parts, /chrome-continuous/)
+  assert.doesNotMatch(withChild({opacity: 0.9}).parts, /chrome-continuous|chrome-glass/)
 })

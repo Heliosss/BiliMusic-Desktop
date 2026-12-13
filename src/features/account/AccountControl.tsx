@@ -135,7 +135,15 @@ export function AccountControl({expanded = false, openRequest = 0}: {readonly ex
   const badges = loggedIn && <ProfileBadges level={account?.level} seniorMember={account?.seniorMember} vipActive={account?.vipActive} vipType={account?.vipType} vipTheme={account?.vipTheme} vipLabel={account?.vipLabel} />
   return (
     <>
-      <button type="button" data-material-role={expanded ? 'surface' : undefined} className={expanded ? 'account-entry' : 'avatar'} title={profile.data?.loggedIn ? '查看账号信息' : '登录 B 站账号'} aria-label={profile.data?.loggedIn ? '查看账号信息' : '登录 B 站账号'} onClick={openAccount}>
+      <button
+        type="button"
+        data-material-role={expanded ? 'surface' : undefined}
+        data-surface={expanded ? 'card' : undefined}
+        className={expanded ? 'account-entry' : 'avatar'}
+        title={profile.data?.loggedIn ? '查看账号信息' : '登录 B 站账号'}
+        aria-label={profile.data?.loggedIn ? '查看账号信息' : '登录 B 站账号'}
+        onClick={openAccount}
+      >
         <span className={expanded ? `account-entry-avatar${vipBadge ? ' vip-avatar' : ''}` : undefined} data-vip-tier={vipBadge?.tier}>
           {profile.data?.avatarUrl ? <img src={profile.data.avatarUrl} alt="" referrerPolicy="no-referrer" /> : <UserRound size={expanded ? 28 : 18} />}
         </span>

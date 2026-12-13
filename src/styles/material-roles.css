@@ -1,6 +1,29 @@
 /* Components own geometry. Only the surface owner paints, never its children. */
-:root[data-theme-paint~='canvas'] [data-material-role='canvas'] {
+:root[data-theme-paint~='canvas'] [data-material-role='canvas']:not([data-ui-page]) {
   background: var(--bm-canvas-fill, transparent);
+}
+/* A stacked page must stay opaque even before artwork loads, with no cover,
+   and while a swipe exposes the route underneath. Tint a private backdrop. */
+[data-ui-page] > .theme-backdrop {
+  display: none;
+}
+:root[data-extension-theme][data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] {
+  isolation: isolate;
+  background: var(--base);
+}
+:root[data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] > .theme-backdrop {
+  display: block;
+}
+:root[data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--bm-canvas-fill, transparent);
+}
+:root[data-extension-theme][data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] > .mobile-page-header {
+  background: transparent;
 }
 :root[data-extension-theme][data-theme-paint~='surface'] [data-material-role='surface'] {
   background: var(--bm-surface-fill, var(--panel));
@@ -8,13 +31,39 @@
   box-shadow: var(--bm-surface-shadow, none);
   border-color: transparent;
 }
+:root[data-extension-theme][data-theme-paint~='surface-featured'] [data-material-role='surface'][data-surface='featured'] {
+  background: var(--bm-surface-featured-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-featured-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-featured-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] {
+  background: var(--bm-surface-card-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-card-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-card-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] {
+  background: var(--bm-surface-group-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-group-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-group-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
+  background: var(--bm-surface-tile-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-tile-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-tile-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-card'] .library-entry[data-material-role='surface'] > .playlist-card,
 :root[data-extension-theme][data-theme-paint~='surface'] .library-entry[data-material-role='surface'] > .playlist-card {
   background: transparent;
   box-shadow: none;
   border-color: transparent;
 }
+:root[data-theme-paint~='surface-group'] .settings-group-body > .settings-card + .settings-card,
 :root[data-theme-paint~='surface'] .settings-group-body > .settings-card + .settings-card {
-  border-top: var(--bm-surface-line, 1px solid var(--line));
+  border-top: var(--bm-surface-group-line, var(--bm-surface-line, 1px solid var(--line)));
   box-shadow: none;
 }
 :root[data-extension-theme][data-theme-paint~='overlay'] [data-material-role='overlay']:not([data-host-trusted]) {
@@ -39,6 +88,7 @@
   box-shadow: var(--bm-row-shadow, none);
   border-bottom-color: var(--bm-row-divider-color, var(--line));
 }
+:root[data-extension-theme][data-theme-paint~='control'] .segmented-tabs[data-material-role='control'],
 :root[data-theme-paint~='control'] [data-material-role='control'],
 :root[data-theme-paint~='control'] .ui-btn-ghost,
 :root[data-theme-paint~='control'] .ui-select,
@@ -155,4 +205,32 @@
 :root[data-extension-theme] [data-host-trusted] .plugin-primary {
   color: var(--trusted-action-text);
   background: var(--trusted-accent);
+}
+
+/* Only the rim reflects light. Never lower the opacity of the content or
+   put a sampling filter on every card. */
+@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'] { --glass-rim: var(--bm-surface-rim); }
+  :root[data-theme-paint~='surface-featured'] [data-material-role='surface'][data-surface='featured'] { --glass-rim: var(--bm-surface-featured-rim); }
+  :root[data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] { --glass-rim: var(--bm-surface-card-rim); }
+  :root[data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] { --glass-rim: var(--bm-surface-group-rim); }
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon { --glass-rim: var(--bm-surface-tile-rim); }
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface],
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
+    position: relative;
+  }
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface]::before,
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--glass-rim, none);
+    -webkit-mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+    mask-composite: exclude;
+  }
 }
