@@ -43,7 +43,7 @@ try {
   for (const key of ['plugin-sdk', 'plugin-ui', 'plugin-tools']) {
     if ((await realpath(module(key))) !== join(await realpath(project), 'node_modules', '@bilimusic', key)) throw Error('Linked source: ' + key)
   }
-  for (const name of ['sdk', 'contract', 'permissions', 'limits', 'theme', 'view', 'webview']) {
+  for (const name of ['sdk', 'contract', 'permissions', 'limits', 'theme', 'materials', 'material-render', 'view', 'webview']) {
     const file = name + '.mjs'
     const runtime = await readFile(join(module('plugin-sdk'), file))
     const embedded = await readFile(join(module('plugin-tools'), '.packed/plugin-sdk', file))

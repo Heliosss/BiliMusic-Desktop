@@ -1,0 +1,10 @@
+{
+  "light": {"background": "#ffffff", "surface": "#ffffff", "accent": "#243896"},
+  "dark": {"background": "#080811", "surface": "#10101b", "accent": "#aabfff"},
+  "material": {
+    "panel": {"opacity": 1, "radius": 6, "stroke": {"color": "textMuted", "width": 1}},
+    "chrome": {"opacity": 1, "blur": 0},
+    "overlay": {"radius": 8, "opacity": 1, "stroke": {"color": "textPrimary", "width": 1}}
+  },
+  "bindings": {"control": {"radius": 6}, "row.selected": {"fill": [{"type": "solid", "color": {"mix": ["surface", "accent", 0.15]}}]}}
+}

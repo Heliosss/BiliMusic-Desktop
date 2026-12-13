@@ -4,7 +4,7 @@ import type {ThemeAssetKind} from '@bilimusic/plugin-sdk/theme'
 import {contract, limits, theme} from './sdk-source.js'
 
 const {isPackagePath, manifestResources, validateManifest} = contract
-const {ICON_THEME_LIMIT, THEME_ASSET_SLOTS, THEME_LIMITS, validateIconThemeDocument, validateThemeDocument, validThemeAsset} = theme
+const {ICON_THEME_LIMIT, THEME_ASSET_SLOTS, THEME_LIMITS, validateIconThemeDocument, parseThemeDocument, checkMaterialVersion, validThemeAsset} = theme
 
 /** Hard limits applied to plugin archives, generated from packages/plugin-sdk/limits.json. */
 export const LIMITS = Object.freeze({
@@ -60,11 +60,12 @@ function verifyPaths(files: ReadonlyMap<string, Uint8Array>): void {
   }
 }
 
-function verifyTheme(files: ReadonlyMap<string, Uint8Array>, entry: string): void {
+function verifyTheme(files: ReadonlyMap<string, Uint8Array>, entry: string, minAppVersion: string) {
   const source = files.get(entry)
   check(source !== undefined, `Missing theme document: ${entry}`)
   check(source.length <= THEME_LIMITS.document, `Theme document exceeds its size limit: ${entry}`)
-  const document = validateThemeDocument(JSON.parse(textDecoder.decode(source)))
+  const document = parseThemeDocument(textDecoder.decode(source))
+  checkMaterialVersion(document, minAppVersion)
   const paths = new Set<string>()
   let themeBytes = 0
   for (const kind of Object.keys(THEME_ASSET_SLOTS) as ThemeAssetKind[]) {
@@ -77,6 +78,7 @@ function verifyTheme(files: ReadonlyMap<string, Uint8Array>, entry: string): voi
     }
   }
   check(themeBytes <= THEME_LIMITS.total, `Theme resources exceed their size limit: ${entry}`)
+  return document
 }
 
 function verifyIconTheme(files: ReadonlyMap<string, Uint8Array>, entry: string) {
@@ -98,7 +100,7 @@ function verifyEntrySource(files: ReadonlyMap<string, Uint8Array>, entry: string
   }
 }
 
-function verifyFiles(files: ReadonlyMap<string, Uint8Array>): PluginManifest {
+function verifyFiles(files: ReadonlyMap<string, Uint8Array>, onTheme?: (entry: string, doc: ReturnType<typeof verifyTheme>) => void): PluginManifest {
   verifyPaths(files)
   const bytes = files.get('manifest.json')
   check(bytes !== undefined && bytes.length > 0 && bytes.length <= LIMITS.manifest, 'Plugin manifest is missing or exceeds its limit')
@@ -116,7 +118,10 @@ function verifyFiles(files: ReadonlyMap<string, Uint8Array>): PluginManifest {
     documents.set(icon.entry, document)
     check(Object.hasOwn(document.icons, icon.name), 'Unknown vector icon: ' + icon.name)
   }
-  for (const contribution of manifest.contributes?.themes ?? []) verifyTheme(files, contribution.entry)
+  for (const {entry} of manifest.contributes?.themes ?? []) {
+    const document = verifyTheme(files, entry, manifest.minAppVersion)
+    onTheme?.(entry, document)
+  }
   for (const iconTheme of manifest.contributes?.iconThemes ?? []) verifyIconTheme(files, iconTheme.entry)
   return manifest
 }
@@ -165,7 +170,15 @@ export function buildPluginArchive(files: Iterable<readonly [string, Uint8Array]
     check(!entries.has(name), 'Duplicate plugin package path')
     entries.set(name, Buffer.from(contents))
   }
-  verifyFiles(entries)
+  // Both Vite and the CLI enter here. Never rewrite archives during reads.
+  const normalized = new Map<string, Buffer>()
+  verifyFiles(entries, (entry, doc) => {
+    if (!theme.needsMaterialUpgrade(doc)) return
+    const bytes = Buffer.from(JSON.stringify(theme.packageTheme(doc)))
+    if (bytes.length <= THEME_LIMITS.document) normalized.set(entry, bytes)
+  })
+  for (const [entry, data] of normalized) entries.set(entry, data)
+  if (normalized.size) verifyPaths(entries)
   const fileData: Buffer[] = []
   const central: Buffer[] = []
   let offset = 0

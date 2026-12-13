@@ -26,6 +26,8 @@ const sdkPaths = [
   'sdk.mjs',
   'theme.d.mts',
   'theme.mjs',
+  'materials.mjs',
+  'material-render.mjs',
   'view.d.mts',
   'view.mjs',
   'webview.d.mts',

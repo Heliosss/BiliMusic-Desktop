@@ -1,16 +1,38 @@
 #!/usr/bin/env node
 import {cp, mkdir, readdir, realpath, writeFile} from 'node:fs/promises'
 import {join, relative, resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {readPluginArchive} from '../dist/archive.js'
+import {fileURLToPath, pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
 import type {Platform, PluginManifest} from '@bilimusic/plugin-sdk'
 import {contract} from '../dist/sdk-source.js'
 import {startDevelopment} from './dev.mjs'
-import {buildProject, sdkRoot, testProject, validateProject} from './project.mjs'
+import {buildProject, sdkRoot, testProject} from './project.mjs'
 
 const templates = fileURLToPath(new URL('../templates', import.meta.url))
 const {HOST_API_VERSION, PLUGIN_PLATFORMS, validateManifest} = contract
-const distribution = ['LICENSE', 'contract.mjs', 'contract.d.mts', 'dist', 'limits.mjs', 'limits.d.mts', 'package.json', 'permissions.mjs', 'permissions.d.mts', 'sdk.mjs', 'sdk.d.mts', 'view.mjs', 'view.d.mts', 'theme.mjs', 'theme.d.mts', 'webview.mjs', 'webview.d.mts']
+const distribution = [
+  'LICENSE',
+  'contract.mjs',
+  'contract.d.mts',
+  'dist',
+  'limits.mjs',
+  'limits.d.mts',
+  'package.json',
+  'permissions.mjs',
+  'permissions.d.mts',
+  'sdk.mjs',
+  'sdk.d.mts',
+  'view.mjs',
+  'view.d.mts',
+  'theme.mjs',
+  'materials.mjs',
+  'material-render.mjs',
+  'material-render.d.mts',
+  'theme.d.mts',
+  'webview.mjs',
+  'webview.d.mts'
+]
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 const publishHelp = `publish [project] [--release-url https://…/plugin.bmplugin] [--repo owner/name]
   [--author-name name] [--repository https://…] [--support-url https://…]
@@ -138,7 +160,19 @@ export async function runCli(args: string[], cwd = process.cwd()): Promise<void>
       break
     }
     case 'validate': {
-      const manifest = await validateProject(directory)
+      const {bytes} = await buildProject(directory, {write: false})
+      const {manifest, files} = readPluginArchive(bytes)
+      for (const {entry} of manifest.contributes?.themes ?? []) {
+        const {theme} = await import('../dist/sdk-source.js')
+        const doc = theme.parseThemeDocument(new TextDecoder().decode(files.get(entry)))
+        if (!theme.needsMaterialUpgrade(doc)) continue
+        const {renderTheme} = await import(pathToFileURL(join(sdkRoot, 'material-render.mjs')).href)
+        for (const mode of ['light', 'dark'])
+          for (const profile of ['standard', 'android', 'static']) {
+            const {parts, material} = renderTheme(doc, mode, profile)
+            console.error([entry, mode, profile, parts, ...new Set(material.report)].join(' | '))
+          }
+      }
       console.log(`${manifest.id} ${manifest.version} valid`)
       break
     }

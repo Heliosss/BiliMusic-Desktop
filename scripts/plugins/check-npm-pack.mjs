@@ -14,7 +14,7 @@ const packedSdk = [/^\.packed\/plugin-sdk\/(package\.json|LICENSE|README\.md)$/,
 export const PACKAGES = {
   'plugin-sdk': {
     name: '@bilimusic/plugin-sdk',
-    required: ['package.json', 'LICENSE', 'README.md', 'sdk.mjs', 'sdk.d.mts', 'contract.mjs', 'contract.d.mts', 'permissions.mjs', 'permissions.d.mts', 'limits.mjs', 'limits.d.mts', 'dist/contract.d.mts', 'dist/contract.d.mts.map'],
+    required: ['package.json', 'LICENSE', 'README.md', 'sdk.mjs', 'sdk.d.mts', 'contract.mjs', 'contract.d.mts', 'permissions.mjs', 'permissions.d.mts', 'theme.mjs', 'materials.mjs', 'material-render.mjs', 'limits.mjs', 'limits.d.mts', 'dist/contract.d.mts', 'dist/contract.d.mts.map'],
     allowed: [...sharedRoot, ...sdkDist]
   },
   'plugin-ui': {
