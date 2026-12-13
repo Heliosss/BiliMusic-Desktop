@@ -1,6 +1,9 @@
 {
   "kind": "added",
-  "platforms": ["all"],
+  "platforms": [
+    "all"
+  ],
   "summary": "新增 mcp.serve 权限，插件可声明由宿主 MCP 注册表暴露工具。",
-  "detail": "插件只在清单声明 mcp.serve，不新增可调用方法；监听、鉴权、工具过滤与审计都由宿主完成。MCP 服务落地前 host.getInfo().capabilities['mcp.serve'] 返回 implementation_missing，必需该权限的版本按缺少能力处理。introducedIn 暂定 0.6.1，若 MCP 服务不在该版本发布需随发布版本修正。关联 #85、#131。"
+  "detail": "插件只在清单声明 mcp.serve，不新增可调用方法；监听、鉴权、工具过滤与审计都由宿主完成。MCP 服务落地前 host.getInfo().capabilities['mcp.serve'] 返回 implementation_missing，必需该权限的版本按缺少能力处理。introducedIn 暂定 0.6.1，若 MCP 服务不在该版本发布需随发布版本修正。关联 #85、#131。",
+  "pr": 181
 }
