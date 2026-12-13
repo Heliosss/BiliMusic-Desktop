@@ -1,0 +1,37 @@
+name: Suspend 0.6.0.2 fallback manifests
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  suspend:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release-production
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Withdraw the two fallback manifests only
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          import json, base64, subprocess, tempfile
+          from pathlib import Path
+          import publish_release as pub
+          with tempfile.TemporaryDirectory() as tmp:
+              p = pub.Publisher(dict(version='0.6.0', source='6ed8634a', revision='suspend', repos=dict(gitee='yoaker/BiliMusic-Desktop')), dict(gitee=pub.release_token('gitee')), tmp)
+              for key in ('releases','updater'):
+                  path = f'/contents/website/{key}.json'
+                  item = p.api('gitee', path+'?ref=main')
+                  current = json.loads(base64.b64decode(item['content']))
+                  data = Path(f'website/{key}.json').read_bytes()
+                  paused = json.loads(data)
+                  if current == paused:
+                      continue
+                  assert current == json.loads(subprocess.check_output(['git','show','6ed8634a:website/'+key+'.json']))
+                  assert not paused['platforms'] or all(row['status']=='pending' and not row['channels'] for row in paused['platforms'])
+                  p.api('gitee', path, 'PUT', dict(branch='main', message='Temporarily suspend 0.6.0.2 update distribution', sha=item['sha'], content=base64.b64encode(data).decode()))
+          PY
