@@ -82,7 +82,7 @@ type PluginError = {
 
 宿主按允许列表输出错误和诊断字段。消息不携带原始服务响应、凭据、请求头、绝对路径及宿主内部堆栈。
 
-`host.getInfo().capabilities` 提供与调用同源的可用状态。`available` 表示设备具备能力，`granted` 表示插件也已取得授权。未向该平台开放时返回 `platform_excluded`，设备缺少实现时返回 `implementation_missing`。自定义页面的引擎未达到清单要求或无法识别时返回 `webview_incompatible`。已具备能力但尚无插件授权时返回 `permission_required`。依赖这些可选能力的操作可按状态显示。 [页面兼容性](PACKAGE.md#页面兼容性)
+`host.getInfo().capabilities` 提供与调用同源的可用状态。`available` 表示设备具备能力，`granted` 表示插件也已取得授权。未向该平台开放时返回 `platform_excluded`，设备缺少实现时返回 `implementation_missing`。自定义页面的引擎未达到清单要求或无法识别时返回 `webview_incompatible`。已具备能力但尚无插件授权时返回 `permission_required`。依赖这些可选能力的操作可按状态显示。`capabilities['network.serve']` 只表达宿主的监听策略：v0 仅监听回环，`lan` 与 `public` 为 `false`，`reserved` 列出保留档位；它不是 `PermissionName`，插件不需要也无法申请。 [页面兼容性](PACKAGE.md#页面兼容性)
 
 ## 2. 清单贡献
 
@@ -134,7 +134,7 @@ type RankedListModel = {
 
 | 接口 | 输入与结果 | 范围 |
 | --- | --- | --- |
-| `host.getInfo()` | 返回 `{platform, appVersion, hostApiVersion, locale, capabilities, limits, protocols?, components?, features?}`。能力状态含 `granted`、`available` 和可选 `reason`。`reason` 取 `platform_excluded`、`implementation_missing`、`permission_required`、`system_permission_required`、`device_missing` 或 `session_required` | 能力查询只覆盖本插件 |
+| `host.getInfo()` | 返回 `{platform, appVersion, hostApiVersion, locale, capabilities, limits, protocols?, components?, features?}`。能力状态含 `granted`、`available` 和可选 `reason`。`reason` 取 `platform_excluded`、`implementation_missing`、`permission_required`、`system_permission_required`、`device_missing` 或 `session_required`。`capabilities['network.serve']` 是保留的 post-v0 标记，返回 `{loopback: true, lan: false, public: false, reserved: ['lan']}`，不在清单声明 | 能力查询只覆盖本插件 |
 | `host.requestPermission(name)` | 由用户操作触发，请求清单中已声明的权限。返回 `granted \| denied` | 用户通过设置页撤销。已有权限范围改变后按新范围重新确认 |
 | `commands.bind(id, handler)` | 绑定本插件清单命令。处理函数接收 `(args: Json, context: CommandContext)` | 同一 ID 只有一个处理函数 |
 | `commands.execute(id, args?)` | 调用本插件的命令并返回 `Json` | 主程序导航通过 `workspace.open()`，跨插件调用通过 `extensions.call()` |
