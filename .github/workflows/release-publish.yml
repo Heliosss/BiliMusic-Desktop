@@ -447,19 +447,21 @@ jobs:
           RELEASE_DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ !inputs.dry_run && (secrets.RELEASE_GH_TOKEN || github.token) || '' }}
           CNB_RELEASE_TOKEN: ${{ !inputs.dry_run && secrets.CNB_RELEASE_TOKEN || '' }}
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           RELEASE_SSH_PRIVATE_KEY: ${{ secrets.RELEASE_SSH_PRIVATE_KEY }}
           RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
           RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
           RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
           RELEASE_SITE_ROOT: ${{ secrets.RELEASE_SITE_ROOT }}
         run: |
-          for name in GITEE_TOKEN RELEASE_SSH_PRIVATE_KEY RELEASE_SSH_HOST RELEASE_SSH_USER RELEASE_SSH_KNOWN_HOSTS RELEASE_SITE_ROOT; do
+          for name in RELEASE_SSH_PRIVATE_KEY RELEASE_SSH_HOST RELEASE_SSH_USER RELEASE_SSH_KNOWN_HOSTS RELEASE_SITE_ROOT; do
             if [ -z "${!name}" ]; then
               echo "Missing release-production secret: $name"
               exit 1
             fi
           done
+          if [ "$RELEASE_DRY_RUN" = false ]; then
+            : "${CNB_RELEASE_TOKEN:?Missing CNB release credential}"
+          fi
           args=(--targets "$RELEASE_TARGETS" --build "$RELEASE_BUILD" --baseline-digest "$RELEASE_BASELINE" --prebuilt-dir artifacts/prebuilt --output artifacts/publish)
           if [ -n "$PREBUILT_OHOS" ]; then
             python scripts/release_patch.py --fetch-staged-target ohos --prebuilt-ohos "$PREBUILT_OHOS" --staged-dir artifacts/prebuilt/patch-ohos
@@ -484,5 +486,6 @@ jobs:
             artifacts/publish/bundle/candidate-releases.json
             artifacts/publish/bundle/updater.json
             artifacts/publish/bundle/release-report.json
+            artifacts/publish/bundle/original-assets/
           if-no-files-found: ignore
           retention-days: 14

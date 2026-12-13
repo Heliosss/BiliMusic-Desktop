@@ -10,9 +10,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const MANIFEST_ENDPOINTS: [&str; 3] = [
+const MANIFEST_ENDPOINTS: [&str; 2] = [
     "https://bilimusic.cn/music-lexicon/manifest.json",
-    "https://gitee.com/yoaker/BiliMusic-Desktop/raw/main/website/public/music-lexicon/manifest.json",
     "https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/public/music-lexicon/manifest.json",
 ];
 const SCHEMA_VERSION: u32 = 1;

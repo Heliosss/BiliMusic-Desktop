@@ -4,15 +4,13 @@ use std::cmp::Ordering;
 use std::{collections::HashSet, time::Duration};
 pub const DOWNLOAD_PAGE: &str = "https://bilimusic.cn/#download";
 pub const RELEASE_NOTES_PAGE: &str = "https://github.com/licpp/BiliMusic-Desktop/releases";
-pub const RELEASE_ENDPOINTS: [&str; 3] = [
+pub const RELEASE_ENDPOINTS: [&str; 2] = [
     "https://bilimusic.cn/api/v1/releases",
-    "https://gitee.com/yoaker/BiliMusic-Desktop/raw/main/website/releases.json",
     "https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/releases.json",
 ];
 #[cfg(all(desktop, not(target_env = "ohos")))]
-pub const UPDATER_ENDPOINTS: [&str; 3] = [
+pub const UPDATER_ENDPOINTS: [&str; 2] = [
     "https://bilimusic.cn/api/v1/updater",
-    "https://gitee.com/yoaker/BiliMusic-Desktop/raw/main/website/updater.json",
     "https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/updater.json",
 ];
 const MAX_MANIFEST_BYTES: usize = 128 * 1024;
@@ -276,6 +274,16 @@ fn parse_selection(
                     .is_some_and(|u| allowed_download(u) && u.ends_with(&format!("/{file}")))
             })
             .collect();
+        // Historical manifests also contain a frozen Gitee channel.
+        channels.retain(|c| {
+            !c.url
+                .as_deref()
+                .unwrap_or_default()
+                .starts_with("https://gitee.com/")
+        });
+        if channels.is_empty() {
+            return None;
+        }
         if let Some(url) = channels
             .iter()
             .find_map(|c| cnb_mirror(c.url.as_deref()?, p.cnb_url.as_deref()))
@@ -417,6 +425,42 @@ mod tests {
         assert!(cnb_mirror(url, None).is_none());
         for wrong in ["v0.6.1/a.apk", "v0.6.0/b.apk", "v0.6.0/a.apk?x"] {
             assert!(cnb_mirror(url, Some(&format!("{CNB}{wrong}"))).is_none());
+        }
+    }
+
+    #[test]
+    fn frozen_and_new_catalogs_use_cnb_then_github() {
+        let github = "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.0/a.apk";
+        let mirror = format!("{CNB}v0.6.0/a.apk");
+        for build in [2, 3] {
+            let mut channels = vec![serde_json::json!({"id":"github", "url":github})];
+            if build == 2 {
+                channels.push(serde_json::json!({"id":"gitee", "url":"https://gitee.com/yoaker/BiliMusic-Desktop/releases/download/v0.6.0/a.apk"}));
+            }
+            let data = serde_json::json!({"version":"0.6.0", "platforms":[{
+                "id":"android", "status":"available", "build":build, "file":"a.apk",
+                "size":10, "sha256":"a".repeat(64), "channels":channels, "cnbUrl":mirror
+            }]});
+            let (release, package) =
+                parse_selection(&serde_json::to_vec(&data).unwrap(), Some("android")).unwrap();
+            let urls: Vec<_> = package
+                .unwrap()
+                .channels
+                .into_iter()
+                .filter_map(|c| c.url)
+                .collect();
+            assert_eq!(urls, [mirror.as_str(), github]);
+            for (version, installed) in [("0.5.4", 1), ("0.6.0", 1), ("0.6.0", 2)] {
+                assert_eq!(
+                    compare_release_for_build(
+                        &release.version,
+                        release.build,
+                        &version.parse().unwrap(),
+                        installed
+                    ),
+                    Some(build.cmp(&installed))
+                );
+            }
         }
     }
 

@@ -5,7 +5,6 @@ import {isDeepStrictEqual} from 'node:util'
 const expected = JSON.parse(await readFile(new URL('../website/releases.json', import.meta.url), 'utf8'))
 const sources = [
   ['官网', 'https://bilimusic.cn/api/v1/releases'],
-  ['Gitee', 'https://gitee.com/yoaker/BiliMusic-Desktop/raw/main/website/releases.json'],
   ['GitHub', 'https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/releases.json']
 ]
 async function readSource(name, url) {

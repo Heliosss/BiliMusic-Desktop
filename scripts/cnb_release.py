@@ -85,11 +85,5 @@ def publish(plan, bundle, token):
         list(pool.map(upload, [a for a in plan['assets'] if a['binary']]))
 
 
-def advertise(plan):
-    """Only amend files published in this run, preserving previous partial releases."""
-    names = {a['name'] for a in plan['assets'] if a['binary']}
-    rows = plan['manifest']['platforms'] + list((plan.get('updater') or {}).get('platforms', {}).values())
-    for item in rows:
-        name = item.get('file') or item.get('url', '').rsplit('/', 1)[-1]
-        if name in names:
-            item['cnbUrl'] = mirror_url(plan['version'], name)
+def github_url(version, name):
+    return f'https://github.com/licpp/BiliMusic-Desktop/releases/download/v{version}/{name}'

@@ -410,6 +410,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertEqual(plan['source'], source)
             self.assertEqual(plan['previous'], previous)
             urls = [c['url'] for p in plan['manifest']['platforms'] for c in p['channels']]
+            urls += [p['cnbUrl'] for p in plan['manifest']['platforms']]
             self.assertEqual(len(urls), 8)
             self.assertTrue(all('/v0.3.1/BiliMusic_0.3.1_fix-1_' in u for u in urls))
             self.assertNotIn('file', template['platforms'][0])
@@ -449,7 +450,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with patch('release_packages.command', return_value='native/android-player/Player.kt\nscripts/publish_release.py'):
                 plan = validate_bundle(output, Mock())
             self.assertEqual(len([a for a in plan['assets'] if a['binary']]), 5)
-            self.assertEqual(len([c for p in plan['manifest']['platforms'] for c in p['channels']]), 10)
+            self.assertEqual(len([c for p in plan['manifest']['platforms'] for c in p['channels']]), 5)
             self.assertEqual(plan['platformSources']['Android'], source)
             self.assertEqual(plan['platformSources']['Windows'], prior)
             with patch('release_packages.command', return_value='src/features/lyrics/LyricsView.tsx'):
@@ -501,7 +502,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             verifier = Mock()
             plan = validate_bundle(output, verifier)
             self.assertEqual(len([a for a in plan['assets'] if a['binary']]), 6)
-            self.assertEqual(sum(len(p['channels']) for p in plan['manifest']['platforms']), 12)
+            self.assertEqual(sum(len(p['channels']) for p in plan['manifest']['platforms']), 6)
             self.assertIn('Android Large Screen', plan['platformSources'])
             self.assertEqual(verifier.call_count, 6)
             self.assertEqual(len({p['file'] for p in plan['manifest']['platforms']}), 6)
@@ -825,28 +826,14 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertIn({'stage': 'giteePrePrune', 'status': 'verified', **publisher.report['giteePrePrune'][0]}, events)
             self.assertNotIn('DO-NOT-LOG', stdout.getvalue() + (Path(directory) / 'report.json').read_text())
 
-    def test_gitee_preflight_and_release_patch_dry_run_preview_without_deleting(self):
+    def test_preflight_is_local(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan, api, public_manifest, projected = self.gitee_pruning_fixture(directory)
-            variants = (parse_args(['--bundle', directory, '--preflight-only']),
-                        publisher_args(patch_args(['--dry-run']), directory, None, None, None))
-            with patch('release_packages.validate_bundle', return_value=plan), \
-                    patch('publish_release.Publisher.api', api), \
-                    patch('publish_release.Publisher.public_prune_manifest', side_effect=public_manifest), \
-                    patch('publish_release.GITEE_REPOSITORY_ATTACHMENT_LIMIT', projected - 10), \
-                    patch.dict('os.environ', {'GITEE_TOKEN': 'DO-NOT-LOG'}), \
-                    patch('publish_release.connect_release_ssh') as connect, contextlib.redirect_stdout(io.StringIO()) as stdout:
-                for args in variants:
-                    with self.subTest(args=args):
-                        result = local_main(args)
-                        self.assertEqual(result['reclaimableBytes'], 54)
-                        self.assertEqual(result['wouldPruneReleases'], ['v0.4.2'])
-                        self.assertFalse(result['fitsVisibleInventory'])
-                        self.assertTrue(result['fitsAfterPruning'])
-                        self.assertIn({'giteeCapacity': result}, [json.loads(line) for line in stdout.getvalue().splitlines()])
+            args = publisher_args(patch_args(['--dry-run']), directory, None, None, None)
+            with patch('release_packages.validate_bundle', return_value=dict(version='0.6.1', source='a'*40, assets=[])), \
+                    patch('publish_release.Publisher.api') as api, patch('publish_release.connect_release_ssh') as connect:
+                self.assertEqual(local_main(args)['binaries'], 0)
+                api.assert_not_called()
                 connect.assert_not_called()
-                self.assertTrue(all(len(call.args) == 2 for call in api.call_args_list))
-                self.assertNotIn('DO-NOT-LOG', stdout.getvalue())
 
     def test_gitee_capacity_failure_preserves_all_live_and_candidate_references(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -897,34 +884,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertEqual(report['giteePrePrune'][0]['deletedFiles'], ['oldest.apk'])
             self.assertFalse((Path(plan['siteRoot']) / '.release-workflow-owner.json').exists())
 
-    def test_full_gitee_inventory_triggers_locked_pruning_before_package_transfer(self):
+    def test_cnb_failure_stops_before_switching_either_feed(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan, api, _, projected = self.gitee_pruning_fixture(directory)
-            args = parse_args(['--bundle', directory, '--ssh-host', 'example.test', '--stage-only'])
-            ssh, phases = MagicMock(), []
-
-            def command(cmd, **kwargs):
-                phase = cmd.rsplit(' ', 1)[-1]
-                phases.append(phase)
-                stdin, stdout = io.StringIO(), MagicMock()
-                stdin.channel = Mock()
-                stdout.channel.recv_exit_status.return_value = 0
-                return stdin, stdout, Mock()
-
-            def transfer(*args, before_transfer):
-                self.assertEqual(phases, [])
-                before_transfer()
-                phases.append('package transfer')
-
-            ssh.exec_command.side_effect = command
-            with patch('release_packages.validate_bundle', return_value=plan), \
-                    patch('publish_release.Publisher.api', api), patch('publish_release.Publisher.ensure_gitee_source'), \
-                    patch('publish_release.GITEE_REPOSITORY_ATTACHMENT_LIMIT', projected - 10), \
-                    patch('publish_release.release_token', return_value='DO-NOT-LOG'), \
-                    patch('publish_release.connect_release_ssh', return_value=ssh), \
-                    patch('publish_release.stage_inputs', side_effect=transfer):
-                local_main(args)
-            self.assertEqual(phases, ['preprune', 'package transfer', 'stage'])
+            args = parse_args(['--bundle', directory, '--ssh-host', 'example.org'])
+            plan = dict(version='0.6.1', revision='build1', source='a'*40, assets=[], previous={}, manifest={}, updater={})
+            with patch('release_packages.validate_bundle', return_value=plan), patch('publish_release.Publisher') as publisher, \
+                    patch.dict('os.environ', {'GH_TOKEN':'test', 'CNB_RELEASE_TOKEN':'test'}), \
+                    patch('publish_release.github_feeds', return_value=dict(releases={}, updater={})), \
+                    patch('cnb_release.publish', side_effect=RuntimeError('CNB unavailable')), \
+                    patch('publish_release.site_manifests') as activate, patch('publish_release.commit_feeds') as commit:
+                with self.assertRaisesRegex(RuntimeError, 'CNB unavailable'):
+                    local_main(args)
+                publisher.return_value.release.assert_called_once_with('github')
+                activate.assert_not_called()
+                commit.assert_not_called()
 
     def test_oversized_gitee_file_is_reported_before_requesting_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
