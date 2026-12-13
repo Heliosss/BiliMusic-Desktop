@@ -49,6 +49,8 @@ try {
     const embedded = await readFile(join(module('plugin-tools'), '.packed/plugin-sdk', file))
     if (!runtime.equals(embedded)) throw Error('Embedded SDK differs: ' + file)
   }
+  await copyFile(join(root, 'tests/fixtures/ui-plugin/author-types.mts'), join(project, 'author-types.mts'))
+  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext', '--target', 'ES2022', 'author-types.mts'], {cwd: project, stdio: 'inherit'})
   await copyFile(join(root, 'tests/fixtures/ui-plugin/protocols.json'), join(project, 'protocols.json'))
   await copyFile(join(root, 'website/public/plugins.html'), join(project, 'plugins.html'))
   await copyFile(join(root, 'docs/plugin-platform/DEVELOPER.md'), join(project, 'DEVELOPER.md'))

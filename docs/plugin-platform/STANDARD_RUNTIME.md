@@ -4,14 +4,15 @@
 
 ```js
 import {h} from 'preact'
-import {preactView, components} from '@bilimusic/plugin-ui/preact'
+import {Button, preactView, Stack, Text} from '@bilimusic/plugin-ui/preact'
 
-const {Stack, Button, Text} = components
 export default preactView(({state}) => h(Stack, {gap: 'small'},
   h(Text, {value: state.title}),
   h(Button, {label: '刷新', onPress: () => 'refresh'})
 ))
 ```
+
+组件也可从 `components` 聚合读取。命名导出带有规范名 `displayName` 和 `Symbol.for('bilimusic.host-component')` 标记，构建期收集清单时不要依赖 `Function.name`。导入模块本身不创建 DOM，首次 `element()`/`defineView()` 时才注册 Remote DOM 自定义元素。
 
 其他框架通过 `defineView((root, initial) => ({update, close}))` 挂载。`element('Text', {value: '标题'})` 创建节点，更新 `element.model` 修改数据。组合组件在插件侧展开，每次调用结束后只发送最终属性和结构变化。节点与事件定义由 `npm run plugins:contracts` 从组件表生成。
 

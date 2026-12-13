@@ -22,6 +22,8 @@ jobs:
       - run: npm run build:plugin-sdk
       - run: git diff --exit-code -- packages/plugin-sdk/*.mjs
       - run: npm run build:plugin-tools
+      - run: npm run build:plugin-ui
+      - run: git diff --exit-code -- packages/plugin-ui/*.mjs packages/plugin-ui/*.d.mts
       - run: node scripts/plugins/generate-permissions.mjs --check
       - run: npm run plugins:contracts -- --check
       - run: node scripts/plugins/generate-limits.mjs --check
