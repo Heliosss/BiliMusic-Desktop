@@ -133,7 +133,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: npm ci
       - name: Build Android installer
-        run: python scripts/release_patch.py --build-target "$RELEASE_TARGET" --build "$BILIMUSIC_BUILD_NUMBER" --output patch
+        shell: bash
+        run: |
+          set -eo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          for delay in 45 120 0; do
+            if python scripts/release_patch.py --build-target "$RELEASE_TARGET" --build "$BILIMUSIC_BUILD_NUMBER" --output patch 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$delay" == 0 ]] || ! grep -Eq 'https://(repo\.maven\.apache\.org|plugins\.gradle\.org)/.*Received status code 429' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Maven rate limit. Retrying Android build in ${delay}s."
+            sleep "$delay"
+          done
       - name: Generate dependency notices for every APK ABI
         env:
           RUST_TARGET: ${{ matrix.rust }}

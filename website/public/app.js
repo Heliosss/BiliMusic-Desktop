@@ -224,8 +224,7 @@ async function loadDownloads() {
     releaseManifest = await response.json()
     for (const item of releaseManifest.platforms) {
       if (item.cnbUrl) {
-        item.channels = [{id: 'cnb', name: 'CNB', url: item.cnbUrl, recommended: true},
-          ...item.channels.filter(channel => channel.id === 'github')]
+        item.channels = [{id: 'cnb', name: 'CNB', url: item.cnbUrl, recommended: true}, ...item.channels.filter(channel => channel.id === 'github')]
       }
     }
     target.replaceChildren()
