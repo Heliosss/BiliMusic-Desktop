@@ -1,7 +1,7 @@
 //! Installer plans are created by trusted release checks, never by frontend URLs.
 use super::updates::{self, DownloadPackage, UpdateRelease};
 use std::{path::PathBuf, time::Duration};
-use tauri::{Manager, State, ipc::Channel};
+use tauri::{ipc::Channel, Manager, State};
 use tokio::sync::Mutex;
 #[derive(Default)]
 pub struct UpdateState(Mutex<Session>);
@@ -276,18 +276,19 @@ pub async fn app_download_update(
             let mut update = update.clone();
             let mut bytes = None;
             let original = update.download_url.to_string();
-            let mirror = if let Some(rest) =
-                original.strip_prefix("https://github.com/licpp/BiliMusic-Desktop/")
-            {
-                format!("https://gitee.com/yoaker/BiliMusic-Desktop/{rest}")
-            } else {
-                original.replace(
-                    "https://gitee.com/yoaker/BiliMusic-Desktop/",
-                    "https://github.com/licpp/BiliMusic-Desktop/",
-                )
-            };
+            let github = original.replacen(
+                "https://gitee.com/yoaker/BiliMusic-Desktop/",
+                "https://github.com/licpp/BiliMusic-Desktop/",
+                1,
+            );
             let mut last = String::new();
-            for url in [&original, &mirror] {
+            let cnb = update.raw_json["platforms"].as_object().and_then(|items| {
+                let entry = items
+                    .values()
+                    .find(|item| item["url"].as_str() == Some(original.as_str()))?;
+                updates::cnb_mirror(&original, entry["cnbUrl"].as_str())
+            });
+            for url in cnb.iter().chain([&github]) {
                 update.download_url = url.parse().map_err(|_| "下载地址无效")?;
                 let mut received = 0;
                 let mut last_progress = std::time::Instant::now();

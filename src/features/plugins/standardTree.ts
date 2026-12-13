@@ -157,7 +157,7 @@ export class StandardTree {
   private receiver = new RemoteReceiver()
   private graph = empty()
   private pending?: Transaction
-  private subscriptions = new Map<number, Set<Subscription>>()
+  private subscriptions = new Map<number | 'commit', Set<Subscription>>()
   private sequence = 0
   private revision = '0'
   private closed = false
@@ -193,7 +193,7 @@ export class StandardTree {
   model(id: number) {
     return this.receiver.get<RemoteReceiverElement>({id: key(id)})?.properties.model as StandardNode | undefined
   }
-  subscribe(id: number, callback: Subscription) {
+  subscribe(id: number | 'commit', callback: Subscription) {
     if (this.closed) stopped()
     const group = this.subscriptions.get(id) ?? new Set()
     group.add(callback)
@@ -217,7 +217,7 @@ export class StandardTree {
     this.recovery = false
     this.rejection = undefined
     this.generation++
-    for (const [id, callbacks] of this.subscriptions) if (transaction.full || transaction.dirty.has(id)) for (const notify of callbacks) notify()
+    for (const [id, callbacks] of this.subscriptions) if (id === 'commit' || transaction.full || transaction.dirty.has(id)) for (const notify of callbacks) notify()
   }
   receive(packet: Packet): StandardReply {
     if (this.closed || this.failed) stopped()

@@ -13,7 +13,7 @@ const mocks = {
   './playerStore': {usePlayerStore},
   '../../services/platform': {isMobile: false},
   '../../services/immersiveWindow': {setMiniPlayerPanel: async () => {}},
-  '../lyrics/useBiliSubtitles': {useBiliSubtitles: () => ({active: false})},
+  '../lyrics/useBiliSubtitles': {useBiliSubtitles: () => ({active: false}), useStoredPlaybackLyrics: () => ({saved: {}, lyrics: []})},
   '../../shared/useMarquee': {useMarquee: () => false},
   '@tanstack/react-query': query
 }

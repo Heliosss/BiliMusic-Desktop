@@ -67,9 +67,16 @@
 .page [data-tone='danger'] {
   color: var(--danger);
 }
+.text[data-tone='secondary'] {
+  font-size: var(--text-14);
+}
+.text[data-tone='primary'] {
+  font-weight: 600;
+}
 .text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--standard-lines, unset);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
@@ -83,6 +90,72 @@
 }
 .media[data-shape='avatar'] {
   border-radius: 50%;
+}
+.stack[data-direction='row'] > .media[data-shape='avatar'] {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding-top: 0;
+}
+.stack[data-direction='row'] > .media[data-shape='avatar'] + .stack {
+  flex: 1 1 0%;
+}
+.page[data-detail-header] > .stack:first-child {
+  --portrait: 100px;
+  flex-wrap: nowrap;
+  padding: 12px 10px 24px;
+}
+.page[data-detail-header] > .stack:first-child > .media[data-shape='avatar'] {
+  flex: none;
+  width: var(--portrait);
+  height: var(--portrait);
+}
+.page[data-detail-header] > .stack:first-child > .media + .stack {
+  margin-left: 20px;
+}
+.page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+  -webkit-line-clamp: 2;
+  font-size: var(--text-28);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='secondary'] {
+  margin-top: 8px;
+  font-size: var(--text-15);
+  line-height: 1.55;
+  max-width: 36em;
+}
+@media (max-width: 560px) {
+  .page[data-detail-header] > .stack:first-child {
+    --portrait: 96px;
+    flex-direction: column;
+    padding: 8px 6px 22px;
+    text-align: center;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack {
+    align-items: center;
+  }
+  .page[data-detail-header] > .stack:first-child > .media + .stack {
+    flex: none;
+    margin: 12px 0 0;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='secondary'] {
+    margin-top: 6px;
+    max-width: 19em;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+    max-width: 10em;
+  }
+}
+@media (max-width: 360px) {
+  .page[data-detail-header] > .stack:first-child {
+    --portrait: 88px;
+    padding: 4px 6px 18px;
+  }
+  .page[data-detail-header] > .stack:first-child > .stack > .text[data-tone='primary'] {
+    font-size: var(--text-25);
+  }
 }
 .media .cover {
   position: absolute;
@@ -121,6 +194,8 @@
   flex-wrap: wrap;
   align-items: center;
   padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
 }
 .tabs button {
   margin: 2px;
@@ -142,9 +217,20 @@
   font-size: var(--text-14);
 }
 .tabs button[aria-pressed='true'] {
-  background: var(--panel-raised);
+  position: relative;
   color: var(--cyan);
+  font-weight: 700;
 }
+.tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 1px;
+  width: 1.35em;
+  height: 3px;
+  border-radius: 3px;
+  background: currentColor;
+}
+
 .status > button {
   margin-left: 12px;
 }
@@ -244,9 +330,57 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: center;
-  min-width: 3.2ch;
+  min-width: 30px;
   margin-right: 8px;
   white-space: nowrap;
+}
+.song[data-place] .primary {
+  gap: 0;
+}
+.song[data-place] .copy strong {
+  font-size: var(--text-15);
+}
+.song[data-place][data-directory] .cover {
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
+  border-radius: 50%;
+}
+.song[data-place][data-directory] .copy {
+  margin-left: 14px;
+}
+.next {
+  margin: 0 12px;
+  flex: none;
+  color: var(--muted);
+}
+.song[data-place='1'],
+.song[data-place='2'],
+.song[data-place='3'] {
+  background: linear-gradient(95deg, var(--panel-raised), transparent 84%);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  .song[data-place='1'],
+  .song[data-place='2'],
+  .song[data-place='3'] {
+    background: linear-gradient(95deg, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 84%);
+  }
+}
+.song[data-place='1'] {
+  border-radius: 10px 10px 0 0;
+}
+.song[data-place='3'] {
+  border-radius: 0 0 10px 10px;
+}
+.song[data-place='1'] .rank,
+.song[data-place='2'] .rank,
+.song[data-place='3'] .rank {
+  font-weight: 750;
+  font-size: var(--text-16);
+  color: var(--cyan);
+}
+.song[data-place='1'] .rank {
+  font-size: var(--text-18);
 }
 .primary[aria-current='true'] strong,
 .action[aria-expanded='true'] {

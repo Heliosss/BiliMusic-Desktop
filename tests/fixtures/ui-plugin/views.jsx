@@ -1,5 +1,5 @@
 import {createRoot} from 'react-dom/client'
-import {PageAcceleration} from '../../../src/features/settings/PageAcceleration'
+import {PluginRuntimeSetting} from '../../../src/features/settings/PluginRuntimeSetting'
 import {SearchHistoryStrip} from '../../../src/features/search/SearchHistoryStrip'
 import {EmbeddedExtensionPage} from '../../../src/features/plugins/EmbeddedExtensionPage'
 import {beginEmbeddedView, dismissEmbeddedView, markEmbeddedViewShown, useEmbeddedExtensionView} from '../../../src/features/plugins/embeddedView'
@@ -56,7 +56,7 @@ function Fixture() {
   const current = useEmbeddedExtensionView(state => state.current)
   return (
     <>
-      {window.probe ? <section className="extension-settings"><PageAcceleration /></section> : <SearchHistoryStrip history={history} onSearch={() => mark('search')} onClear={async () => mark('clear')} clearing={false} />}
+      {window.probe ? <section className="settings-organized"><div className="settings-group-body"><PluginRuntimeSetting setting="acceleration" /></div></section> : <SearchHistoryStrip history={history} onSearch={() => mark('search')} onClear={async () => mark('clear')} clearing={false} />}
       {current && <EmbeddedExtensionPage view={current} blocked={false} />}
     </>
   )

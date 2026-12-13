@@ -112,7 +112,7 @@ const platformHandlers: Record<string, Handler> = {
       appVersion: snapshot.appVersion,
       hostApiVersion: HOST_API_VERSION,
       locale: navigator.language,
-      protocols: {...HOST_CONTRACTS, 'standard-ui': PROTOCOL_VERSIONS['standard-ui'], ...(handlers['player.playList'] && handlers['player.getQueueEntries'] ? {'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']} : {})},
+      protocols: {...HOST_CONTRACTS, 'standard-ui': PROTOCOL_VERSIONS['standard-ui'], 'standard-navigation': PROTOCOL_VERSIONS['standard-navigation'], ...(handlers['player.playList'] && handlers['player.getQueueEntries'] ? {'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']} : {})},
       components: Object.keys(STANDARD_COMPONENTS),
       features: Object.keys(handlers).filter(key => !key.startsWith('$')),
       capabilities: {...Object.fromEntries(capabilities), 'network.serve': networkServeCapability},

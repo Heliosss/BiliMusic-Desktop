@@ -114,6 +114,17 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
           <SettingsDisclosure icon={<HardDrive />} title="播放缓存" description="管理缓存容量，清理已听片段">
             <PlaybackCacheSettings embedded />
           </SettingsDisclosure>
+          {isOHOS && (
+            <div className="settings-card">
+              <div className="settings-icon">
+                <Download />
+              </div>
+              <div>
+                <strong>下载目录</strong>
+                <small>文件管理 → 下载 → app.bilimusic.harmony</small>
+              </div>
+            </div>
+          )}
           {isAndroid ? (
             <SettingsDisclosure icon={<Download />} title="下载目录" description="管理下载音乐的保存文件夹">
               <AndroidDownloadDestinationField />

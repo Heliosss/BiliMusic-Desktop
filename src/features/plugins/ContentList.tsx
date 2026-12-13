@@ -3,7 +3,8 @@ import type {StandardNode, ContentEntry} from '../../../packages/plugin-sdk/sdk.
 import {WindowedRows} from '../../shared/WindowedRows'
 import {ListSkeleton} from '../../shared/ListSkeleton'
 import {Artwork} from '../../shared/Artwork'
-import {ChevronDown, ListVideo, Music2, Check} from '../../shared/icons'
+import {artworkQueue} from '../../shared/artworkQueue'
+import {ChevronDown, ChevronRight, ListVideo, Music2, Check} from '../../shared/icons'
 import {ReplacementDialog, ReplacementSearch, type VideoPickerProps} from '../library/ReplacementDialog'
 import type {Snapshot} from './content'
 import type {StandardPage} from './standardPages'
@@ -26,7 +27,10 @@ function Cover({entry, page, snapshot}: Readonly<{entry: ContentEntry; page: Sta
     })
   }, [page, entry, snapshot.revision])
   const [failed, setFailed] = useState<{entry: ContentEntry; index: number}>()
-  const index = failed?.entry === entry ? failed.index : 0
+  // A previously successful fallback should not wait on failed candidates
+  // again when virtualization remounts a row.
+  const initial = useMemo(() => Math.max(0, sources.findIndex(artworkQueue.has)), [sources])
+  const index = failed?.entry === entry ? failed.index : initial
   const next = useCallback(() => {
     if (index + 1 < sources.length) setFailed({entry, index: index + 1})
   }, [entry, index, sources.length])
@@ -86,15 +90,16 @@ function picker(page: StandardPage, snapshot: Snapshot, entry: ContentEntry, clo
   }
 }
 
-type RowProps = {owner: StandardPage['owner']; item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
-function Song({owner, item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
+type RowProps = {hasMenu: boolean; owner: StandardPage['owner']; item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
+function Song({hasMenu, owner, item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
   const credit = expanded ? (item.artistCredit ?? names.join(' / ')) : artists
   const key = 'content-' + item.sourceEntryId
+  const directoryLink = Boolean(item.directory && rank !== undefined && !hasMenu && !item.album && !item.artistCredit)
   return (
     <>
-      <div className={css.song} data-open={expanded || undefined}>
+      <div className={css.song} data-place={rank} data-directory={item.directory ? true : undefined} data-open={expanded || undefined}>
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}
@@ -102,16 +107,18 @@ function Song({owner, item, rank, cover, expanded, selected, bound, play, select
             <strong>{item.title}</strong>
             {credit ? <small>{credit}</small> : !expanded && item.subtitle && <small>{item.subtitle}</small>}
           </span>
-          <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>
+          {directoryLink ? <ChevronRight className={css.next} size={17} aria-hidden="true" /> : <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>}
         </button>
         {select && (
           <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'选择视频 ' + item.title} data-focus={key + '-pick'} onClick={select}>
             <ListVideo size={18} />
           </button>
         )}
-        <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'展开 ' + item.title} data-focus={key + '-more'} aria-expanded={expanded} onClick={toggle}>
-          <ChevronDown size={18} />
-        </button>
+        {!directoryLink && (
+          <button className={'ui-btn ui-btn-ghost ' + css.action} type="button" aria-label={'展开 ' + item.title} data-focus={key + '-more'} aria-expanded={expanded} onClick={toggle}>
+            <ChevronDown size={18} />
+          </button>
+        )}
       </div>
       {expanded && (item.album || item.subtitle) && (
         <div className={css.details}>
@@ -144,6 +151,7 @@ export function ContentList(props: Readonly<Props>) {
         item={item}
         owner={page.owner}
         rank={rank}
+        hasMenu={Boolean(page.runtime.tree.row(id)?.actions.menu)}
         cover={<Cover page={page} entry={item} snapshot={state!} />}
         expanded={expanded === key}
         selected={selected === key}

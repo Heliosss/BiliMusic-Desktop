@@ -249,6 +249,68 @@ struct CommitObject<'a> {
 }
 
 impl BlobStorage {
+    /// Refuses to expose retained objects to a different publisher. Rows
+    /// written before publisher isolation existed have no publisher yet; a
+    /// mutating call claims them under the current identity so a later
+    /// takeover cannot read them. A missing metadata database has no data to
+    /// protect and is left uncreated.
+    pub fn mount(
+        &self,
+        plugin_id: &str,
+        identity: Option<&super::BlobIdentity>,
+    ) -> Result<(), BlobError> {
+        self.mount_identity(plugin_id, identity, false)
+    }
+
+    /// Mount for a mutating call: also claims unclaimed legacy rows.
+    pub fn mount_for_write(
+        &self,
+        plugin_id: &str,
+        identity: Option<&super::BlobIdentity>,
+    ) -> Result<(), BlobError> {
+        self.mount_identity(plugin_id, identity, true)
+    }
+
+    fn mount_identity(
+        &self,
+        plugin_id: &str,
+        identity: Option<&super::BlobIdentity>,
+        claim: bool,
+    ) -> Result<(), BlobError> {
+        let _activity = self.activity()?;
+        if !self.index_path().try_exists().map_err(BlobError::Io)? {
+            return Ok(());
+        }
+        let connection = self.open()?;
+        let recorded: Option<String> = connection
+            .query_row(
+                "SELECT publisher FROM blob_object
+                 WHERE plugin_id = ?1 AND publisher IS NOT NULL LIMIT 1",
+                [plugin_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(BlobError::Database)?;
+        let current = identity.map(|identity| identity.publisher.as_str());
+        if recorded.is_some() && recorded.as_deref() != current {
+            return Err(BlobError::IdentityMismatch);
+        }
+        if claim && recorded.is_none() && identity.is_some() {
+            connection
+                .execute(
+                    "UPDATE blob_object SET publisher = ?2, key_id = ?3
+                     WHERE plugin_id = ?1 AND publisher IS NULL",
+                    params![
+                        plugin_id,
+                        current,
+                        identity.and_then(|identity| identity.key_id.as_deref())
+                    ],
+                )
+                .map_err(BlobError::Database)?;
+        }
+        Ok(())
+    }
+
     pub fn put(
         &self,
         plugin_id: &str,
@@ -1637,6 +1699,7 @@ pub(crate) fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infrastructure::plugins::blob::BlobIdentity;
     use crate::infrastructure::plugins::blob::params::DEFAULT_QUOTA_BYTES;
     use crate::infrastructure::plugins::blob::tests::TemporaryRoot;
 
@@ -1669,6 +1732,106 @@ mod tests {
             Some(payload.to_vec())
         );
         assert_eq!(storage.stat("demo.plugin", "body").unwrap(), Some(meta));
+    }
+
+    #[test]
+    fn mount_refuses_objects_recorded_under_another_publisher() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let alice = BlobIdentity {
+            publisher: "alice".into(),
+            key_id: Some("catalog-key".into()),
+        };
+        let bob = BlobIdentity {
+            publisher: "bob".into(),
+            key_id: Some("catalog-key".into()),
+        };
+        storage
+            .put(
+                "demo.plugin",
+                Some("alice"),
+                Some("catalog-key"),
+                write("body", b"private"),
+            )
+            .unwrap();
+        storage.mount("demo.plugin", Some(&alice)).unwrap();
+        assert!(matches!(
+            storage.mount("demo.plugin", Some(&bob)),
+            Err(BlobError::IdentityMismatch)
+        ));
+        assert!(matches!(
+            storage.mount("demo.plugin", None),
+            Err(BlobError::IdentityMismatch)
+        ));
+        assert!(matches!(
+            storage.mount_for_write("demo.plugin", Some(&bob)),
+            Err(BlobError::IdentityMismatch)
+        ));
+        // The settings page reads counters without an identity and keeps
+        // offering cleanup; only plugin data-plane calls are refused.
+        assert_eq!(
+            storage.get("demo.plugin", "body", 0, None).unwrap(),
+            Some(b"private".to_vec())
+        );
+        assert_eq!(storage.usage("demo.plugin").unwrap().used_bytes, 7);
+    }
+
+    #[test]
+    fn mount_for_write_claims_legacy_rows_for_the_current_publisher() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        let alice = BlobIdentity {
+            publisher: "alice".into(),
+            key_id: Some("catalog-key".into()),
+        };
+        let bob = BlobIdentity {
+            publisher: "bob".into(),
+            key_id: Some("catalog-key".into()),
+        };
+        storage
+            .put("demo.plugin", None, None, write("old", b"legacy"))
+            .unwrap();
+        // Reads leave legacy rows unclaimed, so either identity can still
+        // mount them once; the first write decides who owns them.
+        storage.mount("demo.plugin", Some(&alice)).unwrap();
+        storage.mount("demo.plugin", Some(&bob)).unwrap();
+        storage
+            .mount_for_write("demo.plugin", Some(&alice))
+            .unwrap();
+        let (publisher, key_id): (Option<String>, Option<String>) = root
+            .connection()
+            .query_row(
+                "SELECT publisher, key_id FROM blob_object
+                 WHERE plugin_id = 'demo.plugin' AND key = 'old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(publisher.as_deref(), Some("alice"));
+        assert_eq!(key_id.as_deref(), Some("catalog-key"));
+        assert!(matches!(
+            storage.mount("demo.plugin", Some(&bob)),
+            Err(BlobError::IdentityMismatch)
+        ));
+        assert!(matches!(
+            storage.mount("demo.plugin", None),
+            Err(BlobError::IdentityMismatch)
+        ));
+    }
+
+    #[test]
+    fn mount_does_not_create_the_metadata_database() {
+        let root = TemporaryRoot::new();
+        let storage = BlobStorage::at(&root.0);
+        let alice = BlobIdentity {
+            publisher: "alice".into(),
+            key_id: None,
+        };
+        storage.mount("demo.plugin", Some(&alice)).unwrap();
+        storage
+            .mount_for_write("demo.plugin", Some(&alice))
+            .unwrap();
+        assert!(!root.0.join("index.sqlite3").exists());
     }
 
     #[test]

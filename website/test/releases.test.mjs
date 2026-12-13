@@ -27,7 +27,7 @@ test('reject unavailable mirror and external redirect configuration', () => {
 
 test('all platforms provide both declared download channels', () => {
   for (const platform of ['mac', 'windows', 'android', 'ios', 'ohos'])
-    for (const source of ['gitee', 'github']) {
+    for (const source of ['cnb', 'github']) {
       const result = resolveDownload({...request, platform, source}, 'current')
       assert.ok(result.url.endsWith(result.file))
       assert.match(result.sha256, /^[a-f0-9]{64}$/)
@@ -42,4 +42,13 @@ test('large-screen edition resolves independently from the phone APK', () => {
   const manifest = {platforms: [item('android'), item('android-large')]}
   assert.equal(resolveDownload({...request, platform: 'android-large'}, 'current', manifest).file, 'android-large.apk')
   assert.equal(resolveDownload({...request, platform: 'android'}, 'current', manifest).file, 'android.apk')
+})
+test('CNB only serves the advertised platform build from our mirror', () => {
+  const item = {id: 'mac', status: 'available', version: '0.6.0', file: 'BiliMusic_test.dmg', channels: []}
+  const resolve = () => resolveDownload({...request, source: 'cnb'}, 'current', {platforms: [item]})
+  assert.throws(resolve)
+  item.cnbUrl = 'https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.0/BiliMusic_test.dmg'
+  assert.equal(resolve().url, item.cnbUrl)
+  item.version = '0.6.1'
+  assert.throws(resolve)
 })

@@ -171,7 +171,7 @@ test('home and market serve the new plugin sections with versioned assets', asyn
 
     for (const [page, asset, content] of [
       [home, 'style.css?v=qq-group-2', /\.plugin-capabilities/],
-      [home, 'app.js?v=contributors-2', /copy-command\.js\?v=1/],
+      [home, 'app.js?v=mirrors-3', /copy-command\.js\?v=1/],
       [market, 'style.css?v=contributors-3', /\.command-copy/],
       [market, 'plugins.css?v=8', /\.plugin-ownership-badge/],
       [market, 'plugins.js?v=10', /plugin-community-note/]

@@ -396,6 +396,14 @@ impl DesktopCatalog {
         self.issued_at
     }
 
+    /// Identifier of the trust key that signed this catalog. It is shared by
+    /// every plugin in the catalog and rotates with the trust epoch, so it is
+    /// recorded with Blob objects for diagnostics but never compared when
+    /// mounting retained data.
+    pub(super) fn signing_key_id(&self) -> Option<&str> {
+        self.key_id.as_deref()
+    }
+
     pub(super) fn revoked(&self, id: &str, version: &Version) -> bool {
         self.revoked
             .iter()

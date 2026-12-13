@@ -171,7 +171,76 @@ export type PluginInstallPlan = {
   }[]
 }
 export type InstallPlanConsent = {id: string; target: string; version: string; omitted: string[]; grants: Record<string, PluginGrant[]>}
+const updateReadKey = 'bilimusic.plugin-updates.seen.v1'
+type PluginUpdates = ReadonlyMap<string, string>
+
+function seenVersions() {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(updateReadKey) || '[]')
+    const read = new Map<string, string>()
+    if (Array.isArray(stored)) {
+      for (const pair of stored) {
+        if (!Array.isArray(pair) || typeof pair[0] !== 'string' || typeof pair[1] !== 'string') continue
+        compareVersions(pair[1], '0.0.0')
+        read.set(pair[0], pair[1])
+      }
+    }
+    return read
+  } catch {
+    return new Map<string, string>()
+  }
+}
+
+export async function availablePluginUpdates(snapshot: PluginSnapshot, preview = (target: string, version: string) => invoke('plugin_install_plan', {target, version, omitted: []})) {
+  const updates = new Map<string, string>()
+  if (snapshot.development || !snapshot.catalog || !['online', 'cached'].includes(snapshot.status)) return updates
+  for (const current of snapshot.installed) {
+    const {id, version} = current.package
+    const entry = snapshot.catalog.plugins.find(item => item.id === id)
+    if (!entry) continue
+    const target = pluginReleases(snapshot, entry, current).installable
+    if (!target || compareVersions(target.version, version) <= 0) continue
+    if (target.dependencies?.some(edge => !edge.platforms || edge.platforms.includes(snapshot.platform))) {
+      try {
+        await preview(id, target.version)
+      } catch {
+        continue
+      }
+    }
+    updates.set(id, target.version)
+  }
+  return updates
+}
+
+function newerThanSeen(seen: PluginUpdates, id: string, version: string) {
+  const previous = seen.get(id)
+  return previous === undefined || compareVersions(version, previous) > 0
+}
+
+export function unreadPluginUpdates(state: Pick<PluginState, 'updates' | 'seen'>) {
+  let count = 0
+  for (const [id, version] of state.updates) if (newerThanSeen(state.seen, id, version)) count++
+  return count
+}
+
+export function markPluginUpdatesSeen(displayed: PluginUpdates, pluginId?: string) {
+  const {updates, seen} = usePluginStore.getState()
+  const next = new Map(seen)
+  for (const [id, version] of displayed) {
+    if ((!pluginId || id === pluginId) && updates.get(id) === version && newerThanSeen(seen, id, version)) next.set(id, version)
+  }
+  if (![...next].some(([id, version]) => seen.get(id) !== version)) return
+  usePluginStore.setState({seen: next})
+  try {
+    localStorage.setItem(updateReadKey, JSON.stringify([...next]))
+  } catch {
+    // Keep the acknowledgement in memory if storage is disabled.
+  }
+}
+
 type PluginState = {
+  updates: PluginUpdates
+  seen: PluginUpdates
   snapshot?: PluginSnapshot
   lastUninstalled?: {id: string}
   stats?: PluginStats
@@ -360,6 +429,17 @@ export function installPluginMaintenance() {
   let stopped = false
   let active = false
   const failed = new Map<string, string>()
+  const checkUpdates = async (snapshot?: PluginSnapshot) => {
+    if (!snapshot) return
+    const updates = await availablePluginUpdates(snapshot)
+    if (!stopped && usePluginStore.getState().snapshot === snapshot) usePluginStore.setState({updates})
+  }
+  const stopUpdates = usePluginStore.subscribe((state, previous) => {
+    if (previous.snapshot === state.snapshot) return
+    if (state.updates.size) usePluginStore.setState({updates: new Map()})
+    void checkUpdates(state.snapshot)
+  })
+  void checkUpdates(usePluginStore.getState().snapshot)
   let developmentTimer: ReturnType<typeof setInterval> | undefined
   const reloadDevelopment = async () => {
     const state = usePluginStore.getState()
@@ -404,6 +484,7 @@ export function installPluginMaintenance() {
   document.addEventListener('visibilitychange', refreshInstalled)
   return () => {
     stopped = true
+    stopUpdates()
     clearInterval(developmentTimer)
     window.clearInterval(timer)
     document.removeEventListener('visibilitychange', refreshInstalled)
@@ -411,6 +492,8 @@ export function installPluginMaintenance() {
 }
 
 export const usePluginStore = create<PluginState>(() => ({
+  updates: new Map(),
+  seen: seenVersions(),
   async refresh() {
     await initPluginRegistry()
     void updateStats()

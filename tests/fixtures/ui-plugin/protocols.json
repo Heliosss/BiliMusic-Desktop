@@ -4,6 +4,7 @@
     "bilimusic.content.browse": 1,
     "bilimusic.content.resolve": 1,
     "standard-ui": 1,
+    "standard-navigation": 1,
     "player.queue-entries": 1
   },
   "limits": {
@@ -12,7 +13,9 @@
     "unacknowledged": 4,
     "nodes": 4096,
     "depth": 32,
-    "icons": 64
+    "icons": 64,
+    "navigationDepth": 8,
+    "navigationBytes": 131072
   },
   "components": {
     "Stack": {
