@@ -9,6 +9,8 @@ pub mod linked_folders;
 
 #[cfg(all(desktop, not(target_env = "ohos")))]
 pub mod local_playlist;
+#[cfg_attr(not(test), expect(dead_code))]
+mod mcp_executor;
 pub mod media;
 pub mod playback;
 pub mod playback_cache;
