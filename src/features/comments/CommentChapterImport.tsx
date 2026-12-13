@@ -1,7 +1,7 @@
 import {useQueryClient} from '@tanstack/react-query'
 import {ArrowLeft, LoaderCircle} from '../../shared/icons'
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {commentChapterCandidates, commentId, commentRootId, flattenCommentThread, type CommentChapter} from '../../domain/commentChapters'
+import {useMemo, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {chapterMergeSources, commentChapterCandidates, commentId, commentRootId, flattenCommentThread, type CommentChapter} from '../../domain/commentChapters'
 import type {BiliComment} from '../../domain/comments'
 import {commandErrorMessage} from '../../services/desktopApi'
 import {ChapterEditor} from './ChapterEditor'
@@ -9,6 +9,8 @@ import {commentReplyPageQuery} from './commentQuery'
 
 export type CommentChapterImportSeed = {
   aid: number
+  otherLists: BiliComment[]
+  saved?: readonly CommentChapter[]
   root: BiliComment
   replies: readonly BiliComment[]
   durationSeconds: number
@@ -75,7 +77,12 @@ export function CommentChapterImport({seed, onCancel, onApplied}: {readonly seed
     }
   }, [])
 
-  const candidates = state === 'ready' ? commentChapterCandidates(seed.root, replies.current, seed.durationSeconds) : []
+  const {candidates, sources} = useMemo(() => {
+    if (state !== 'ready') return {candidates: [], sources: []}
+    const candidates = commentChapterCandidates(seed.root, replies.current, seed.durationSeconds)
+    const comments = [...flattenCommentThread(seed.root, replies.current), ...seed.otherLists]
+    return {candidates, sources: chapterMergeSources(candidates, comments, seed.durationSeconds, seed.saved)}
+  }, [state, seed])
   const editing = candidates.length > 0
   const title = editing ? '编辑章节' : '解析章节'
 
@@ -93,6 +100,7 @@ export function CommentChapterImport({seed, onCancel, onApplied}: {readonly seed
       {editing ? (
         <ChapterEditor
           initialChapters={candidates}
+          mergeSources={sources}
           durationSeconds={seed.durationSeconds}
           sourceAuthor={seed.root.userName}
           onCancel={onCancel}
