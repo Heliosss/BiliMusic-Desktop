@@ -152,6 +152,13 @@
         }
       }
     },
+    "src/features/plugins/standard.module.css": {
+      "chrome66": {
+        "css-math-functions": {
+          "count": 2
+        }
+      }
+    },
     "src/features/search/explore.css": {
       "chrome105": {
         "css-color-mix": {

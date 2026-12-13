@@ -206,7 +206,7 @@ const checkQueueEntryEdit: Check = any(
   object({kind: one('removeEntries'), entryIds: array(handle, 2000, 1)})
 )
 const checkStackProps: Check = object({}, {direction: one('row', 'column'), gap: one('none', 'small', 'medium', 'large'), padding: one('none', 'small', 'medium', 'large')})
-const checkGridProps: Check = object({columns: integer(1, 12)}, {gap: one('none', 'small', 'medium', 'large')})
+const checkGridProps: Check = any(object({columns: integer(1, 12)}, {gap: one('none', 'small', 'medium', 'large')}), object({minColumnWidth: integer(80, 600)}, {gap: one('none', 'small', 'medium', 'large')}))
 const checkTextProps: Check = object({value: text(4096, 0)}, {tone: one('primary', 'secondary', 'accent', 'danger'), lines: integer(1, 8)})
 const checkButtonProps: Check = object({label: text(512, 1)}, {icon: checkIconReference, disabled: bool, tone: one('primary', 'secondary', 'accent', 'danger')})
 const checkInputProps: Check = object({label: text(512, 1), value: text(4096, 0)}, {placeholder: text(512, 1), disabled: bool, labelPosition: one('hidden', 'above')})

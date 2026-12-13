@@ -37,7 +37,7 @@ const op = (kind, fields) => object({kind: choice(kind), ...fields})
 const component = (props, events = [], children = false, capability) => ({props, events, children, capability})
 export const components = {
   Stack: component(object({}, {direction: choice('row', 'column'), gap: space, padding: space}), [], true),
-  Grid: component(object({columns: count(12, 1)}, {gap: space}), [], true),
+  Grid: component(union(object({columns: count(12, 1)}, {gap: space}), object({minColumnWidth: count(600, 80)}, {gap: space})), [], true),
   Text: component(object({value: text(4096, 0)}, {tone, lines: count(8, 1)})),
   Button: component(object({label}, {icon, disabled: flag, tone}), ['press']),
   Input: component(object({label, value: text(4096, 0)}, {placeholder: label, disabled: flag, labelPosition: choice('hidden', 'above')}), ['input', 'submit']),

@@ -131,6 +131,7 @@ const fixtures = {minimumApp, protocols, limits, components: metadata, examples,
 const cases = manifestCases.map(value => '    ' + json(value)).join(',\n')
 const fixtureText = JSON.stringify(fixtures, null, 2).slice(0, -2) + ',\n  "manifestCases": [\n' + cases + '\n  ]\n}\n'
 await save('tests/fixtures/ui-plugin/protocols.json', fixtureText)
+const propsTable = shape => (shape.variants ?? [shape]).map(item => '(' + [...Object.keys(item.required), ...Object.keys(item.optional).map(key => key + '?')].join(', ') + ')').join(' 或 ')
 const docs = [
   '<!-- ' + header + ' -->',
   '# 插件协议与组件表',
@@ -143,7 +144,7 @@ const docs = [
   '',
   '| 组件 | 属性 | 事件 | 子节点 | 依赖 |',
   '| --- | --- | --- | --- | --- |',
-  ...Object.entries(components).map(([name, {props, events, children, capability}]) => '| ' + [name, [...Object.keys(props.required), ...Object.keys(props.optional).map(key => key + '?')].join(', '), events.join(', ') || '—', children ? '允许' : '无', capability || '—'].join(' | ') + ' |'),
+  ...Object.entries(components).map(([name, {props, events, children, capability}]) => '| ' + [name, propsTable(props), events.join(', ') || '—', children ? '允许' : '无', capability || '—'].join(' | ') + ' |'),
   '',
   '## 传输上限',
   '',
