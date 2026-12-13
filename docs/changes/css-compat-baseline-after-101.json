@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "按 #101 后的实际样式同步 CSS 兼容基线，恢复 checks 的样式兼容检查。",
+  "detail": "材质与标准页合并后新增 material-roles.css 与 theme-material.css 的 mask、逻辑属性告警，另有 6 项旧告警不再出现。基线未同步会让所有新 PR 的 checks 在 check:css-compat 阶段失败；本次只更新 scripts/css-compat-baseline.json，不改样式代码。"
+}
