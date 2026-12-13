@@ -351,7 +351,8 @@ jobs:
       (needs.build-ohos.result == 'success' || needs.build-ohos.result == 'skipped')
     environment: release-production
     runs-on: ${{ needs.plan.outputs.macos_verify == 'true' && 'macos-15' || 'ubuntu-latest' }}
-    timeout-minutes: 65
+    # Staging, mirror transfers and public download checks share this budget.
+    timeout-minutes: 150
     permissions:
       contents: write
       actions: read
