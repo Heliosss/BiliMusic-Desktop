@@ -164,6 +164,7 @@ export class StandardTree {
   private failures = 0
   private recovery = false
   private generation = 0
+  private rejection?: PluginError
   constructor(
     readonly page: string,
     private readonly allowed: Permission
@@ -182,6 +183,9 @@ export class StandardTree {
   }
   get failed() {
     return this.failures >= 2
+  }
+  get failure() {
+    return this.rejection
   }
   row(id: number) {
     return this.graph.rows.get(id)
@@ -211,6 +215,7 @@ export class StandardTree {
     this.pending = undefined
     this.failures = 0
     this.recovery = false
+    this.rejection = undefined
     this.generation++
     for (const [id, callbacks] of this.subscriptions) if (transaction.full || transaction.dirty.has(id)) for (const notify of callbacks) notify()
   }
@@ -228,8 +233,9 @@ export class StandardTree {
       this.sequence = batch.sequence
       this.revision = batch.revision
       return this.reply('ack')
-    } catch {
+    } catch (error) {
       this.pending = undefined
+      this.rejection = error instanceof Error && typeof (error as PluginError).code === 'string' ? (error as PluginError) : undefined
       if (this.recovery) this.failures++
       this.recovery = true
       return this.reply('resync')
@@ -240,6 +246,7 @@ export class StandardTree {
     this.failures = 0
     this.pending = undefined
     this.recovery = true
+    this.rejection = undefined
     return this.reply('resync')
   }
   action(id: number, event: string, entry?: string) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {defineView, element} from '@bilimusic/plugin-ui'
 import {components, preactView} from '@bilimusic/plugin-ui/preact'
 import {h} from 'preact'
+import {PluginError} from '../packages/plugin-sdk/contract.mjs'
 
 const {outputFiles} = await build({stdin: {contents: "export * from './standardTree'; export * from './standardSession'", resolveDir: 'src/features/plugins'}, bundle: true, format: 'esm', platform: 'node', write: false})
 const {StandardTree, StandardSession} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
@@ -224,4 +225,30 @@ test('readable tree survives node overflow across many valid batches', () => {
     assert.equal(result.kind, last ? 'resync' : 'ack')
     assert.equal(tree.size, 0)
   }
+})
+
+test('a rejected node keeps the specific plugin error instead of a generic failure', async () => {
+  const ui = await buttons('p', data.slice(0, 2))
+  const failure = new PluginError('invalid_argument', '组件 Button 未在 manifest.components 中声明（视图 p）')
+  let allowed = false
+  const session = new StandardSession(
+    'p',
+    node => {
+      if (!allowed && node.component === 'Button') throw failure
+      return true
+    },
+    ui,
+    () => {}
+  )
+  await assert.rejects(session.open(), error => error === failure)
+  const {tree} = session
+  assert.equal(tree.failed, true)
+  assert.equal(tree.failure, failure)
+  assert.throws(() => tree.receive({batch: {page: 'p', sequence: 1, revision: '1', baseRevision: '0', changes: []}, full: true, last: true}), {code: 'stale_context'})
+  allowed = true
+  await session.retry()
+  assert.equal(tree.failed, false)
+  assert.equal(tree.failure, undefined)
+  assert.equal(tree.size, 3)
+  await session.close()
 })
