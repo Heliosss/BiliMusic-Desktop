@@ -69,6 +69,7 @@ export function usePlaybackChapters(enabled: boolean) {
     if (epoch === accountEpoch()) {
       client.setQueryData<SavedChapterSnapshotForQuery>(savedKey, previous => (!previous || previous.revision === base.revision ? result : previous))
       void client.invalidateQueries({queryKey: savedKey})
+      void client.invalidateQueries({queryKey: accountKeyAt(epoch, 'chapter-songs', bvid, cid)})
       window.dispatchEvent(new Event('bilimusic-data-changed'))
     }
   }
