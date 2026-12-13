@@ -4,7 +4,8 @@ import {isTauri} from '@tauri-apps/api/core'
 import {accountEpoch} from '../../services/accountScope'
 import {accountKeyAt} from '../../services/queryKeys'
 import {listOfficialChapters, readSavedChapters, savedChaptersQuery, writeSavedChapters, type SavedChapter} from '../../services/playbackChapters'
-import {chaptersWithinDuration, type PlaybackChapter} from '../../domain/playbackChapters'
+import {showingOriginal, sourceKey, subscribeChapterSource, toggleChapterSource} from '../../services/chapterSource'
+import {resolveChapters, type PlaybackChapter} from '../../domain/playbackChapters'
 import {logicalPlaybackIdentity, usePlayerStore} from '../player/playerStore'
 import {useOfflinePlayback} from '../player/offlinePlayback'
 
@@ -51,8 +52,9 @@ export function usePlaybackChapters(enabled: boolean) {
 
   const native = official.data
   const base = saved.data
-  const origin = native?.length ? 'official' : base?.chapters?.length ? 'comment' : undefined
-  const items = useMemo(() => chaptersWithinDuration(native?.length ? native : (base?.chapters ?? emptyChapters), duration), [native, base?.chapters, duration])
+  const key = sourceKey(epoch, identity, base?.revision)
+  const original = useSyncExternalStore(subscribeChapterSource, () => showingOriginal(key))
+  const {items, origin, canSwitch} = useMemo(() => resolveChapters(native ?? emptyChapters, base?.chapters ?? emptyChapters, duration, original), [native, base?.chapters, duration, original])
 
   const isCurrent = useCallback(() => {
     const track = usePlayerStore.getState().current
@@ -61,7 +63,6 @@ export function usePlaybackChapters(enabled: boolean) {
 
   const save = async (chapters: SavedChapter[] | null) => {
     if (!base || !isCurrent()) throw new Error('播放内容已切换，请重新打开章节')
-    if (client.getQueryData<PlaybackChapter[]>(officialKey)?.length) throw new Error('当前视频已提供 B 站自带章节')
     if (chapters && (duration <= 0 || chapters.some(chapter => chapter.startMs >= duration * 1000))) {
       throw new Error('章节时间超出当前分 P 的时长')
     }
@@ -103,12 +104,17 @@ export function usePlaybackChapters(enabled: boolean) {
     duration,
     isCurrent,
     save,
+    switchSource: canSwitch
+      ? () => {
+          if (isCurrent()) toggleChapterSource(key)
+        }
+      : undefined,
     directoryOpen,
     close,
     toggle,
     seek,
     existingChapters: base?.chapters ?? undefined,
-    canImport: available && !offline && official.isSuccess && native?.length === 0 && saved.isSuccess && duration > 0,
+    canImport: available && !offline && saved.isSuccess && duration > 0,
     canEdit: origin === 'comment' && Boolean(base && duration > 0)
   }
 }

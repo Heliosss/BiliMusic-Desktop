@@ -595,7 +595,13 @@ function LargeChapterDirectory({model}: {readonly model: PlaybackChapters}) {
     <section ref={panel} className="large-lyrics large-chapter-directory" aria-label="章节">
       <header>
         <h2>章节</h2>
-        <small>{model.origin === 'official' ? 'B 站章节' : '来自评论'}</small>
+        {model.switchSource ? (
+          <button type="button" data-focus="chapter-source" onClick={model.switchSource}>
+            {model.origin === 'official' ? '切换到自定义' : '切换到 B 站章节'}
+          </button>
+        ) : (
+          <small>{model.origin === 'official' ? 'B 站章节' : '自定义'}</small>
+        )}
         <button type="button" className="large-icon" aria-label="收起章节" onClick={model.close}>
           <X />
         </button>
