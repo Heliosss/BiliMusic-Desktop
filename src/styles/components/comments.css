@@ -113,4 +113,4 @@
   font-size: var(--text-11);
   line-height: 1.4;
 }
-@media (hover: hover) { .comment-picture:hover img { filter: brightness(1.09); } }
+@media (hover: hover) and (pointer: fine) { .comment-picture:hover img { filter: brightness(1.09); } }

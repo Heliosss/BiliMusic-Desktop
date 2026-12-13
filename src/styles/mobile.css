@@ -53,7 +53,7 @@
 /* Shared controls on macOS, Windows and Android. */
 .action-menu-trigger { display:inline-grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);cursor:pointer; }
 .action-menu-trigger:hover,.action-menu-trigger[aria-expanded="true"] { background:var(--line); }
-.action-menu-panel > label { display:grid;grid-template-columns:1fr auto;gap:9px;padding:12px 10px;font-size:var(--text-12);color:var(--muted); }
+.action-menu-panel > label,.touch-sheet-body > label { display:grid;grid-template-columns:1fr auto;gap:9px;padding:12px 10px;font-size:var(--text-12);color:var(--muted); }
 .action-menu-panel input { grid-column:1/-1;width:100%;height:24px;accent-color:var(--cyan); }
 .search-result-heading { display:flex;align-items:center;gap:0;padding-right:10px; }
 .search-result-heading .result-main { flex:1;min-width:0; }

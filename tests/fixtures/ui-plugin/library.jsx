@@ -5,6 +5,7 @@ import {Artwork} from '../../../src/shared/Artwork'
 import {artworkQueue} from '../../../src/shared/artworkQueue'
 import {createRoot} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
+import {usePlayerStore} from '../../../src/features/player/playerStore'
 import {LibraryView} from '../../../src/features/library/LibraryView'
 import {VideoPartsList} from '../../../src/features/library/VideoPartsList'
 import {LinkedFolderView} from '../../../src/features/library/LinkedFolderView'
@@ -134,6 +135,7 @@ function Screen({name}) {
 installOverlayBack()
 const name = new URLSearchParams(location.search).get('view')
 if (name === 'standard') setup()
+if (name === 'liked' || name === 'playlist') usePlayerStore.setState({current: records[29]})
 const root = document.getElementById('root')
 window.fixtureDownloads = client.getQueryData(accountQueryKey('downloads'))
 window.appearance = () => extensionAppearance(document.documentElement)

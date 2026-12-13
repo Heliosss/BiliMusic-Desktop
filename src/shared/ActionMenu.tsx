@@ -171,7 +171,7 @@ export function ActionMenu({
               ) : (
                 isSheet && <div className="action-sheet-heading">{label}</div>
               )}
-              {children(close)}
+              {touch ? <div className="touch-sheet-body">{children(close)}</div> : children(close)}
               {isSheet && !touch && <button onClick={close}>取消</button>}
             </div>
           </div>,

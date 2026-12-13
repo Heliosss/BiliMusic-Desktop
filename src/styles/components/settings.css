@@ -60,7 +60,7 @@
   overflow-wrap: anywhere;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .settings-card .theme-options > button:hover:not(.selected) {
     color: var(--ink);
     background: var(--settings-segment-hover, var(--panel));
@@ -185,7 +185,7 @@ input.settings-range-slider[type="range"]:focus-visible::-moz-range-thumb {
   transform: scale(1.15);
   box-shadow: 0 0 0 4px var(--settings-slider-halo, var(--line));
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   input.settings-range-slider[type="range"]:hover::-webkit-slider-thumb {
     transform: scale(1.15);
     box-shadow: 0 0 0 4px var(--settings-slider-halo, var(--line));
@@ -259,7 +259,7 @@ input.settings-range-slider[type="range"]:focus-visible::-moz-range-thumb {
 .settings-navigation > svg{color:var(--muted)}
 :root .settings-navigation { background:var(--panel); }
 /* Touch devices keep the sticky hover state after a tap, which paints the row white; only hover-capable pointers get it. */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   :root .settings-navigation:hover,
   :root .settings-organized .settings-group-body > .settings-navigation:hover { background:var(--panel-raised); }
 }

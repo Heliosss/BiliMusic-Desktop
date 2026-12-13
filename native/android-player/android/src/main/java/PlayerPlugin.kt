@@ -74,6 +74,10 @@ class ControlArgs {
     var liked: Boolean = false
 }
 
+// A debug applicationIdSuffix changes the package, not the WebView layout.
+internal fun usesMobileInsets(packageName: String): Boolean =
+    packageName == "app.bilimusic.mobile" || packageName.startsWith("app.bilimusic.mobile.")
+
 internal fun playbackWindowMargins(
     bars: Insets,
     immersive: Boolean,
@@ -497,7 +501,7 @@ class PlayerPlugin(
     private var previousOrientation: Int? = null
     private var immersive = false
     private var keepSystemInsets = false
-    private val mobileEdition = activity.packageName == "app.bilimusic.mobile"
+    private val mobileEdition = usesMobileInsets(activity.packageName)
     private val drawsUnderSystemBars get() = immersive && !keepSystemInsets
     private var largeScreen = false
 

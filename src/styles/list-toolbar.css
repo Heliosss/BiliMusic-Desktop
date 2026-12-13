@@ -18,6 +18,7 @@
 .linked-folder-tools [data-search-open] .library-toolbar-icons>.list-sort-control { display:none; }
 @media(max-width:960px) {
   .library-list-toolbar { flex-wrap:nowrap; }
+  .library-view .library-list-toolbar > .collection-actions,
   .library-list-toolbar > .collection-actions { flex-wrap:nowrap;gap:0; }
   .library-list-toolbar .library-toolbar-icons { --library-icon-target:var(--control-touch); }
   .library-list-toolbar .organizer-controls > button {
@@ -96,7 +97,7 @@
 :root[data-layout="mobile"] .listening-library .hub-summary small { font-size:inherit;color:inherit; }
 
 .library-toolbar-icons > .locate-current-button > svg { width:18px;height:18px; }
-.library-toolbar-icons > button.locate-current-button:hover:not(:disabled) { color:var(--cyan);border-color:transparent;background:var(--panel-raised); }
+@media (hover: hover) and (pointer: fine) { .library-toolbar-icons > button.locate-current-button:hover:not(:disabled) { color:var(--cyan);border-color:transparent;background:var(--material-panel, var(--panel-raised)); } }
 .library-list-toolbar-compact:not([data-search-open]) .library-toolbar-icons>button.ui-btn.locate-current-button { display:inline-flex; }
 /* Keep the action row intact. Reserve a full touch target for every icon
    before spending the available space on button labels. */
@@ -107,10 +108,12 @@
   .library-list-toolbar .collection-actions > .collection-primary { padding:0 8px;gap:4px; }
   .library-list-toolbar .library-select-action { min-width:var(--control-touch); }
 }
-@media(max-width:420px) {
+/* Include the locate button and 130% text when budgeting for both labels. */
+@media(max-width:435px) {
+  .library-list-toolbar .collection-actions > .collection-primary { padding:0 6px; }
   .library-list-toolbar .library-select-action > span { display:none; }
 }
-@media(max-width:374px) {
+@media(max-width:389px) {
   .library-list-toolbar .collection-primary > span { display:none; }
   .library-list-toolbar .collection-actions > .collection-primary { width:var(--control-touch);padding:0; }
 }
@@ -134,7 +137,7 @@
 }
 .track-selection-controls > span { margin-left:8px; }
 .track-selection-controls .track-selection-done { margin-left:auto;--ui-button-ink:var(--cyan); }
-@media (hover:hover) {
+@media (hover:hover) and (pointer: fine) {
   .track-selection-controls .track-selection-done:hover:not(:disabled) { border-color:transparent; }
 }
 .track-selection-slot .track-selection-normal { display:flex;align-items:center;justify-content:flex-end; }

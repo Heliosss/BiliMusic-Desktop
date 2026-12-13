@@ -500,9 +500,11 @@
   cursor: pointer;
   transition: background var(--motion-feedback) ease, border-color var(--motion-feedback) ease, transform 120ms ease, filter var(--motion-feedback) ease;
 }
-.qr-action-button:hover {
-  background: color-mix(in srgb, var(--ink) 8%, var(--panel-raised));
-  border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
+@media (hover: hover) and (pointer: fine) {
+  .qr-action-button:hover {
+    background: color-mix(in srgb, var(--ink) 8%, var(--panel-raised));
+    border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
+  }
 }
 .qr-action-button.primary {
   background: var(--cyan);
@@ -610,9 +612,11 @@
   color: var(--muted);
   line-height: 1.3;
 }
-.download-format-options > button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
-  background: color-mix(in srgb, var(--ink) 3%, var(--base));
+@media (hover: hover) and (pointer: fine) {
+  .download-format-options > button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
+    background: color-mix(in srgb, var(--ink) 3%, var(--base));
+  }
 }
 .download-format-options > button[aria-checked="true"] {
   border-color: var(--cyan);
@@ -656,9 +660,11 @@
   font-weight: 550;
   transition: background var(--motion-feedback) ease, border-color var(--motion-feedback) ease, color var(--motion-feedback) ease;
 }
-.sleep-timer-presets > button:hover {
-  color: var(--ink);
-  background: var(--panel-raised);
+@media (hover: hover) and (pointer: fine) {
+  .sleep-timer-presets > button:hover {
+    color: var(--ink);
+    background: var(--panel-raised);
+  }
 }
 .sleep-timer-presets > button[aria-pressed="true"] {
   color: var(--cyan);
@@ -701,9 +707,11 @@
   color: var(--muted);
   cursor: pointer;
 }
-.sleep-stepper-box > button:hover:not(:disabled) {
-  background: var(--panel-raised);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .sleep-stepper-box > button:hover:not(:disabled) {
+    background: var(--panel-raised);
+    color: var(--ink);
+  }
 }
 .sleep-timer-settings .sleep-stepper-box > input[type="number"] {
   width: 48px;
@@ -905,7 +913,7 @@
   font-weight: 550;
   transition: background var(--motion-feedback) ease, border-color var(--motion-feedback) ease, color var(--motion-feedback) ease;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .settings-card > button:not(.auto-resume-switch):hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--cyan) 32%, var(--line));
     background: color-mix(in srgb, var(--ink) 5%, var(--panel-raised));

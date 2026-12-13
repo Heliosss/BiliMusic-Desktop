@@ -60,13 +60,20 @@
 :root[data-extension-theme][data-theme-material~="panel"] .hero,
 :root[data-extension-theme][data-theme-material~="panel"] .library-panel,
 :root[data-theme-material~="panel"] .playlist-card,
+:root[data-theme-material~="panel"] .account-entry,
+:root[data-extension-theme][data-theme-material~="panel"] .settings-statistics-entry,
 :root[data-theme-material~="panel"] .settings-group-body,
-:root[data-theme-material~="panel"] .quick-actions > button:not(:hover),
-:root[data-theme-material~="panel"] .now-card {
+:root[data-extension-theme][data-theme-material~="panel"] .quick-actions > button,
+:root[data-extension-theme][data-theme-material~="panel"] .now-card {
   background: var(--material-panel);
 }
-:root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-card:not(:hover) {
+:root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-card {
   background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-navigation:hover {
+    background: var(--playing-row-surface);
+  }
 }
 :root[data-extension-theme][data-theme-material~="overlay"] .queue-drawer,
 :root[data-extension-theme][data-theme-material~="overlay"] .action-menu-panel,
@@ -109,9 +116,9 @@
   --playlist-toolbar-background: transparent;
 }
 
-:root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card,
 :root[data-extension-theme][data-theme-material~="panel"] .explore-hot-board,
-:root[data-extension-theme][data-theme-material~="panel"] .search-history-strip .search-history-shortcuts > button:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .search-history-strip .search-history-shortcuts > button,
 :root[data-extension-theme][data-theme-material~="panel"] .search-field:not(:focus-within),
 :root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs {
   background: var(--material-panel);

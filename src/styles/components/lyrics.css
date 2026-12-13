@@ -39,7 +39,7 @@
 .lyrics-scroll p[data-lyric-clickable]:active .lyric-line-body { transform:scale(.985);transition-duration:90ms; }
 .lyrics-scroll p[data-lyric-clickable]:focus-visible { --lyric-focus-blur:0px;outline:2px solid var(--cyan);outline-offset:2px;opacity:1; }
 .lyrics-scroll:is([data-browsing],.lyrics-timing-preview) p { --lyric-focus-blur:0px; }
-@media(hover:hover) {
+@media(hover:hover) and (pointer: fine) {
   .lyrics-scroll:hover p { --lyric-focus-blur:0px;opacity:max(var(--lyric-opacity,.54),.56); }
   .lyrics-scroll:hover p.active { opacity:1; }
   .lyrics-scroll p[data-lyric-clickable]:hover { background-color:color-mix(in srgb,var(--ink) 7%,transparent);opacity:.96; }

@@ -47,7 +47,7 @@
 }
 .import-sources[data-parity="odd"] > button[data-source="bili"] { grid-column: 1 / -1; }
 .import-sources>button:focus-visible{outline-offset:-3px}
-.import-sources>button:hover{background:color-mix(in srgb,var(--cyan) 5%,var(--panel))}
+@media (hover: hover) and (pointer: fine) { .import-sources>button:hover{background:color-mix(in srgb,var(--cyan) 5%,var(--material-panel, var(--panel)))} }
 .import-source-copy { grid-area: copy; display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .import-sources strong{font-size:var(--text-14);font-weight:600}.import-sources small{font-size:var(--text-11);line-height:1.5;color:var(--muted)}
 .import-sources > button > svg { grid-area: arrow; width: 15px; color: var(--faint); }
