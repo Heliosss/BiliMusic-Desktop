@@ -106,6 +106,9 @@ test('a required page selects a compatible signed release using only the active 
   assert.deepEqual(pluginCapability(device, {name: 'views.contribute'}, optional, false), {available: true, granted: false, reason: 'permission_required'})
   assert.equal(pluginCapability(device, {name: 'files.write'}, optional, false).reason, 'implementation_missing')
   assert.equal(pluginCapability(device, {name: 'files.write', platforms: ['macos']}, optional, false).reason, 'platform_excluded')
+  const mcp = {...device, executablePermissions: [...device.executablePermissions, 'mcp.serve']}
+  assert.equal(supportsPluginPermission(mcp, 'mcp.serve', optional), false)
+  assert.deepEqual(pluginCapability(mcp, {name: 'mcp.serve'}, optional, true), {available: false, granted: false, reason: 'implementation_missing'})
 })
 
 test('file-style catalog releases cannot be installed on any supported platform', () => {

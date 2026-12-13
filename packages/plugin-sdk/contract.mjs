@@ -525,7 +525,10 @@ export const PERMISSIONS = Object.freeze([
         ...Object.values(METHODS)
             .map(method => method.permission)
             .filter(Boolean),
-        ...Object.values(PARAMETER_LEVEL_PERMISSIONS).flatMap(rules => rules.map(rule => rule.permission))
+        ...Object.values(PARAMETER_LEVEL_PERMISSIONS).flatMap(rules => rules.map(rule => rule.permission)),
+        // The host owns the MCP listener, so plugins declare `mcp.serve` without
+        // calling a method of their own. The service lands with MCP-04.
+        'mcp.serve'
     ])
 ].sort());
 export function validateArgs(method, args) {

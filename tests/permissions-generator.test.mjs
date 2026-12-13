@@ -14,7 +14,7 @@ const entries = await loadSource(root)
 const byName = entryMap(entries)
 
 test('generated permission set matches the SDK contract', async () => {
-  assert.equal(PERMISSIONS.length, 35)
+  assert.equal(PERMISSIONS.length, 36)
   assert.deepEqual([...PERMISSIONS].sort(), [...CONTRACT_PERMISSIONS].sort())
   const generatedTypes = read('../packages/plugin-sdk/permissions.d.mts')
   const union = generatedTypes.slice(generatedTypes.indexOf('export type PermissionName ='), generatedTypes.indexOf('export type PermissionRisk ='))
@@ -38,22 +38,22 @@ test('generated platform matrix matches the Rust rules', async () => {
   }
 })
 
-test('generated labels keep the 35 permission strings plus the legacy entry', async () => {
+test('generated labels keep the 36 permission strings plus the legacy entry', async () => {
   const registry = read('../src/services/pluginRegistry.ts')
   assert.match(registry, /import \{permissionLabels as generatedPermissionLabels\} from '\.\/permissionLabels\.generated'/)
   assert.match(registry, /'recommendation-account': '读取已登录账号的推荐数据'/)
 
   const generated = read('../src/services/permissionLabels.generated.ts')
   const generatedLabels = Object.fromEntries([...generated.matchAll(/^ {2}'([a-z.-]+)': '([^']+)',?$/gm)].map(match => [match[1], match[2]]))
-  assert.equal(Object.keys(generatedLabels).length, 35)
+  assert.equal(Object.keys(generatedLabels).length, 36)
   assert.equal(generatedLabels['recommendation-account'], undefined)
-  assert.equal(PERMISSIONS.length, 35)
+  assert.equal(PERMISSIONS.length, 36)
 })
 
 test('source validation rejects invalid fixtures', async () => {
-  assert.deepEqual(validateEntries(entries, {targetVersion: '0.6.0'}), [])
+  assert.deepEqual(validateEntries(entries, {targetVersion: '0.6.1'}), [])
   const invalid = (fixture, pattern, options = {}) => {
-    const problems = validateEntries(fixture, {targetVersion: '0.6.0', ...options})
+    const problems = validateEntries(fixture, {targetVersion: '0.6.1', ...options})
     assert.ok(
       problems.some(problem => pattern.test(problem)),
       `expected ${pattern} in:\n${problems.join('\n')}`
@@ -84,7 +84,7 @@ test('source validation rejects invalid fixtures', async () => {
   invalid(semver, /introducedIn must be semver/)
 
   const newer = clone()
-  newer[0].introducedIn = '0.6.1'
+  newer[0].introducedIn = '0.6.2'
   invalid(newer, /newer than target version/)
 
   const platform = clone()
@@ -101,8 +101,8 @@ test('source validation rejects invalid fixtures', async () => {
 })
 
 test('committed permission artifacts are up to date', async () => {
-  const {entries: source, stale} = await generate({check: true, root})
-  assert.equal(source.length, 35)
+  const {entries: source, stale} = await generate({check: true, root, targetVersion: '0.6.1'})
+  assert.equal(source.length, 36)
   assert.deepEqual(stale, [])
 })
 
@@ -112,11 +112,9 @@ test('standalone and argument permissions cover the registered grants without ch
     entries.filter(entry => entry.standalone).map(entry => entry.name)
   )
   const allRules = Object.values(PARAMETER_LEVEL_PERMISSIONS).flat()
-  for (const name of STANDALONE_PERMISSIONS)
-    assert.ok(
-      allRules.some(rule => rule.permission === name),
-      name
-    )
+  // `mcp.serve` is declared by plugins but has no plugin-callable method.
+  const declarative = new Set(['mcp.serve'])
+  for (const name of STANDALONE_PERMISSIONS) assert.ok(declarative.has(name) ? PERMISSIONS.includes(name) : allRules.some(rule => rule.permission === name), name)
   for (const [method, rules] of Object.entries(PARAMETER_LEVEL_PERMISSIONS)) {
     assert.ok(Object.hasOwn(METHODS, method))
     assert.ok(Object.isFrozen(rules))

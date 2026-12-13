@@ -35,5 +35,6 @@ export const permissionLabels: Record<string, string> = {
   'tasks.background': '安排定时任务',
   'extensions.provide': '提供插件接口',
   'extensions.call': '调用其他插件',
-  'storage.blob': '读写插件私有 Blob 存储'
+  'storage.blob': '读写插件私有 Blob 存储',
+  'mcp.serve': '向 MCP 客户端提供插件工具'
 }

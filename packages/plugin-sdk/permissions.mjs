@@ -38,10 +38,11 @@ export const PERMISSIONS = Object.freeze([
   'tasks.background',
   'extensions.provide',
   'extensions.call',
-  'storage.blob'
+  'storage.blob',
+  'mcp.serve'
 ])
 
-export const STANDALONE_PERMISSIONS = Object.freeze(['workspace.external', 'library.write', 'metadata.write', 'lyrics.write', 'audio.capture', 'audio.current'])
+export const STANDALONE_PERMISSIONS = Object.freeze(['workspace.external', 'library.write', 'metadata.write', 'lyrics.write', 'audio.capture', 'audio.current', 'mcp.serve'])
 
 export const INTRODUCED_IN = Object.freeze({
   'views.open': '0.4.8',
@@ -78,7 +79,8 @@ export const INTRODUCED_IN = Object.freeze({
   'tasks.background': '0.4.8',
   'extensions.provide': '0.4.8',
   'extensions.call': '0.4.8',
-  'storage.blob': '0.6.0'
+  'storage.blob': '0.6.0',
+  'mcp.serve': '0.6.1'
 })
 
 export const platformRules = Object.freeze({
@@ -116,5 +118,6 @@ export const platformRules = Object.freeze({
   'tasks.background': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']}),
   'extensions.provide': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']}),
   'extensions.call': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']}),
-  'storage.blob': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']})
+  'storage.blob': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']}),
+  'mcp.serve': Object.freeze({include: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony']})
 })
