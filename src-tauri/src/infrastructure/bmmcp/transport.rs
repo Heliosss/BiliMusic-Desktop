@@ -24,6 +24,7 @@ use rmcp::{
 };
 use serde_json::{Map, Value};
 use std::{future::Future, pin::Pin, sync::Arc};
+use tokio_util::sync::CancellationToken;
 
 /// Upper bound for one HTTP message body. Requests above it are rejected with
 /// `413`; tool results above it become a structured error instead of being
@@ -38,6 +39,7 @@ pub(crate) trait ToolInvoker: Send + Sync + 'static {
         &'a self,
         tool: RegisteredTool,
         arguments: Option<Map<String, Value>>,
+        cancellation: CancellationToken,
     ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>>;
 }
 
@@ -89,7 +91,7 @@ impl ServerHandler for ToolServer {
         let response = tokio::select! {
             biased;
             _ = context.ct.cancelled() => return Err(McpError::internal_error("调用已取消", None)),
-            result = self.invoker.invoke(tool, request.arguments) => result?,
+            result = self.invoker.invoke(tool, request.arguments, context.ct.clone()) => result?,
         };
         let size = serde_json::to_vec(&ServerResult::from(response.clone()))
             .map_err(|error| McpError::internal_error(error.to_string(), None))?
@@ -207,6 +209,7 @@ mod tests {
             &'a self,
             _tool: RegisteredTool,
             _arguments: Option<Map<String, Value>>,
+            _cancellation: CancellationToken,
         ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
             let text = "x".repeat(MAX_MESSAGE_BYTES + 1);
             let result = CallToolResult::success(vec![ContentBlock::text(text)]);

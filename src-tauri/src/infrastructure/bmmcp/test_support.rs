@@ -25,6 +25,7 @@ impl ToolInvoker for Echo {
         &'a self,
         tool: RegisteredTool,
         arguments: Option<Map<String, Value>>,
+        _cancellation: CancellationToken,
     ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
         let name = tool.name().to_owned();
         let echo = arguments
