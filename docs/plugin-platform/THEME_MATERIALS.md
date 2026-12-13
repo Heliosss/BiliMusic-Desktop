@@ -90,7 +90,20 @@
 
 ### 玻璃边缘和滚动透色
 
-参见[完整玻璃主题](examples/material-lens.json)。以下配置可单独使用。
+[完整示例主题](examples/material-lens.json)可直接对照下方的明暗效果。截图来自 Chrome 的手机布局预览，音乐库已向下滚动，便于观察底栏上缘的透色。
+
+<details>
+<summary>查看此刻、我的和音乐库的明暗效果</summary>
+
+| 浅色 | 深色 |
+| --- | --- |
+| ![此刻浅色](../screenshots/material-lens-home-light.png) | ![此刻深色](../screenshots/material-lens-home-dark.png) |
+| ![我的浅色](../screenshots/material-lens-settings-light.png) | ![我的深色](../screenshots/material-lens-settings-dark.png) |
+| ![音乐库浅色](../screenshots/material-lens-library-light.png) | ![音乐库深色](../screenshots/material-lens-library-dark.png) |
+
+</details>
+
+要给现有主题添加玻璃效果，可将下面的 `bindings` 放在主题根级，与 `material` 同级。已有 `bindings` 时只需合并对应的角色。
 
 ```json
 {
@@ -123,7 +136,7 @@
 
 ## 降级与验证
 
-- Android 保留模糊底图和半透明栏，固定栏不再叠加实时模糊，避免滚动内容被裁切。车机、TV、缺少背景滤镜支持的引擎，以及系统要求减少透明度时，扩展主题保留静态填充和边缘，停用封面实时效果。增强对比度时关闭材质。强制颜色模式下停用插件配色。
+- Android 保留模糊底图和半透明栏，常规固定栏停用实时模糊。启用 `chrome.glass` 的手机布局可由独立的底栏玻璃层处理实时模糊。车机、TV、缺少背景滤镜支持的引擎，以及系统要求减少透明度时，扩展主题保留静态填充和边缘，停用封面实时效果。增强对比度时关闭材质。强制颜色模式下停用插件配色。
 - 启动快照只保存受限配色和包内壁纸的取色结果，不保存播放封面。关闭主题时宿主移除背景层和材质变量。
 - 旧版校验器会拒绝 `material`。开发时用已包含此功能的主分支宿主和仓库内工具链。对外发布时将 `minAppVersion` 对齐实际支持材质的宿主发行版，并保留旧版主题供旧客户端使用。
 
