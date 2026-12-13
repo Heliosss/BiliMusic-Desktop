@@ -106,15 +106,17 @@ const models = Object.entries(components).map(([name, schema]) => {
   return name + ':' + name + 'Props & {' + actions.join(',') + '}'
 })
 const uiTypes = [...types.filter(row => row.startsWith('export type IconReference ') || /Props = /.test(row)), 'export type Models = {' + models.join(',') + '}']
-for (const [file, source] of [
-  ['registry.mjs', 'export const bindings = ' + json(metadata) + '\nexport const limits = ' + json(limits)],
-  ['registry.d.mts', uiTypes.join('\n')]
-]) {
-  const path = 'packages/plugin-ui/' + file
-  const {code, errors} = await format(path, '// ' + header + '\n' + source, config)
-  if (errors.length) throw new Error(json(errors))
-  await save(path, code)
-}
+const registryPath = 'packages/plugin-ui/src/registry.mts'
+const registry = [
+  '// ' + header,
+  ...uiTypes,
+  'export const bindings = ' + json(metadata) + ' as const',
+  'export const limits = ' + json(limits) + ' as const',
+  ''
+].join('\n')
+const {code, errors} = await format(registryPath, registry, config)
+if (errors.length) throw new Error(json(errors))
+await save(registryPath, code)
 const rust = [
   '// ' + header,
   'pub(super) const MINIMUM_APP: (u64, u64, u64) = (' + minimumApp.split('.').join(', ') + ');',

@@ -1,6 +1,6 @@
 {
   "name": "@bilimusic/plugin-ui",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
   "description": "BiliMusic standard view bindings for QuickJS",
@@ -40,5 +40,9 @@
   },
   "devDependencies": {
     "preact": "11.3.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
   }
 }

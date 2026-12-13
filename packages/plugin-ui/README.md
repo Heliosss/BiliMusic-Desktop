@@ -5,11 +5,14 @@
 推荐用 Preact。下面的按钮将点击结果交给业务入口。
 
 ```tsx
-import {components, preactView} from '@bilimusic/plugin-ui/preact'
+import {Button, preactView} from '@bilimusic/plugin-ui/preact'
 
-const {Button} = components
 export default preactView<{title: string}>(({state}) => <Button label={state.title} onPress={() => 'refresh'} />)
 ```
+
+也可以继续用 `components` 聚合：`const {Button} = components`。每个组件同时有命名导出、`displayName` 和 `Symbol.for('bilimusic.host-component')` 标记，构建工具据此收集组件清单，不依赖会被压缩改名的 `Function.name`。
+
+导入 `@bilimusic/plugin-ui/preact` 不会创建 DOM 或注册自定义元素。首次调用 `element()`、`defineView()` 或渲染 Preact 视图时才初始化 Remote DOM polyfill。这样构建期在 Node 中 import 组件元数据不会产生全局副作用。
 
 也可以使用原生 JavaScript。其他框架可以把渲染结果挂载到同一棵受限元素树，更新与关闭分别由 `update` 和 `close` 处理。
 
