@@ -854,8 +854,8 @@ export function App() {
           <>
             <Artwork variant="thumbnail" src={current?.coverUrl} className="dock-cover" adaptAspect />
             <span className="dock-track-copy">
-              <strong>{current?.title || '尚未播放'}</strong>
-              <small>{current ? trackSubtitle(current) : '从音乐库选择歌曲'}</small>
+              <strong>{chapters.song?.title || current?.title || '尚未播放'}</strong>
+              <small>{chapters.song ? chapters.song.artist : current ? trackSubtitle(current) : '从音乐库选择歌曲'}</small>
             </span>
           </>
         )}
@@ -1245,8 +1245,8 @@ export function App() {
                 <div className="hero-copy">
                   <div className="hero-summary">
                     <span className="eyebrow coral">{current ? 'NOW PLAYING' : 'YOUR MUSIC SPACE'}</span>
-                    <h2>{current?.title || '你的音乐，从这里开始'}</h2>
-                    <p>{current ? (current.album ? `${trackSubtitle(current)} · ${current.album}` : trackSubtitle(current)) : '搜索 B 站音乐，收藏喜欢的分 P，整理自己的歌单。'}</p>
+                    <h2>{chapters.song?.title || current?.title || '你的音乐，从这里开始'}</h2>
+                    <p>{chapters.song ? chapters.song.artist : current ? (current.album ? `${trackSubtitle(current)} · ${current.album}` : trackSubtitle(current)) : '搜索 B 站音乐，收藏喜欢的分 P，整理自己的歌单。'}</p>
                   </div>
                   <button
                     className="primary-action"
@@ -1466,8 +1466,8 @@ export function App() {
             <Artwork src={current?.coverUrl} className="now-art" />
             <div className="now-meta">
               <div>
-                <strong>{current?.title || '尚未播放'}</strong>
-                <small>{current ? trackSubtitle(current) : '选择一首歌开始'}</small>
+                <strong>{chapters.song?.title || current?.title || '尚未播放'}</strong>
+                <small>{chapters.song ? chapters.song.artist : current ? trackSubtitle(current) : '选择一首歌开始'}</small>
               </div>
               <button className={current?.liked ? 'icon-action liked' : 'icon-action'} aria-label={current?.liked ? '取消喜欢当前歌曲' : '喜欢当前歌曲'} aria-pressed={Boolean(current?.liked)} onClick={() => void toggleCurrentFavorite()} disabled={!current}>
                 <Heart size={19} fill={current?.liked ? 'currentColor' : 'none'} />

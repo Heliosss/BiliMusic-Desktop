@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react'
+import {useLayoutEffect, useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {isTauri} from '@tauri-apps/api/core'
 import {accountEpoch} from '../../services/accountScope'
@@ -7,6 +7,11 @@ import {listOfficialChapters, readSavedChapters, savedChaptersQuery, writeSavedC
 import {chaptersWithinDuration, type PlaybackChapter} from '../../domain/playbackChapters'
 import {logicalPlaybackIdentity, usePlayerStore} from '../player/playerStore'
 import {useOfflinePlayback} from '../player/offlinePlayback'
+
+import {chapterIndexAt} from '../../domain/playbackChapters'
+import {chapterPlayback} from '../../domain/chapterSongs'
+import {publishPlayingChapter} from './playingChapter'
+import {useChapterSongs} from './useChapterSongs'
 
 function subscribeAccount(listener: () => void) {
   window.addEventListener('bilimusic-account-changing', listener)
@@ -24,13 +29,15 @@ export function usePlaybackChapters(enabled: boolean) {
   const epoch = useSyncExternalStore(subscribeAccount, accountEpoch)
   const bvid = current?.source.provider === 'bilibili' ? current.source.bvid : ''
   const cid = current?.source.cid || 0
-  const available = enabled && isTauri() && Boolean(bvid && cid > 0)
+  const songLibrary = useChapterSongs(Boolean(bvid && cid > 0))
+  const songs = songLibrary.query.data?.songs
+  const available = (enabled || Boolean(songs?.length)) && isTauri() && Boolean(bvid && cid > 0)
   const savedKey = accountKeyAt(epoch, savedChaptersQuery, bvid, cid)
   const officialKey = accountKeyAt(epoch, 'official-playback-chapters', bvid, cid)
   const official = useQuery({
     queryKey: officialKey,
     queryFn: () => listOfficialChapters({bvid, cid}),
-    enabled: available && !offline,
+    enabled: available && !offline && (enabled || Boolean(songs?.some(s => s.official))),
     staleTime: 5 * 60_000,
     retry: false
   })
@@ -74,6 +81,10 @@ export function usePlaybackChapters(enabled: boolean) {
     }
   }
 
+  const activeIndex = usePlayerStore(state => (songs?.length ? chapterIndexAt(items, state.progressSeconds * 1000) : -1))
+  const song = useMemo(() => (songs && activeIndex >= 0 ? chapterPlayback(songs, items, activeIndex, origin === 'official', duration) : undefined), [songs, items, activeIndex, origin, duration])
+  useLayoutEffect(() => publishPlayingChapter(song, isCurrent), [song, isCurrent])
+
   const [opener, setOpener] = useState<{origin: HTMLElement; valid: () => boolean}>()
   const directoryOpen = Boolean(enabled && items.length && opener?.valid())
   useEffect(() => {
@@ -108,6 +119,8 @@ export function usePlaybackChapters(enabled: boolean) {
     close,
     toggle,
     seek,
+    song,
+    songLibrary,
     existingChapters: base?.chapters ?? undefined,
     canImport: available && !offline && official.isSuccess && native?.length === 0 && saved.isSuccess && duration > 0,
     canEdit: origin === 'comment' && Boolean(base && duration > 0)

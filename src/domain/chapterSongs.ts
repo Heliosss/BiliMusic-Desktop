@@ -1,8 +1,8 @@
 import type {ChapterSong} from '../services/bindings.gen'
 import type {PlaybackChapter} from './playbackChapters'
-import type {LyricCandidate} from './lyrics'
+import type {LyricCandidate, LyricLine} from './lyrics'
 import {firstSongQuery} from './songIdentity'
-import {hasTimedLyrics} from './lrc'
+import {hasTimedLyrics, parseLrc, attachSupplementalLyrics} from './lrc'
 
 export function chapterLength(items: readonly PlaybackChapter[], index: number, duration: number) {
   const item = items[index]
@@ -33,4 +33,24 @@ export function replaceChapterSong(songs: readonly ChapterSong[], previous: Chap
   const kept = songs.filter(s => s !== previous && !(s.official === draft.official && s.startMs === draft.startMs))
   if (!remove) kept.push({...draft, title: draft.title.trim(), artist: draft.artist.trim()})
   return kept
+}
+
+// Keep the player and all seek operations on the original video clock.
+export function chapterPlayback(songs: readonly ChapterSong[], items: readonly PlaybackChapter[], index: number, official: boolean, duration: number) {
+  const song = boundSong(songs, items, index, official)
+  if (!song) return
+  const start = items[index].startMs
+  const end = start + chapterLength(items, index, duration) * 1000
+  const offset = start + song.biasMs
+  const timed = parseLrc(song.lyrics)
+  const clamp = (ms: number) => Math.max(start, Math.min(end, ms + offset))
+  const lines: LyricLine[] = timed.length
+    ? attachSupplementalLyrics(timed, song.translation, song.romanization)
+        .filter(line => line.timeMs + offset < end)
+        .map(line => ({...line, timeMs: clamp(line.timeMs), endTimeMs: line.endTimeMs === undefined ? undefined : clamp(line.endTimeMs), words: line.words?.map(word => ({...word, startTimeMs: clamp(word.startTimeMs), endTimeMs: clamp(word.endTimeMs)}))}))
+    : song.lyrics
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((text, i) => ({text, timeMs: start + i * 4000}))
+  return {index, title: song.title, artist: song.artist, timed: timed.length > 0, lines}
 }

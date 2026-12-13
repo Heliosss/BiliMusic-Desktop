@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles} = await build({entryPoints: ['src/domain/chapterSongs.ts'], bundle: true, format: 'esm', write: false})
-const {chapterLength, boundSong, songDraft, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const {chapterPlayback, chapterLength, boundSong, songDraft, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 const list = [
   {startMs: 30000, title: '遇见 - 孙燕姿'},
   {startMs: 260000, title: '开场', endMs: 275000}
@@ -35,4 +35,28 @@ test('pasting a lyric leaves metadata untouched, matching can adopt a candidate'
   assert.equal(applied.translation, candidate.translatedLyrics)
   assert.throws(() => applyChapterLyrics(draft, {}, true))
   assert.equal(draft.lyrics, '')
+})
+
+test('chapter lyrics seek on the video clock, apply bias once and stop at the next marker', () => {
+  const song = {...songDraft(list[0], false), lyrics: '[00:00.00]开头\n[00:05.00]第二行\n[03:49.50]越界', translation: '[00:05.00]second', biasMs: 500}
+  const result = chapterPlayback([song], list, 0, false, 500)
+  assert.equal(result.timed, true)
+  assert.deepEqual(
+    result.lines.map(l => l.timeMs),
+    [30500, 35500]
+  )
+  assert.equal(result.lines[1].translation, 'second')
+  assert.equal(chapterPlayback([{...song, biasMs: -1000}], list, 0, false, 500).lines[0].timeMs, 30000)
+  for (const index of [-1, 1]) assert.equal(chapterPlayback([song], list, index, false, 500), undefined)
+  assert.equal(chapterPlayback([song], list, 0, true, 500), undefined)
+})
+test('a plain lyric stays untimed and a metadata-only chapter does not reuse the compilation lyric', () => {
+  const song = songDraft(list[1], true)
+  assert.deepEqual(chapterPlayback([song], list, 1, true, 500).lines, [])
+  const plain = chapterPlayback([{...song, lyrics: '第一行\n第二行'}], list, 1, true, 500)
+  assert.equal(plain.timed, false)
+  assert.deepEqual(
+    plain.lines.map(l => l.text),
+    ['第一行', '第二行']
+  )
 })

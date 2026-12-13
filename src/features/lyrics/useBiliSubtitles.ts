@@ -1,3 +1,4 @@
+import {usePlayingChapter} from '../chapters/playingChapter'
 import {subtitleCoverageEnd} from '../../domain/subtitleCoverage'
 import {formatDuration} from '../../shared/time'
 import {accountKeyAt} from '../../services/queryKeys'
@@ -69,12 +70,13 @@ export function SubtitleController() {
     }
   }, [client, epoch, current?.id])
   const lyrics = useMemo(() => (saved.data ? storedLyricLines(saved.data) : []), [saved.data])
-  const subtitles = useSubtitleSession(current?.source, lyrics, saved.isLoading, offline)
+  const chapter = usePlayingChapter()
+  const subtitles = useSubtitleSession(current?.source, chapter?.lines ?? lyrics, saved.isLoading, offline)
   useAutoLyricAlignment({
     track: current,
     stored: saved.data,
     lines: lyrics,
-    enabled: inDesktopShell && hasTimedLyrics(saved.data?.rawText) && !subtitles.active && !isPlaybackOffline(offline),
+    enabled: !chapter && inDesktopShell && hasTimedLyrics(saved.data?.rawText) && !subtitles.active && !isPlaybackOffline(offline),
     manualEnabled: false,
     biasOpen: false,
     onAligned: lyrics => client.setQueryData(queryKey, lyrics),

@@ -18,7 +18,7 @@ const output = await build({
       name: 'subtitle-preference-fixture',
       setup(builder) {
         const modules = {
-          react: 'export const useState=initial=>fixture.state(initial);export const useEffect=effect=>fixture.effects.push(effect);export const useMemo=fn=>fn();',
+          react: 'export const useSyncExternalStore=(_,read)=>read();export const useState=initial=>fixture.state(initial);export const useEffect=effect=>fixture.effects.push(effect);export const useMemo=fn=>fn();',
           'react-query': 'export const useQuery=options=>fixture.query(options);export const useQueryClient=()=>({});',
           playerStore: 'export const usePlayerStore=selector=>selector(usePlayerStore.getState());usePlayerStore.getState=()=>({current:fixture.track,durationSeconds:180,progressSeconds:1});',
           desktopApi: 'export const inDesktopShell=true;export const getStoredLyrics=(...args)=>fixture.invoke("lyrics",args);export const commandErrorMessage=String;',

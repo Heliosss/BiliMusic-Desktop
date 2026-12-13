@@ -1,5 +1,5 @@
 import {useLayoutEffect, useRef, useState} from 'react'
-import {Music2, Pencil, X} from '../../shared/icons'
+import {Pencil, X} from '../../shared/icons'
 import {chapterIndexAt, type PlaybackChapter} from '../../domain/playbackChapters'
 import {usePlayerStore} from '../player/playerStore'
 import {CollectionDialog} from '../../shared/CollectionDialog'
@@ -8,8 +8,8 @@ import {usePanelReveal} from '../../shared/usePanelReveal'
 import {formatDuration} from '../../shared/time'
 import {commandErrorMessage} from '../../services/desktopApi'
 import {ChapterEditor} from '../comments/ChapterEditor'
+import {Music2} from '../../shared/icons'
 import {ChapterSongEditor} from './ChapterSongEditor'
-import {useChapterSongs} from './useChapterSongs'
 import {boundSong} from '../../domain/chapterSongs'
 import type {SongSnapshot} from '../../services/bindings.gen'
 import type {PlaybackChapters} from './usePlaybackChapters'
@@ -62,7 +62,7 @@ export function ChapterRows({
 
 export function ChapterDirectory({model, mobile, open, fullscreen = false}: {readonly model: PlaybackChapters; readonly mobile: boolean; readonly open: boolean; readonly fullscreen?: boolean}) {
   const directory = useRef<HTMLElement>(null)
-  const {query, save} = useChapterSongs(open)
+  const {query, save} = model.songLibrary
   const [song, setSong] = useState<{index: number; base: SongSnapshot; model: PlaybackChapters}>()
   useLayoutEffect(() => {
     if (song && (!open || !song.model.isCurrent() || song.model.origin !== model.origin)) setSong(undefined)
