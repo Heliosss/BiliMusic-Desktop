@@ -27,14 +27,17 @@ function Frame({page, id}: Readonly<Target>) {
           ))}
         </div>
       )
-    case 'Grid':
+    case 'Grid': {
+      const min = 'minColumnWidth' in value.props ? value.props.minColumnWidth : undefined
+      const columns = 'columns' in value.props ? value.props.columns : undefined
       return (
-        <div className={css.grid} data-gap={value.props.gap} style={{'--columns': value.props.columns} as CSSProperties}>
+        <div className={css.grid} data-gap={value.props.gap} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
         </div>
       )
+    }
     case 'Text':
       return (
         <span className={css.text} data-tone={value.props.tone} style={{WebkitLineClamp: value.props.lines}}>
@@ -48,11 +51,12 @@ function Frame({page, id}: Readonly<Target>) {
           {value.props.label}
         </button>
       )
-    case 'Input':
-      return (
+    case 'Input': {
+      const above = value.props.labelPosition === 'above'
+      const input = (
         <input
           className={css.input}
-          aria-label={value.props.label}
+          aria-label={above ? undefined : value.props.label}
           data-focus={focus}
           disabled={value.props.disabled}
           placeholder={value.props.placeholder}
@@ -66,6 +70,14 @@ function Frame({page, id}: Readonly<Target>) {
           }}
         />
       )
+      if (!above) return input
+      return (
+        <label className={css.field}>
+          <span className={css.fieldLabel}>{value.props.label}</span>
+          {input}
+        </label>
+      )
+    }
     case 'Tabs':
       return (
         <div role="group" className={css.tabs} data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>

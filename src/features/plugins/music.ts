@@ -11,6 +11,9 @@ import {candidateLines} from '../../domain/lrc'
 import {applyEnrichment, issueEnrichment, resolveEnrichment} from './externalEvidence'
 import {toTrack} from '../../services/collectionTrack'
 import {getSeason, seasonTracks} from '../../services/mediaSources'
+import {resolveChapters} from '../../domain/playbackChapters'
+import {showingOriginal, sourceKey} from '../../services/chapterSource'
+import {accountEpoch} from '../../services/accountScope'
 import {listOfficialChapters, readSavedChapters, writeSavedChapters, type SavedChapter, type SavedChapterSnapshot} from '../../services/playbackChapters'
 import {withTrackTitle} from '../../domain/sourceTitle'
 import type {Track} from '../../domain/track'
@@ -173,8 +176,9 @@ async function chapters(session: PluginSession, call: Call) {
   session.check()
   const draft = {track, identity, base, durationMs}
   checkChapterDraft(draft)
+  const {items, origin} = resolveChapters(official, base.chapters ?? [], durationMs / 1000, showingOriginal(sourceKey(accountEpoch(), identity, base.revision)))
   const editToken = !official.length && durationMs > 0 && session.grants.some(grant => grant.name === 'chapters.write') ? session.viewHandle(call, 'chapterDraft', draft) : undefined
-  return {track: trackInfo(session, track), origin: official.length ? 'official' : base.chapters?.length ? 'custom' : 'none', entries: (official.length ? official : (base.chapters ?? [])).map(({startMs, title}) => ({startMs, title})), editToken, limits: {durationMs, maxCount: 200, maxTitleLength: 160}}
+  return {track: trackInfo(session, track), origin: origin === 'comment' ? 'custom' : (origin ?? 'none'), entries: items.map(({startMs, title}) => ({startMs, title})), editToken, limits: {durationMs, maxCount: 200, maxTitleLength: 160}}
 }
 
 async function saveChapters(session: PluginSession, call: Call) {
