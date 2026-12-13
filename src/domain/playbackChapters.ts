@@ -21,6 +21,6 @@ export function resolveChapters(official: readonly PlaybackChapter[], saved: rea
   const custom = chaptersWithinDuration(saved, duration)
   const canSwitch = !!(native.length && custom.length)
   const useSaved = custom.length > 0 && !(original && native.length)
-  const origin = useSaved ? 'comment' : native.length ? 'official' : undefined
-  return {items: useSaved ? custom : native, origin, canSwitch} as const
+  if (useSaved) return {items: custom, origin: 'comment', canSwitch} as const
+  return {items: native, origin: native.length ? 'official' : undefined, canSwitch} as const
 }

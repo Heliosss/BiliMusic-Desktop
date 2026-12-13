@@ -47,20 +47,31 @@ export function parseChapterTime(value: string): number | undefined {
   return parts.reduce((seconds, part) => seconds * 60 + Number(part), 0) * 1000 + Number((match[1] ?? '').padEnd(3, '0'))
 }
 
+// Video editors export HH:MM:SS;FF. Without a frame rate, keep second precision.
+function timestampEnd(text: string, offset: number, token: string) {
+  const end = offset + token.length
+  if (!/^\d+:\d\d:\d\d$/u.test(token)) return end
+  return /^[;；][0-5]\d(?:\t+\S|\s+\d{1,3}[.．、)])/u.test(text.slice(end)) ? end + 3 : end
+}
+
+function timestampStart(text: string, offset: number) {
+  const before = text[offset - 1] ?? ''
+  if (!/[0-9.:/]/u.test(before)) return offset
+  if (before !== '.') return undefined
+  const ordinal = /(?:^|\s)(\d{1,3}\.)$/u.exec(text.slice(0, offset))
+  return ordinal ? offset - ordinal[1].length : undefined
+}
+
 function timeMarks(line: string): TimeMark[] {
   const text = normalizeTime(line)
   const marks: TimeMark[] = []
   for (const match of text.matchAll(timeToken)) {
     const offset = match.index
-    const before = text[offset - 1] ?? ''
-    const ordinal = before === '.' && /(?:^|\s)(\d{1,3}\.)$/u.exec(text.slice(0, offset))
-    if (/[0-9.:/]/u.test(before) && !ordinal) continue
+    let start = timestampStart(text, offset)
+    if (start === undefined) continue
     const startMs = parseChapterTime(match[0])
     if (startMs === undefined) continue
-    let start = ordinal ? offset - ordinal[1].length : offset
-    let end = offset + match[0].length
-    // Video editors export HH:MM:SS;FF. Without a frame rate, keep second precision.
-    if (/^\d+:\d\d:\d\d$/u.test(match[0]) && /^[;；][0-5]\d(?:\t+\S|\s+\d{1,3}[.．、)])/u.test(text.slice(end))) end += 3
+    let end = timestampEnd(text, offset, match[0])
     const close = timeBrackets[line[start - 1]]
     if (close && line[end] === close) {
       start--
