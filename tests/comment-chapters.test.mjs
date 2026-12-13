@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 
 const built = await build({entryPoints: ['src/domain/commentChapters.ts'], bundle: true, write: false, format: 'esm', platform: 'node'})
-const {parseChapterTime, parseCommentChapters, isCommentChapterList, isCommentThreadChapterList, commentChapterCandidates, flattenCommentThread} = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+const {chapterMergeSources, chapterAdditions, parseChapterTime, parseCommentChapters, isCommentChapterList, isCommentThreadChapterList, commentChapterCandidates, flattenCommentThread} = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 
 test('comment chapter rows accept tight Chinese text, hours, labels, and numbered lines', () => {
   const message = '@楼主：0:00:00过火\n2. [0：05：00] 爱的代价\n• 09:24｜当你：直播版\n1:03:49 借我一点爱'
@@ -199,4 +199,23 @@ test('a missing first timestamp requires consecutive numbered entries with trail
   assert.equal(isCommentChapterList(tracklist.replace('3、', '4、'), 600), false)
   assert.equal(isCommentChapterList(tracklist.replace('04:33', '00:00'), 600), false)
   assert.equal(isCommentChapterList(tracklist, 500), false)
+})
+
+test('split lists offer an explicit merge, keeping manual edits and ignoring bookmarks and duplicates', () => {
+  const first = comment(rootId, '0:00 开场\n0:35 旧版\n1:15 过渡')
+  const second = comment('2', '01:14 过渡\n02:23 下半场\n03:00 结尾', [], '2', '另一个楼层')
+  const rows = commentChapterCandidates(first, [], 200)
+  const sources = chapterMergeSources(rows, [first, second, second, comment('4', '02:33 好听')], 200, [{startMs: 5000, title: '保存'}])
+  assert.deepEqual(
+    sources.map(s => s.label),
+    ['已保存章节', '另一个楼层']
+  )
+  const {additions, conflicts} = chapterAdditions(rows, [...sources[1].rows, {startMs: 35000, title: '新版'}])
+  assert.deepEqual(
+    additions.map(r => r.title),
+    ['下半场', '结尾']
+  )
+  assert.equal(conflicts, 1)
+  assert.deepEqual(chapterAdditions([...rows, ...additions], sources[1].rows).additions, [])
+  assert.equal(rows[1].title, '旧版')
 })

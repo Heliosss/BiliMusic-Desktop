@@ -260,3 +260,40 @@ export function commentChapterCandidates(root: BiliComment, replies: readonly Bi
   // A timeline can also be assembled from standalone timestamps in a thread.
   return (best?.rows ?? uniqueChapters(singles)).map(({startMs, title, author}) => ({startMs, title, author}))
 }
+
+export type ChapterSource = {label: string; rows: readonly CommentChapterCandidate[]; saved?: boolean}
+
+// Keep the selected list and any manual changes intact. Only add missing starts.
+export function chapterAdditions(current: readonly CommentChapter[], incoming: readonly CommentChapterCandidate[]) {
+  const known = current.map(row => comparableChapter(row, ''))
+  const additions: CommentChapterCandidate[] = []
+  let conflicts = 0
+  for (const row of incoming) {
+    const candidate = comparableChapter(row, '')
+    const nearby = known.filter(item => Math.abs(item.startMs - row.startMs) <= 3000)
+    if (nearby.some(item => similarTitles(item.normalizedTitle || item.title, candidate.normalizedTitle || row.title))) continue
+    if (nearby.some(item => item.startMs === row.startMs)) {
+      conflicts++
+      continue
+    }
+    known.push(candidate)
+    additions.push(row)
+  }
+  return {additions, conflicts}
+}
+
+export function chapterMergeSources(primary: readonly CommentChapter[], comments: readonly BiliComment[], duration: number, saved?: readonly CommentChapter[]): ChapterSource[] {
+  const sources: ChapterSource[] = []
+  if (saved?.length) sources.push({label: '已保存章节', rows: saved, saved: true})
+  const seen = new Set([JSON.stringify(primary.map(({startMs, title}) => [startMs, title]))])
+  for (const comment of comments) {
+    const rows = parseCommentChapters(comment.message, duration)
+    if (orderedChapterStarts(rows).length < 2) continue
+    const key = JSON.stringify(rows.map(({startMs, title}) => [startMs, title]))
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (!chapterAdditions(primary, rows).additions.length) continue
+    sources.push({label: comment.userName, rows: rows.map(row => ({...row, author: comment.userName}))})
+  }
+  return sources
+}
