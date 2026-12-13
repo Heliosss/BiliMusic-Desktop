@@ -1,7 +1,7 @@
 //! One transactional entry point for fresh, account and guest databases.
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-const VERSION: i64 = 20;
+const VERSION: i64 = 21;
 
 pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -197,6 +197,13 @@ pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
     } else if version < 20 {
         c.execute_batch("PRAGMA user_version=20;")?;
     }
+    if newest < 21 {
+        c.execute_batch(include_str!("../../migrations/0021_chapter_songs.sql"))?;
+        c.execute_batch("INSERT OR IGNORE INTO schema_migrations(version) VALUES(21);")?;
+    }
+    if version < 21 {
+        c.execute_batch("PRAGMA user_version=21;")?;
+    }
     tx.commit()
 }
 
@@ -211,7 +218,7 @@ mod tests {
         c.execute_batch(
             "ALTER TABLE lyrics DROP COLUMN bias_source;
              ALTER TABLE sync_lyric_archive DROP COLUMN bias_source;
-             DELETE FROM schema_migrations WHERE version=20;
+             DELETE FROM schema_migrations WHERE version>=20;
              PRAGMA user_version=19;
              INSERT INTO source_items(id,provider,bvid,cid) VALUES('a','bilibili','BV1',1),('b','bilibili','BV1',2);
              INSERT INTO tracks(id,source_item_id,title) VALUES('a','a','A'),('b','b','B');

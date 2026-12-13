@@ -283,6 +283,8 @@ pub fn run() {
             interface::visibility::content_visibility,
             interface::visibility::content_visibility_save,
             interface::chapters::get_saved_chapters,
+            interface::chapters::get_chapter_songs,
+            interface::chapters::save_chapter_songs,
             interface::chapters::save_chapters,
             interface::list_preferences::list_preferences,
             interface::list_preferences::list_preferences_save,

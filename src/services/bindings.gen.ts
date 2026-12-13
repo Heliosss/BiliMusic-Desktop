@@ -6,6 +6,8 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	getSavedChapters: (bvid: string, cid: number, options?: InvokeOptions) => __TAURI_INVOKE<SavedChapters_Serialize>("get_saved_chapters", { bvid, cid }, options),
+	getChapterSongs: (bvid: string, cid: number, options?: InvokeOptions) => __TAURI_INVOKE<SongSnapshot>("get_chapter_songs", { bvid, cid }, options),
+	saveChapterSongs: (bvid: string, cid: number, session: string, revision: string, chapterRevision: string, songs: ChapterSong[], options?: InvokeOptions) => __TAURI_INVOKE<SongSnapshot>("save_chapter_songs", { bvid, cid, session, revision, chapterRevision, songs }, options),
 	saveChapters: (bvid: string, cid: number, session: string, revision: string, chapters: SavedChapter[] | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedChapters_Serialize>("save_chapters", { bvid, cid, session, revision, chapters }, options),
 	androidDownloadDestination: (action: string, options?: InvokeOptions) => __TAURI_INVOKE<Value>("android_download_destination", { action }, options),
 	mobileExportDownload: (downloadIds: string[], expectedAccountSession: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mobile_export_download", { downloadIds, expectedAccountSession }, options),
@@ -758,6 +760,18 @@ export type Change_Serialize = {
 	expectedRevision: string,
 	track: TrackInput_Serialize,
 	mode: string,
+};
+
+export type ChapterSong = {
+	official: boolean,
+	startMs: number,
+	chapterTitle: string,
+	title: string,
+	artist: string,
+	lyrics: string,
+	translation: string,
+	romanization: string,
+	biasMs: number,
 };
 
 export type CheckResult = CheckResult_Serialize | CheckResult_Deserialize;
@@ -2955,6 +2969,13 @@ export type SettingsUpdate = {
 };
 
 export type Song = Song_Serialize | Song_Deserialize;
+
+export type SongSnapshot = {
+	session: string,
+	revision: string,
+	chapterRevision: string,
+	songs: ChapterSong[],
+};
 
 export type Song_Deserialize = {
 	sourceId: string,

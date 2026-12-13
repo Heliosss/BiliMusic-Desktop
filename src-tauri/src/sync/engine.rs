@@ -1469,6 +1469,16 @@ pub async fn sync(
                 &after.snapshot,
             )
             .await;
+            let songs = super::chapter_songs::exchange(
+                db,
+                cfg,
+                secret,
+                lease.actor(),
+                &session,
+                &after.snapshot,
+            )
+            .await;
+            let chapters = chapters.and_then(|changed| songs.map(|updated| changed || updated));
             let favorite_order =
                 super::favorite_order::exchange(db, cfg, secret, lease.actor(), &session).await;
             let playlist_order = super::playlist_order::exchange(
