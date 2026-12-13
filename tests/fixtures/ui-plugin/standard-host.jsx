@@ -10,9 +10,9 @@ const names = ['歌手', '华语', '英语', '日语', '韩语', '其他']
 const songs = ['天黑黑', '稻香', '日不落', '手牵手', '遇见', '晴天', '开始懂了', '一路向北']
 const pages = new Map()
 const provider = {id: 'browse', contract: 'bilimusic.content.browse', version: 1}
-const manifest = {id: 'fixture.library', version: '1.0.0', hostApiVersion: 2, contributes: {providers: [provider]}}
+const manifest = {id: 'fixture.library', version: '1.0.0', hostApiVersion: 2, contributes: {providers: [provider], icons: [{id: 'field-6765-6e90', entry: 'icons/list.json', name: 'chart'}]}}
 const grants = [{name: 'views.open', scope: {renderers: ['standard']}}, {name: 'extensions.provide', scope: {contracts: [provider.contract]}}, {name: 'catalog.search'}]
-const owner = {manifest, grants, digest: 'fixture'}
+const owner = {manifest, grants, digest: 'fixture', iconDocuments: {'icons/list.json': {format: 'vector-v1', icons: {chart: ['M4 4H8V20H4Z']}}}}
 const session = new PluginSession('user', manifest, grants)
 const palette = ['#96674e', '#6b4541', '#455664', '#80717e', '#45645b', '#926449', '#394955', '#314455']
 function art(i) {
@@ -51,6 +51,7 @@ const registry = createContentRegistry(
       items: Array.from({length: 150}, (_, i) => ({
         sourceEntryId: 'track-' + i,
         ...(i === 0 && {subtitle: '# 来源\t名次\t榜期\n来源名称很长时也可以换行\t第 108 名\t2026-12-11\n来源 B\t第 2 名\t\n# 歌手热门歌曲\t名次\t\n平台甲\t第 1 名\t\n平台乙\t第 5 名\t\n平台丙\t第 3 名\t'}),
+        ...(i === 2 && {subtitle: '# 来源\t名次\t榜期\n来源甲\t第 1 名\t2026-12-11\n来源乙\t第 20 名\t2026-12-11'}),
         ...(i === 1 && {subtitle: '普通文本 · 保留分隔符\n下一行'}),
         ...(i === 3 && {artistCredit: '全部署名 · 终曲演唱者'}),
         ...([48, 49, 50].includes(i) && {rank: 49}),

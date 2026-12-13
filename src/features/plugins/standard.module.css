@@ -236,9 +236,17 @@
 .action[aria-expanded='true'] {
   color: var(--cyan);
 }
+.song[data-open] .action,
+.song[data-open] .rank {
+  color: var(--cyan);
+  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
+}
+.song[data-open] .rank {
+  font-weight: 700;
+}
 .details {
-  margin: 2px 12px 14px;
-  max-width: 38rem;
+  margin: 2px 4px 12px;
+  max-width: 40rem;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--text-13);
@@ -249,14 +257,39 @@
   white-space: pre-line;
   color: var(--ink);
 }
+.fieldPanel {
+  container-type: inline-size;
+  padding: 13px;
+  color: var(--ink);
+  border-radius: calc(var(--radius-control) + 5px);
+  background: var(--panel);
+  background: color-mix(in srgb, var(--cyan) 5%, var(--panel));
+}
 .fieldGroup + .fieldGroup {
   border-top: 1px solid var(--line);
-  margin-top: 8px;
+  margin-top: 10px;
   padding-top: 12px;
+}
+.fieldGroup h4 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+  color: color-mix(in srgb, var(--cyan) 25%, var(--ink));
+  margin: 0 0 8px;
+  font-size: inherit;
+  font-weight: 650;
+}
+.fieldGroup h4 span,
+.fieldName small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-12);
+  font-weight: 400;
 }
 .fields {
   width: 100%;
-  table-layout: fixed;
   border-collapse: collapse;
   color: var(--ink);
   font: inherit;
@@ -264,49 +297,101 @@
 .fields th,
 .fields td {
   padding: 5px 0;
-  font-weight: 400;
   text-align: left;
+  font-weight: 400;
 }
-.fieldGroup h4,
-.fields thead th:first-child {
-  margin: 0;
-  font-size: inherit;
-  font-weight: 650;
-  color: var(--ink);
-}
-.fields tr > :nth-child(2),
-.fields tr > :nth-child(3) {
+.fields td {
   text-align: right;
-  width: 5.5em;
   padding-left: 6px;
   color: var(--muted);
 }
-.fields tr > :nth-child(3) {
-  width: 7.5em;
+
+.fields td span {
+  display: inline-block;
+  font-weight: 650;
+  color: var(--cyan);
+}
+.fieldPanel .fields td span {
+  color: var(--muted);
+  background: var(--base);
+  border-radius: 2em;
+  padding: 2px 9px;
   font-size: var(--text-12);
+  max-width: 100%;
+}
+.fieldPanel .fields td {
+  width: 7.2em;
+}
+.fieldName,
+.fieldValues dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.fieldName svg,
+.fieldValues svg {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
 }
 .fieldValues {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.9em), 1fr));
-  margin: 10px 0 0;
-  row-gap: 10px;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-12);
   color: var(--ink);
-  text-align: center;
 }
-.fieldValues dd,
-.fields tbody td:nth-child(2) {
-  color: var(--cyan);
-  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
-  font-weight: 650;
+.fieldValues > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  background: var(--base);
+  padding: 7px;
+  border-radius: var(--radius-control);
+}
+.fieldValues dt {
+  gap: 4px;
+}
+.fieldValues svg {
+  width: 1.25em;
+  height: 1.25em;
 }
 .fieldValues dd {
-  margin: 4px 0 0;
-  font-size: var(--text-15);
+  font-weight: 650;
+  margin: 0;
+}
+.fieldValues dd::before {
+  content: '· ';
+}
+.fieldPanel .fields td span[data-highlight],
+.fieldValues div[data-highlight] {
+  color: var(--cyan);
+  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
+  background: var(--panel-raised);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
+}
+@container (max-width: 27rem) {
+  .fieldValues > div:not(:only-child) {
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding: 6px 4px;
+    gap: 2px;
+  }
+  .fieldValues div:not(:only-child) dd::before {
+    content: none;
+  }
 }
 @media (max-width: 360px) {
-  .details {
-    margin-inline: 6px;
-    font-size: var(--text-12);
+  .fieldPanel {
+    padding: 11px 9px;
+  }
+  .fieldValues {
+    gap: 4px;
   }
 }
 .picker {

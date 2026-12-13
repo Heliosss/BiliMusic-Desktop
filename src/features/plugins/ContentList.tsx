@@ -86,15 +86,15 @@ function picker(page: StandardPage, snapshot: Snapshot, entry: ContentEntry, clo
   }
 }
 
-type RowProps = {item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
-function Song({item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
+type RowProps = {owner: StandardPage['owner']; item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
+function Song({owner, item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
   const credit = expanded ? (item.artistCredit ?? names.join(' / ')) : artists
   const key = 'content-' + item.sourceEntryId
   return (
     <>
-      <div className={css.song}>
+      <div className={css.song} data-open={expanded || undefined}>
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}
@@ -116,7 +116,7 @@ function Song({item, rank, cover, expanded, selected, bound, play, select, toggl
       {expanded && (item.album || item.subtitle) && (
         <div className={css.details}>
           {item.album && <div>{item.album}</div>}
-          {item.subtitle && <ContentDetails text={item.subtitle} />}
+          {item.subtitle && <ContentDetails owner={owner} text={item.subtitle} />}
         </div>
       )}
     </>
@@ -142,6 +142,7 @@ export function ContentList(props: Readonly<Props>) {
     return (
       <Song
         item={item}
+        owner={page.owner}
         rank={rank}
         cover={<Cover page={page} entry={item} snapshot={state!} />}
         expanded={expanded === key}

@@ -1,3 +1,4 @@
+import {ResourceIcon, type IconOwner} from '../../shared/icons'
 import css from './standard.module.css'
 
 type Group = {header?: string[]; rows: string[][]}
@@ -19,54 +20,78 @@ function fields(text: string) {
   return [...groups, current]
 }
 
-export function ContentDetails({text}: Readonly<{text: string}>) {
+// Icon IDs are ASCII-only. Match the longest declared Unicode prefix and
+// pass only a verified local resource to the existing vector renderer.
+function FieldIcon({owner, label}: Readonly<{owner: IconOwner; label: string}>) {
+  const icons = owner.manifest.contributes?.icons
+  if (!icons?.length) return null
+  let key = 'field'
+  let match
+  for (const char of label) {
+    key += '-' + char.codePointAt(0)!.toString(16)
+    if (key.length > 64) break
+    if (icons.some(icon => icon.id === key)) match = key
+  }
+  return match ? <ResourceIcon owner={owner} icon={{kind: 'plugin', id: match}} size={18} /> : null
+}
+
+const highlighted = (value: string) => /^(?:第\s*1\s*名|#1|1st)$/iu.test(value.trim()) || undefined
+
+export function ContentDetails({text, owner}: Readonly<{text: string; owner: IconOwner}>) {
   const groups = fields(text)
   if (!groups) return <div className={css.subtitle}>{text}</div>
   return (
-    <>
+    <div className={groups.some(group => group.header) ? css.fieldPanel : undefined}>
       {groups.map(({header, rows}, index) => {
         const compact = header && !header[2] && rows.length <= 3 && rows.every(([label, value, note]) => !note && label.length <= 16 && value.length <= 12)
-        if (compact) {
-          return (
-            <section key={index} className={css.fieldGroup}>
-              <h4>{header[0]}</h4>
+        const shared = header && rows.every(row => row[2] === rows[0][2]) && rows[0][2]
+        const heading = header && (
+          <h4>
+            {header[0]}
+            {shared && <span title={header[2]}>{shared}</span>}
+          </h4>
+        )
+        return (
+          <section key={index} className={css.fieldGroup}>
+            {heading}
+            {compact ? (
               <dl aria-label={header[1]} className={css.fieldValues}>
                 {rows.map(([label, value], i) => (
-                  <div key={i}>
-                    <dt>{label}</dt>
+                  <div key={i} data-highlight={highlighted(value)}>
+                    <dt>
+                      <FieldIcon owner={owner} label={label} />
+                      {label}
+                    </dt>
                     <dd>{value}</dd>
                   </div>
                 ))}
               </dl>
-            </section>
-          )
-        }
-        const notes = !header || header[2] || rows.some(row => row[2])
-        return (
-          <div className={css.fieldGroup} key={index}>
-            <table className={css.fields}>
-              {header && (
-                <thead>
-                  <tr>
-                    <th scope="col">{header[0]}</th>
-                    <th scope="col">{header[1]}</th>
-                    {notes && <th scope="col">{header[2]}</th>}
-                  </tr>
-                </thead>
-              )}
-              <tbody>
-                {rows.map(([label, value, note], i) => (
-                  <tr key={i}>
-                    <th scope="row">{label}</th>
-                    <td>{value}</td>
-                    {notes && <td>{note}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            ) : (
+              <table className={css.fields} aria-label={header?.[0]}>
+                <tbody>
+                  {rows.map(([label, value, note], i) => (
+                    <tr key={i}>
+                      <th scope="row">
+                        <div className={css.fieldName}>
+                          <FieldIcon owner={owner} label={label} />
+                          <span>
+                            {label}
+                            {header && !shared && note && <small title={header[2]}>{note}</small>}
+                          </span>
+                        </div>
+                      </th>
+                      <td aria-label={header && header[1] + ' ' + value}>
+                        <span data-highlight={highlighted(value)}>{value}</span>
+                      </td>
+                      {!header && <td>{note}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
         )
       })}
-    </>
+    </div>
   )
 }
