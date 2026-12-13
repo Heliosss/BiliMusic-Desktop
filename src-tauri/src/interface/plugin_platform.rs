@@ -1,5 +1,6 @@
 use crate::{
     infrastructure::{
+        bmmcp::registry::{ToolOwner, ToolRegistry},
         database::{Database, account_session},
         diagnostics::Step,
         plugins::{ExecutablePlugin, Grant, PluginRegistry, providers},
@@ -270,9 +271,27 @@ pub struct PluginHost {
     samples: Mutex<DiagnosticSamples>,
     pub(super) bridge: Arc<FrontendBridge>,
     pub(super) pages: super::plugin_pages::PluginPages,
+    tools: Arc<ToolRegistry>,
 }
 
 impl PluginHost {
+    /// The host tool registry. The MCP transport and the plugin runtime
+    /// registration path (MCP-03/04) share this one instance, so `tools/list`
+    /// and lifecycle removals always observe the same state.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) fn tools(&self) -> Arc<ToolRegistry> {
+        self.tools.clone()
+    }
+
+    /// Drops every tool a plugin registered. Called when its instance stops
+    /// (disable, uninstall, update, permission change, account switch) and
+    /// again before a new instance starts, so a crashed generation cannot
+    /// leave callable tools behind.
+    fn release_plugin_tools(&self, id: &str) {
+        self.tools
+            .unregister_owner(&ToolOwner::Plugin(id.to_owned()));
+    }
+
     pub(super) fn monitor_publication(&self, app: &AppHandle) {
         if self.publication_monitor.swap(true, Ordering::AcqRel) {
             return;
@@ -489,6 +508,7 @@ impl PluginHost {
     ) -> tauri::async_runtime::JoinHandle<()> {
         let owner = &instance.owner;
         owner.active.store(false, Ordering::Release);
+        self.release_plugin_tools(&owner.id);
         self.pages.close_instance(&owner.instance);
         app.state::<PluginRegistry>().clear_verified_packages();
         self.bridge.cancel(&owner.instance);
@@ -682,6 +702,7 @@ impl PluginHost {
                 instances.remove(&id);
             }
         }
+        self.release_plugin_tools(&id);
         let owner = Arc::new(Owner {
             id: id.clone(),
             version: version.clone(),
@@ -1527,4 +1548,42 @@ pub async fn extension_stop_all(
     };
     host.stop_instances(window.app_handle(), reason).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::bmmcp::registry::{ToolConfirm, ToolDescriptor, ToolRisk};
+
+    fn descriptor(name: &str) -> ToolDescriptor {
+        ToolDescriptor {
+            name: name.to_owned(),
+            title: None,
+            description: "测试工具".to_owned(),
+            input_schema: json!({"type": "object"}),
+            output_schema: None,
+            risk: ToolRisk::Read,
+            confirm: ToolConfirm::Never,
+            required_permissions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn stopping_a_plugin_releases_only_its_tools() {
+        let host = PluginHost::default();
+        let tools = host.tools();
+        tools.register_builtin(descriptor("bm.status")).unwrap();
+        tools
+            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .unwrap();
+        tools
+            .register_plugin("sunsy30.other", &[], descriptor("sunsy30.other.ping"))
+            .unwrap();
+
+        host.release_plugin_tools("sunsy30.know");
+
+        assert!(tools.get("sunsy30.know.search").is_none());
+        assert!(tools.get("sunsy30.other.ping").is_some());
+        assert!(tools.get("bm.status").is_some());
+    }
 }

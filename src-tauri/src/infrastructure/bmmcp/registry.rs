@@ -24,6 +24,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use tokio::sync::watch;
 
 use crate::infrastructure::plugins;
 
@@ -141,10 +142,21 @@ pub(crate) struct ToolPage {
 }
 
 /// The single host tool registry. Cheap to share: `Arc<ToolRegistry>`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct ToolRegistry {
     tools: RwLock<BTreeMap<String, RegisteredTool>>,
     revision: AtomicU64,
+    changes: watch::Sender<u64>,
+}
+
+impl Default for ToolRegistry {
+    fn default() -> Self {
+        Self {
+            tools: RwLock::default(),
+            revision: AtomicU64::new(0),
+            changes: watch::channel(0).0,
+        }
+    }
 }
 
 impl ToolRegistry {
@@ -304,8 +316,16 @@ impl ToolRegistry {
         self.revision.load(Ordering::Relaxed)
     }
 
+    /// Notifies on every effective change. The transport keeps one receiver
+    /// and broadcasts `notifications/tools/list_changed` when it wakes, so
+    /// sessions never miss a registration or a lifecycle removal (MCP-02b).
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
     fn bump(&self) {
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        let revision = self.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.changes.send(revision);
     }
 }
 
@@ -659,6 +679,33 @@ mod tests {
         assert_eq!(registry.unregister_owner(&owner), 0);
         assert_eq!(registry.revision(), revision + 2);
         assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
+    fn changes_notify_only_on_effective_mutations() {
+        let registry = ToolRegistry::new();
+        let mut changes = registry.changes();
+        let owner = ToolOwner::Plugin("sunsy30.know".to_owned());
+        assert!(!changes.has_changed().unwrap());
+
+        registry
+            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), registry.revision());
+
+        // A rejected registration leaves the revision be, so sessions are not
+        // woken for nothing.
+        assert!(
+            registry
+                .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+                .is_err()
+        );
+        changes.borrow_and_update();
+        assert!(!changes.has_changed().unwrap());
+
+        registry.unregister_owner(&owner);
+        assert!(changes.has_changed().unwrap());
     }
 
     #[test]
