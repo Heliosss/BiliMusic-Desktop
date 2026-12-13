@@ -91,12 +91,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(list[0]["bvid"], hit["bvid"]);
+        assert_eq!(list[0]["decisive"], true);
         let mut detail = hit.clone();
         detail["parts"] = json!([{"title":"晴天","page":1,"cid":101,"durationSeconds":269}]);
         let result =
-            rank(json!({"op":"choose","input":song,"details":[{"detail":detail,"hit":hit}]}))
+            rank(json!({"op":"choose","input":song,"details":[{"detail":detail,"hit":list[0]}]}))
                 .await
                 .unwrap();
+        assert_eq!(result["decisive"], true);
         assert_eq!(result["track"]["id"], "bilibili:BV1234567890:101");
         assert!(
             rank(json!({"op":"resolver","result":{"kind":"source","source":{"provider":"bad"}}}))

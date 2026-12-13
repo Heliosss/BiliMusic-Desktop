@@ -1,0 +1,1 @@
+{"kind":"internal","platforms":["all"],"summary":"发布安装包时只读检查官网，避免构建期间上线的下载修复被旧代码覆盖。"}

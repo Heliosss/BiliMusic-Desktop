@@ -27,7 +27,7 @@
 
 ## 下载
 
-[**官网下载**](https://bilimusic.cn/#download) · [**GitHub Releases**](https://github.com/licpp/BiliMusic-Desktop/releases) · [**Gitee 国内镜像**](https://gitee.com/yoaker/BiliMusic-Desktop/releases)
+[**官网下载**](https://bilimusic.cn/#download) · [**GitHub Releases**](https://github.com/licpp/BiliMusic-Desktop/releases) · [**CNB 国内镜像**](https://cnb.cool/bilimusic-desktop/releases/-/releases)
 
 | 平台 | 安装包 | 系统与架构 |
 | --- | --- | --- |

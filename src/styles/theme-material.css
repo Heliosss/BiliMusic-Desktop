@@ -37,18 +37,20 @@
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--material-veil);
+  background: var(--material-reading-wash, none), var(--material-veil);
 }
 
 /* Fixed surfaces only. Keep scroll containers and individual rows unfiltered. */
-:root[data-theme-material~="chrome"] .rail,
+:root[data-extension-theme][data-theme-material~="chrome"] .rail,
 :root[data-theme-material~="chrome"] .topbar {
   background: var(--material-chrome);
   -webkit-backdrop-filter: var(--material-chrome-filter);
   backdrop-filter: var(--material-chrome-filter);
 }
 :root[data-theme-material~="chrome"] .app-shell:not(.lyrics-immersive) > .player-dock {
-  --dock-fill: var(--material-chrome);
+  --dock-fill: var(--material-chrome-layer, var(--material-chrome));
+  --dock-divider: transparent;
+  --dock-shadow: none;
 }
 :root[data-theme-material~="chrome"] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
 :root[data-theme-material~="chrome"] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before {
@@ -56,7 +58,7 @@
   backdrop-filter: var(--material-chrome-filter);
 }
 :root[data-extension-theme][data-theme-material~="panel"] .hero,
-:root[data-theme-material~="panel"] .library-panel,
+:root[data-extension-theme][data-theme-material~="panel"] .library-panel,
 :root[data-theme-material~="panel"] .playlist-card,
 :root[data-theme-material~="panel"] .settings-group-body,
 :root[data-theme-material~="panel"] .quick-actions > button:not(:hover),
@@ -66,9 +68,9 @@
 :root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-card:not(:hover) {
   background: transparent;
 }
-:root[data-theme-material~="overlay"] .queue-drawer,
-:root[data-theme-material~="overlay"] .action-menu-panel,
-:root[data-theme-material~="overlay"] .collection-dialog {
+:root[data-extension-theme][data-theme-material~="overlay"] .queue-drawer,
+:root[data-extension-theme][data-theme-material~="overlay"] .action-menu-panel,
+:root[data-extension-theme][data-theme-material~="overlay"] .collection-dialog {
   background: var(--material-overlay);
   -webkit-backdrop-filter: var(--material-overlay-filter);
   backdrop-filter: var(--material-overlay-filter);
@@ -78,4 +80,46 @@
    when CSS.supports succeeds. Keep the blurred wallpaper and translucent bars. */
 :root[data-platform="android"][data-theme-material~="chrome"] .app-shell {
   --material-chrome-filter: none;
+}
+
+/* Let the status inset and header share the same uninterrupted cover. */
+:root[data-layout="mobile"][data-theme-material~="background"][data-theme-material~="chrome"] .topbar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-extension-theme][data-theme-material~="chrome"] .rail {
+  background: var(--material-chrome-layer, var(--material-chrome));
+}
+:root[data-layout="mobile"][data-theme-material~="chrome"] .rail {
+  border-top-color: transparent;
+}
+:root[data-layout="mobile"][data-theme-material~="chrome"] .rail-button:not(.active) {
+  color: var(--muted);
+}
+:root[data-layout="mobile"][data-theme-material~="chrome"] .rail-button.active {
+  background: transparent;
+  font-weight: 700;
+}
+:root[data-layout="mobile"][data-theme-material~="chrome"] .rail-button.active svg {
+  stroke-width: 2.5;
+}
+
+:root[data-theme-material~="background"] .library-stage-pager .swipe-pages-fill {
+  --playlist-toolbar-background: transparent;
+}
+
+:root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .explore-hot-board,
+:root[data-extension-theme][data-theme-material~="panel"] .search-history-strip .search-history-shortcuts > button:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .search-field:not(:focus-within),
+:root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs {
+  background: var(--material-panel);
+  border-color: transparent;
+}
+:root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs > .segmented-tab-indicator {
+  box-shadow: 0 1px 4px var(--line);
+}
+:root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs button[aria-selected="true"] {
+  color: var(--cyan);
 }

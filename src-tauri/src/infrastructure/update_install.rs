@@ -53,7 +53,8 @@ impl UpdateState {
         #[cfg(all(desktop, not(target_env = "ohos")))]
         if let Some(target) = platform.and_then(updates::desktop_target) {
             use tauri_plugin_updater::UpdaterExt;
-            for endpoint in updates::UPDATER_ENDPOINTS {
+            'check: {
+                let endpoint = updates::endpoint(platform, "updater");
                 let updater = app
                     .updater_builder()
                     .endpoints(vec![endpoint.parse().map_err(|_| "更新地址配置无效")?])
@@ -69,7 +70,7 @@ impl UpdateState {
                     .map_err(|e| e.to_string())?;
                 if let Ok(Some(mut update)) = updater.check().await {
                     let Some(build) = updates::desktop_build(&update.raw_json, target) else {
-                        continue;
+                        break 'check;
                     };
                     if !updates::allowed_download(update.download_url.as_str())
                         || update.signature.is_empty()
@@ -81,7 +82,7 @@ impl UpdateState {
                         .is_some_and(|order| order.is_gt())
                         || !updates::desktop_matches_catalog(&checked, &update.version, build)
                     {
-                        continue;
+                        break 'check;
                     }
                     update.timeout = Some(Duration::from_secs(600));
                     let release = UpdateRelease {
@@ -276,18 +277,21 @@ pub async fn app_download_update(
             let mut update = update.clone();
             let mut bytes = None;
             let original = update.download_url.to_string();
-            let mirror = if let Some(rest) =
-                original.strip_prefix("https://github.com/licpp/BiliMusic-Desktop/")
+            let mut urls = vec![original.clone()];
+            if let Some(entry) = update.raw_json["platforms"].as_object().and_then(|items| {
+                items
+                    .values()
+                    .find(|item| item["url"].as_str() == Some(original.as_str()))
+            }) && let Some(fallbacks) = entry["fallbacks"].as_array()
             {
-                format!("https://gitee.com/yoaker/BiliMusic-Desktop/{rest}")
-            } else {
-                original.replace(
-                    "https://gitee.com/yoaker/BiliMusic-Desktop/",
-                    "https://github.com/licpp/BiliMusic-Desktop/",
-                )
-            };
+                for url in fallbacks.iter().take(3).filter_map(|item| item.as_str()) {
+                    if updates::allowed_download(url) && url != original {
+                        urls.push(url.to_owned());
+                    }
+                }
+            }
             let mut last = String::new();
-            for url in [&original, &mirror] {
+            for url in &urls {
                 update.download_url = url.parse().map_err(|_| "下载地址无效")?;
                 let mut received = 0;
                 let mut last_progress = std::time::Instant::now();

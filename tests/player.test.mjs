@@ -1132,6 +1132,40 @@ test('pausing during metadata preparation cancels the pending automatic start', 
   listeners.pagehide()
 })
 
+test('a rejected desktop play and a late pause preserve the media error and retry with a fresh source', async () => {
+  for (const resume of [false, true]) {
+    const {store, audio, listeners} = setup()
+    const current = track('1')
+    const refreshes = []
+    testApi.plan = async (_track, refresh) => {
+      refreshes.push(refresh)
+      return {url: 'local://1'}
+    }
+    if (resume) {
+      await store.getState().play(current)
+      await store.getState().toggle()
+    }
+    const play = Audio.prototype.play
+    Audio.prototype.play = async function () {
+      this.error = {code: 4}
+      this.callbacks.error()
+      throw new DOMException('No supported source', 'NotSupportedError')
+    }
+    if (resume) await store.getState().toggle()
+    else await store.getState().play(current)
+    assert.equal(store.getState().error?.code, 'html_media:4')
+    audio[0].callbacks.pause()
+    assert.equal(store.getState().status, 'error')
+    Audio.prototype.play = play
+    audio[0].error = null
+    await store.getState().toggle()
+    assert.deepEqual(refreshes, [false, true])
+    assert.equal(store.getState().status, 'playing')
+    assert.equal(store.getState().error, null)
+    listeners.pagehide()
+  }
+})
+
 test('retrying automatic source resolution retains the duration policy', async () => {
   const {store, audio, listeners} = setup()
   store.getState().setResumeThreshold(600)

@@ -17,7 +17,8 @@ const mocks = {
   floatingLyrics: `export const useFloatingLyrics=selector=>selector({error:''});`,
   useBiliSubtitles: `export const useBiliSubtitles=()=>({choices:[],toggle(){},active:Boolean(globalThis.mediaLayout.captions),preferred:false,lines:globalThis.mediaLayout.captions});`,
   useAutoLyricAlignment: `export const useAutoLyricAlignment=()=>({busy:false,message:'',failed:false,openBiasEditor(){}});`,
-  useSourceTitleMetadata: `export const useSourceTitleMetadata=()=>null;`,
+  useSourceTitleMetadata: `export const useSourceTitleMetadata=()=>globalThis.mediaLayout.detail;`,
+  CommentsPanel: `import {createElement} from 'react';export const CommentsPanel=({aid})=>createElement('output',{'data-comment-aid':aid});`,
   useArtworkFit: `export const useArtworkFit=()=>({stage:{current:null},onRatio(){}});`,
   mobileAudio: `export const controlMobileAudio=async(...args)=>globalThis.mediaLayout.native?.push(args);`,
   offlinePlayback: `export const useOfflinePlayback=selector=>selector(globalThis.mediaLayout);export const isPlaybackOffline=()=>Boolean(globalThis.mediaLayout.offline);`,
@@ -39,7 +40,6 @@ for (const [module, names] of Object.entries({
   PlayingVideoReplacement: ['PlayingVideoReplacement'],
   TouchOptions: ['TouchOptions'],
   MobilePartsPage: ['MobilePartsPage'],
-  CommentsPanel: ['CommentsPanel'],
   TrackLyricsDialog: ['TrackLyricsDialog'],
   DanmakuCanvas: ['DanmakuCanvas'],
   LyricsBiasControl: ['LyricsBiasControl'],
@@ -307,7 +307,7 @@ const playbackTrack = (cid, extra = {}) => ({
 async function fullscreenFixture(platform, captions) {
   const large = platform === 'car'
   const {LyricsView, LargePlayer} = await mediaModule(platform !== 'desktop', large)
-  const dom = new JSDOM('<main></main>', {url: 'http://localhost', pretendToBeVisual: true})
+  const dom = new JSDOM('<main></main><div id="lyrics-dock-actions"></div>', {url: 'http://localhost', pretendToBeVisual: true})
   const globals = ['window', 'document', 'localStorage', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'HTMLElement', 'HTMLVideoElement', 'ResizeObserver']
   const previous = globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)])
   for (const name of globals) {
@@ -387,6 +387,23 @@ async function fullscreenFixture(platform, captions) {
       }
     }
   }
+}
+
+for (const platform of ['phone', 'desktop']) {
+  test(`${platform} comments use matching video details when the track is missing its aid`, async t => {
+    const f = await fullscreenFixture(platform)
+    t.after(() => f.cleanup())
+    const button = () => document.querySelector('[aria-label="查看评论"]')
+    assert.equal(button().disabled, true)
+    f.fixture.detail = {bvid: 'BVother', aid: 19, parts: []}
+    f.setPosition(1)
+    assert.equal(button().disabled, true)
+    f.fixture.detail = {bvid: 'BVtest', aid: 27, parts: []}
+    f.setPosition(2)
+    assert.equal(button().disabled, false)
+    fireEvent.click(button())
+    await waitFor(() => assert.ok(f.query('[data-comment-aid="27"]')))
+  })
 }
 
 test('car modes expose three stable controls and only video mounts the decoder', async t => {

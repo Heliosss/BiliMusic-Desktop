@@ -720,7 +720,7 @@
   },
   {
     "name": "mcp.serve",
-    "introducedIn": "0.6.1",
+    "introducedIn": "0.6.2",
     "risk": "high",
     "platforms": {
       "include": [

@@ -1,8 +1,8 @@
 // Declarative wire shapes shared by the SDK, host and testkit. References
 // must point backwards so construction is bounded even for malformed input.
 export const minimumApp = '0.6.0'
-export const protocols = {'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'player.queue-entries': 1}
-export const limits = {pageEntries: 200, batchBytes: 65536, unacknowledged: 4, nodes: 4096, depth: 32, icons: 64}
+export const protocols = {'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'standard-navigation': 1, 'player.queue-entries': 1}
+export const limits = {pageEntries: 200, batchBytes: 65536, unacknowledged: 4, nodes: 4096, depth: 32, icons: 64, navigationDepth: 8, navigationBytes: 131072}
 const choice = (...values) => ({values})
 const list = (items, max, min = 0) => ({items, min, max})
 const object = (required, optional = {}) => ({required, optional})

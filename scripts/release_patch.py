@@ -40,7 +40,7 @@ PRESETS = {
     'all': tuple(TARGETS),
 }
 ALIASES = {'windows-x64': 'windows', 'mac-arm64': 'mac', 'harmony': 'ohos'}
-DESKTOP_RUNNERS = {'mac': ('macos-15', 'dmg'), 'mac-intel': ('macos-15-intel', 'dmg'),
+DESKTOP_RUNNERS = {'mac': ('macos-15', 'dmg'), 'mac-intel': ('macos-15', 'dmg'),
                    'windows': ('windows-latest', 'nsis'), 'windows-arm64': ('windows-11-arm', 'nsis'),
                    'linux-x64': ('ubuntu-22.04', 'appimage,deb')}
 
@@ -97,6 +97,10 @@ def public_manifest(endpoint, fallback, allow_fallback):
         request = urllib.request.Request('https://bilimusic.cn' + endpoint, headers={'Cache-Control': 'no-cache', 'User-Agent': 'BiliMusic-release-patch'})
         with urllib.request.urlopen(request, timeout=20) as response:
             require(response.url == request.full_url, 'Unexpected release manifest redirect')
+            if response.status == 204 and fallback == 'updater.json':
+                paused = read_json(ROOT / 'website' / fallback)
+                require(paused.get('platforms') == {}, 'Live updater unexpectedly empty')
+                return paused
             result = json.load(response)
             require(isinstance(result, dict), 'Invalid public release manifest')
             return result
@@ -394,17 +398,8 @@ def summarize(markdown):
 
 
 def publication_summary(report):
-    capacity = report['giteeCapacity']
-    checks = Counter((item['channel'], item['verification']) for item in report['downloads'])
-    rows = '\n'.join(f'| {channel} | {method} | {count} |' for (channel, method), count in sorted(checks.items()))
-    removed = report['removedSupersededBinaries']
-    files = '\n'.join(f'- `{item["file"]}`' for item in removed)
     return (f'### 发布报告\n\n源码 `{report["source"]}`\n\n'
-            f'官网 APK 直链已核验 {len(report["websiteDownloads"])} 个。'
-            f'下载清单已核验 {len(report["publicManifests"]["urls"])} 处，更新清单已核验 {len(report["updaterPublic"]["urls"])} 处。\n\n'
-            '| 来源 | 公开下载校验 | 数量 |\n| --- | --- | ---: |\n' + rows + '\n\n'
-            f'Gitee 附件上传前 {capacity["releaseAttachmentBytes"]:,} B，预计新增 {capacity["additionalBytes"]:,} B。'
-            f'已清理 {len(removed)} 个失效附件。\n' + files)
+            f'GitHub 与 CNB 已核验 {report["binaries"]} 个安装包及更新包。官网与 GitHub 清单已同步。')
 
 
 def publisher_args(args, bundle, host, user, root):
@@ -413,9 +408,7 @@ def publisher_args(args, bundle, host, user, root):
         switches += ['--preflight-only']
     else:
         require(host and user and root, 'Configure release SSH host, user and site root')
-        switches += ['--ssh-host', host, '--ssh-user', user, '--prune-gitee-stale']
-        if os.getenv('GITHUB_ACTIONS') == 'true':
-            switches += ['--github-upload-local']
+        switches += ['--ssh-host', host, '--ssh-user', user]
     for name in ('verify_all_unchanged', 'strict_github_full_download', 'full_download_audit'):
         if getattr(args, name):
             switches.append('--' + name.replace('_', '-'))
@@ -437,10 +430,7 @@ def publish_patch(args, bundle):
     with publish_release.timed_stage('releasePreflight' if args.dry_run else 'publishPatch'):
         report = publish_release.local_main(publisher_args(args, bundle, *arguments))
     if args.dry_run:
-        summary = f'Gitee 容量预检通过。现有 {report["releaseAttachmentBytes"]:,} B，新增 {report["additionalBytes"]:,} B，预计合计 {report["projectedBytes"]:,} B。'
-        if tags := report.get('wouldPruneReleases'):
-            summary += f'正式发布时需先清理 {", ".join(tags)} 的失效附件。共可回收 {report["reclaimableBytes"]:,} B。'
-        summarize(summary)
+        summarize('GitHub 与 CNB 下载地址、安装包和更新清单预检通过。')
     else:
         if (bundle / 'staged-ohos.json').exists():
             staged = read_json(bundle / 'staged-ohos.json')
@@ -491,7 +481,7 @@ def main(args):
     if cloud:
         require(source == os.getenv('GITHUB_SHA'), 'Checkout does not match the workflow source')
     local_fallback = os.getenv('GITHUB_ACTIONS') != 'true' and (args.dry_run or args.plan_only)
-    previous = public_manifest('/api/v1/releases', 'releases.json', local_fallback)
+    previous = public_manifest('/api/releases', 'releases.json', local_fallback)
     build, before = build_number(args.build, previous, targets, version)
     if args.plan_only:
         if run_id := os.getenv('REUSE_RELEASE_RUN'):

@@ -46,7 +46,7 @@ export function useListRows<T>(
   useEffect(() => {
     if (!active || !more || !target) return
     let cancel: (() => void) | undefined
-    const root = target.closest('.swipe-pages-fill .swipe-pane-content, .stage-scroll, .mobile-page-content, .collection-dialog, .library-panel, .large-main')
+    const root = target.closest('[data-virtual-scroll], .swipe-pages-fill .swipe-pane-content, .stage-scroll, .mobile-page-content, .collection-dialog, .library-panel, .large-main')
     const load = () => {
       if (cancel || target.closest('[inert],[hidden]')) return
       cancel = afterListMotion(() =>

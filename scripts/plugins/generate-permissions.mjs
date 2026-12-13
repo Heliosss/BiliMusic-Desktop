@@ -4,7 +4,7 @@
 // Usage: node scripts/plugins/generate-permissions.mjs [--check] [--target-version x.y.z]
 //   --check                 Report stale artifacts instead of writing them (CI).
 //   --target-version x.y.z  Newest app version an entry may claim in introducedIn.
-//                           Defaults to the newer of the app and the SDK protocol target.
+//                           Defaults to the newer of the app and the permission development target.
 //
 // permissions.json is the only source for names, introducedIn, risk, platform
 // rules and labels. METHODS and the scope predicates stay hand-written in
@@ -13,8 +13,11 @@
 import {readFile, writeFile} from 'node:fs/promises'
 import {join, resolve} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
-import {PROTOCOL_MIN_APP, METHODS, PARAMETER_LEVEL_PERMISSIONS, PERMISSIONS as CONTRACT_PERMISSIONS} from '../../packages/plugin-sdk/contract.mjs'
+import {METHODS, PARAMETER_LEVEL_PERMISSIONS, PERMISSIONS as CONTRACT_PERMISSIONS} from '../../packages/plugin-sdk/contract.mjs'
 
+// The app version stays at the last release during development. Keep the
+// permission ceiling independent of the minimum for existing SDK features.
+const PERMISSION_TARGET = '0.6.2'
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SOURCE = 'packages/plugin-sdk/permissions.json'
 export const MODULE_OUTPUT = 'packages/plugin-sdk/permissions.mjs'
@@ -281,7 +284,7 @@ export async function loadSource(root = ROOT) {
 export async function generate({check = false, targetVersion, root = ROOT} = {}) {
   const entries = await loadSource(root)
   const app = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
-  const version = targetVersion ?? (SEMVER.test(app) && compareVersions(app, PROTOCOL_MIN_APP) < 0 ? PROTOCOL_MIN_APP : app)
+  const version = targetVersion ?? (SEMVER.test(app) && compareVersions(app, PERMISSION_TARGET) < 0 ? PERMISSION_TARGET : app)
   const problems = validateEntries(entries, {targetVersion: version})
   if (problems.length) throw new Error(`Invalid ${SOURCE}:\n- ${problems.join('\n- ')}`)
   const artifacts = renderArtifacts(entries)

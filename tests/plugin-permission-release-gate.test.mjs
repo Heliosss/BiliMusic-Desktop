@@ -61,6 +61,13 @@ test('a required permission introduced after minAppVersion is rejected', () => {
   assert.doesNotThrow(() => validatePluginEntry(pluginWith({name: 'notifications.send', required: false}, '0.5.0'), false, 'source'))
 })
 
+test('MCP registration does not backdate required permissions to the released 0.6.1 host', () => {
+  const permission = {name: 'mcp.serve'}
+  assert.throws(() => validatePluginEntry(pluginWith(permission, '0.6.1'), false, 'source'), /Invalid release permission introduced version/)
+  assert.doesNotThrow(() => validatePluginEntry(pluginWith(permission, '0.6.2'), false, 'source'))
+  assert.doesNotThrow(() => validatePluginEntry(pluginWith({...permission, required: false}, '0.6.1'), false, 'source'))
+})
+
 test('permissions that shipped in 0.4.8 stay installable from 0.4.8', () => {
   assert.doesNotThrow(() => validatePluginEntry(pluginWith({name: 'player.read', required: true}, '0.4.8'), false, 'source'))
 })

@@ -2,9 +2,9 @@ use super::plugin_platform::{PluginHost, main_window};
 use crate::{
     infrastructure::plugins::{
         blob::{
-            BlobDiagnostics, BlobError, BlobLocation, BlobMigrationReport, BlobMigrationTarget,
-            BlobSettingsOverview, BlobStorage, BlobUploadRequest, BlobUsage, BlobWrite,
-            TARGET_TOKEN_TTL_MS, now_ms, sweep_interval,
+            BlobDiagnostics, BlobError, BlobIdentity, BlobLocation, BlobMigrationReport,
+            BlobMigrationTarget, BlobSettingsOverview, BlobStorage, BlobUploadRequest, BlobUsage,
+            BlobWrite, TARGET_TOKEN_TTL_MS, now_ms, sweep_interval,
         },
         valid_plugin_id,
     },
@@ -345,6 +345,10 @@ fn failure(error: BlobError) -> PluginFailure {
         BlobError::Unsupported => {
             PluginFailure::new("storage_unsupported", "当前平台不支持 Plugin Blob 根迁移")
         }
+        BlobError::IdentityMismatch => PluginFailure::new(
+            "permission_denied",
+            "此插件 ID 的 Blob 数据属于其他发布者，请在设置中清理后再使用",
+        ),
         BlobError::Io(_) | BlobError::Database(_) => {
             PluginFailure::new("internal", "Blob 存储暂时不可用")
         }
@@ -399,6 +403,7 @@ fn blob_delete_reports_only_actual_removals_to_the_host() {
         run(
             &storage,
             "test.blob",
+            None,
             serde_json::from_value(input).unwrap(),
         )
         .unwrap()
@@ -410,6 +415,44 @@ fn blob_delete_reports_only_actual_removals_to_the_host() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[cfg(test)]
+#[test]
+fn blob_ipc_denies_data_recorded_under_another_publisher() {
+    let root = std::env::temp_dir().join(format!("bilimusic-blob-ipc-{}", uuid::Uuid::new_v4()));
+    let storage = BlobStorage::at(&root);
+    storage.initialize().unwrap();
+    let alice = BlobIdentity {
+        publisher: "alice".into(),
+        key_id: Some("catalog-key".into()),
+    };
+    let bob = BlobIdentity {
+        publisher: "bob".into(),
+        key_id: Some("catalog-key".into()),
+    };
+    let apply = |identity, input| {
+        run(
+            &storage,
+            "test.blob",
+            identity,
+            serde_json::from_value(input).unwrap(),
+        )
+    };
+    apply(
+        Some(&alice),
+        json!({"kind":"put","key":"art","bytes":"AQ=="}),
+    )
+    .unwrap();
+    let denied = apply(Some(&bob), json!({"kind":"get","key":"art","offset":0})).unwrap_err();
+    assert_eq!(denied.code, "permission_denied");
+    // The owner and the settings surface still see the object.
+    assert_eq!(
+        apply(Some(&alice), json!({"kind":"stat","key":"art"})).unwrap()["sizeBytes"],
+        json!(1)
+    );
+    assert_eq!(storage.usage("test.blob").unwrap().object_count, 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 fn permission_denied() -> PluginFailure {
     PluginFailure::new("permission_denied", "插件未获授 Blob 存储权限")
 }
@@ -417,8 +460,27 @@ fn permission_denied() -> PluginFailure {
 fn run(
     storage: &BlobStorage,
     plugin: &str,
+    identity: Option<&BlobIdentity>,
     operation: BlobOperation,
 ) -> Result<Value, PluginFailure> {
+    // Retained data recorded under another publisher stays on disk for the
+    // settings page, but this instance may not read or overwrite it. A
+    // mutation also claims legacy rows that predate publisher isolation.
+    let mutating = matches!(
+        &operation,
+        BlobOperation::Put { .. }
+            | BlobOperation::Delete { .. }
+            | BlobOperation::CreateUpload { .. }
+            | BlobOperation::WriteUpload { .. }
+            | BlobOperation::FinishUpload { .. }
+    );
+    if mutating {
+        storage.mount_for_write(plugin, identity).map_err(failure)?;
+    } else {
+        storage.mount(plugin, identity).map_err(failure)?;
+    }
+    let publisher = identity.map(|identity| identity.publisher.as_str());
+    let key_id = identity.and_then(|identity| identity.key_id.as_deref());
     match operation {
         BlobOperation::Put {
             key,
@@ -437,8 +499,8 @@ fn run(
             let meta = storage
                 .put(
                     plugin,
-                    None,
-                    None,
+                    publisher,
+                    key_id,
                     BlobWrite {
                         key: &key,
                         bytes: &bytes,
@@ -534,7 +596,7 @@ fn run(
         }
         BlobOperation::FinishUpload { upload_id } => {
             let meta = storage
-                .finish_upload(plugin, None, None, &upload_id)
+                .finish_upload(plugin, publisher, key_id, &upload_id)
                 .map_err(failure)?;
             serde_json::to_value(meta).map_err(|_| failure(BlobError::Invalid))
         }
@@ -659,7 +721,7 @@ pub async fn plugin_blob(
     }
     let plugin = owner.id.clone();
     let storage = blobs.storage()?;
-    run(&storage, &plugin, operation)
+    run(&storage, &plugin, owner.blob_identity(), operation)
 }
 
 /// Current Blob location for the settings page. Reading does not initialize

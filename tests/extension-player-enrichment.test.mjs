@@ -244,3 +244,32 @@ test('catalog.resolve accepts the same bare IDs and Bilibili link shapes', async
   }
   for (const url of ['BV123456789', 'https://bilibili.com/video/BV1234567890 extra', '//bilibili.com/video/BV1234567890', 'https://evil.test/bilibili.com/video/BV1234567890', 'HTTPS://bilibili.com/video/BV1234567890']) await assert.rejects(resolve(url), {code: 'invalid_argument'}, url)
 })
+
+test('cloud, playlist, and listening history evidence uses only the declared record ID and the issuing connection', async () => {
+  const session = new PluginSession('app', {id: 'test.author'}, [])
+  const ref = session.handle('connection', {provider: 'netease'})
+  const other = session.handle('connection', {provider: 'netease'})
+  const track = {id: 'video'}
+  const song = {id: 42, name: 'Source', ar: [{name: 'Band'}], al: {name: 'Album'}, dt: 190000}
+  const issue = (recordId, connection = ref) => issueEnrichment(session, track, {provider: 'netease', connection, recordId}, {title: 'Source', artists: ['Band']})
+  for (const [route, data, id] of [
+    ['cloud-songs', {data: [{id: 1, songId: 2, simpleSong: song}]}, '42'],
+    ['cloud-songs', {data: [{id: 1, songId: 43, songName: 'Source', artist: 'Band', album: 'Album'}]}, '43'],
+    ['playlist-detail', {playlist: {tracks: [{...song, id: 44}]}}, '44'],
+    ['recent-songs', {weekData: [], allData: [{song: {...song, id: 45}}]}, '45'],
+    ['search', {result: {songs: [{...song, id: 46}]}}, '46'],
+    ['cloud-songs', {data: [{simpleSong: {id: 47, name: 'Source', ar: [], al: {name: ' '}}, artist: 'Band', album: 'Album'}]}, '47'],
+    ['cloud-songs', {data: [{simpleSong: {id: null, name: ' ', ar: [{name: ''}], artists: [{}], album: {name: ''}}, songId: 48, songName: 'Source', artist: 'Band', album: 'Album'}]}, '48'],
+    ['cloud-songs', {data: [{simpleSong: {...song, id: 49}, songId: 3, artist: 'Other', album: 'Other'}]}, '49']
+  ]) {
+    rememberExternalSongs(session, ref, 'netease', data, applicationRoutes.get('netease.' + route).musicRecords)
+    const proof = await issue(id)
+    const entry = session.read('enrichment', proof.enrichmentEvidence)
+    assert.equal(entry.song.songId, id)
+    assert.equal(entry.song.album, 'Album')
+    assert.deepEqual(entry.song.artists, ['Band'])
+    assert.deepEqual(await issue(id, other), {})
+  }
+  assert.deepEqual(await issue('1'), {})
+  assert.deepEqual(await issue('2'), {})
+})

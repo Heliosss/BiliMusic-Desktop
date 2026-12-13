@@ -1,3 +1,4 @@
+import {artworkKey, createArtworkCache, type Decoded, type ReleaseArtwork} from './artworkCache'
 // Source handles are created by the host. No URL or credential is accepted
 // from a component. A consumer can detach without cancelling other readers.
 export type ArtworkSource = {
@@ -10,13 +11,15 @@ export type ArtworkSource = {
   check: () => void
   read: (signal: AbortSignal) => Promise<Blob>
 }
-type Subscriber = {visible: boolean; accept: (url: string, release: () => void) => void; failure: () => void}
+type Subscriber = {visible: boolean; accept: (url: string, release: ReleaseArtwork) => void; failure: () => void}
 type Job = {key: string; source: ArtworkSource; subscribers: Set<Subscriber>; controller: AbortController; running: boolean}
-type Decoded = {url: string; cost: number; dispose: () => void}
 async function decode(blob: Blob, signal: AbortSignal): Promise<Decoded> {
   const url = URL.createObjectURL(blob)
   const image = new Image()
-  const dispose = () => URL.revokeObjectURL(url)
+  const dispose = () => {
+    image.removeAttribute('src')
+    URL.revokeObjectURL(url)
+  }
   let cancel: () => void
   const abort = () => {
     image.removeAttribute('src')
@@ -48,10 +51,10 @@ async function decode(blob: Blob, signal: AbortSignal): Promise<Decoded> {
 export function createArtworkQueue(decodeImage = decode) {
   const jobs = new Map<string, Job>()
   const counts = new Map<string, number>()
-  const retained = new Map<string, number>()
+  const cache = createArtworkCache()
   let scheduled = false,
     active = 0,
-    bytes = 0,
+    hits = 0,
     merged = 0,
     aborted = 0
   function schedule() {
@@ -81,27 +84,20 @@ export function createArtworkQueue(decodeImage = decode) {
     if (job.controller.signal.aborted || job.source.signal.aborted) throw new Error('artwork released')
     job.source.check()
   }
-  function deliver(job: Job, image: Decoded) {
-    const owner = job.source.instance
-    const charge = (retained.get(owner) ?? 0) + image.cost
-    if (charge > 16 * 1024 * 1024 || bytes + image.cost > 64 * 1024 * 1024) throw new Error('artwork memory limit')
-    retained.set(owner, charge)
-    bytes += image.cost
-    let refs = job.subscribers.size
-    for (const subscriber of job.subscribers) {
-      let released = false
-      subscriber.accept(image.url, () => {
-        if (released) return
-        released = true
-        if (--refs === 0) {
-          const balance = (retained.get(owner) ?? 0) - image.cost
-          if (balance > 0) retained.set(owner, balance)
-          else retained.delete(owner)
-          bytes -= image.cost
-          image.dispose()
-        }
-      })
+  // Called from useLayoutEffect before the first paint, and again if a
+  // subscriber becomes visible after another row has finished decoding.
+  function reuse(source: ArtworkSource, item: Subscriber) {
+    const entry = cache.lookup(source)
+    if (!entry) return false
+    try {
+      source.check()
+    } catch {
+      entry.evict()
+      return false
     }
+    hits++
+    item.accept(entry.image.url, cache.borrow(entry))
+    return true
   }
   async function run(job: Job) {
     const {source, controller} = job
@@ -112,7 +108,9 @@ export function createArtworkQueue(decodeImage = decode) {
       check(job)
       image = await decodeImage(blob, controller.signal)
       check(job)
-      deliver(job, image)
+      const entry = cache.store(source, image)
+      image = undefined
+      for (const subscriber of job.subscribers) subscriber.accept(entry.image.url, cache.borrow(entry))
     } catch {
       image?.dispose()
       for (const subscriber of job.subscribers) subscriber.failure()
@@ -134,7 +132,8 @@ export function createArtworkQueue(decodeImage = decode) {
     schedule()
   }
   function subscribe(source: ArtworkSource, item: Subscriber) {
-    const key = JSON.stringify([source.plugin, source.instance, source.identity, source.revision, source.size])
+    if (reuse(source, item)) return () => undefined
+    const key = artworkKey(source)
     let job = jobs.get(key)
     if (!job) {
       job = {key, source, controller: new AbortController(), subscribers: new Set(), running: false}
@@ -150,6 +149,6 @@ export function createArtworkQueue(decodeImage = decode) {
       job.controller.abort()
     }
   }
-  return {subscribe, stats: () => ({active, waiting: [...jobs.values()].filter(x => !x.running).length, bytes, merged, aborted})}
+  return {subscribe, reuse, has: (source: ArtworkSource) => !!cache.lookup(source), stats: () => ({active, waiting: [...jobs.values()].filter(x => !x.running).length, ...cache.stats(), hits, merged, aborted})}
 }
 export const artworkQueue = createArtworkQueue()

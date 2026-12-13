@@ -241,6 +241,7 @@ impl Lookup<'_> {
             )
             .await?;
             let mut inspected = 0;
+            let mut evaluated = false;
             for hit in list.as_array().ok_or_else(unavailable)? {
                 let id = hit["bvid"].as_str().ok_or_else(unavailable)?;
                 if !seen.insert(id.to_owned()) {
@@ -255,18 +256,23 @@ impl Lookup<'_> {
                     Err(error) => return Err(error),
                 };
                 details.push(json!({"detail":detail,"hit":hit}));
-                if inspected >= 3 {
-                    best=rank(json!({"op":"choose","input":input,"details":details,"affinities":affinities})).await?;
-                    if !best.is_null() {
+                evaluated = inspected >= 3 || (details.len() == 1 && hit["decisive"] == true);
+                if evaluated {
+                    best = rank(json!({"op":"choose","input":input,"details":details,"affinities":affinities})).await?;
+                    if best["decisive"] == true {
+                        return Ok(best["track"].take());
+                    }
+                    if inspected >= 3 && !best.is_null() {
                         break;
                     }
                 }
             }
-            if inspected < 3 {
+            // Always evaluate the final set, including when the last BV disappeared.
+            if !evaluated {
                 best = rank(
                     json!({"op":"choose","input":input,"details":details,"affinities":affinities}),
                 )
-                .await?
+                .await?;
             }
             if best["popular"] == true {
                 break;

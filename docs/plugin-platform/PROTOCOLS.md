@@ -8,6 +8,7 @@
 | bilimusic.content.browse | 1 |
 | bilimusic.content.resolve | 1 |
 | standard-ui | 1 |
+| standard-navigation | 1 |
 | player.queue-entries | 1 |
 
 | 组件 | 属性 | 事件 | 子节点 | 依赖 |
@@ -34,6 +35,8 @@
 - nodes　4096
 - depth　32
 - icons　64
+- navigationDepth　8
+- navigationBytes　131072
 
 ## 消息类型
 

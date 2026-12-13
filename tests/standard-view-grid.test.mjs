@@ -11,7 +11,7 @@ const {cleanup, render} = require('@testing-library/react')
 
 const {StandardView} = await loadComponent('src/features/plugins/StandardView.tsx', {
   react: require('react'),
-  './standardPages': {useStandardPages: () => []},
+  './standardPages': {useStandardPages: () => [], isDetailHeader: () => false},
   './ContentList': {ContentList: () => null},
   '../../shared/ActionMenu': {ActionMenu: () => null},
   '../../shared/ListSkeleton': {ListSkeleton: () => null},
@@ -30,6 +30,7 @@ function page(props) {
   return {
     id: 1,
     declaration: {id: 'grid', title: '网格测试', renderer: 'standard', registration: 'view'},
+    inputKey: id => id,
     memory: {input: new Map()},
     status: () => ({loading: false, error: false}),
     event: async () => {},

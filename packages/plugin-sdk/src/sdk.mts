@@ -140,6 +140,10 @@ export type ErrorCode =
   | 'timeout'
   | 'internal'
 export type CapabilityReason = 'platform_excluded' | 'implementation_missing' | 'webview_incompatible' | 'permission_required' | 'system_permission_required' | 'device_missing' | 'session_required'
+// `network.serve` is a reserved post-v0 capability, not a PermissionName: the
+// host owns the listener, so plugins only read this marker and cannot request it.
+export type NetworkServeCapability = {loopback: boolean; lan: boolean; public: boolean; reserved: readonly string[]}
+export type HostCapabilities = Partial<Record<PermissionName, {granted: boolean; available: boolean; reason?: CapabilityReason}>> & {'network.serve'?: NetworkServeCapability}
 export type {PermissionName}
 
 export interface CallOptions {
@@ -305,10 +309,7 @@ export type LogEntry = {level: LogLevel; event: string; fields?: Record<string, 
 
 export interface Sdk {
   readonly host: {
-    getInfo: Async<
-      [],
-      {platform: Platform; appVersion: string; hostApiVersion: number; locale: string; protocols?: Record<string, number>; components?: string[]; features?: string[]; capabilities: Partial<Record<PermissionName, {granted: boolean; available: boolean; reason?: CapabilityReason}>>; limits: Record<string, number>}
-    >
+    getInfo: Async<[], {platform: Platform; appVersion: string; hostApiVersion: number; locale: string; protocols?: Record<string, number>; components?: string[]; features?: string[]; capabilities: HostCapabilities; limits: Record<string, number>}>
     requestPermission: Async<[name: PermissionName], 'granted' | 'denied'>
     on: EventSubscriber<{permissionChanged: {name: PermissionName; granted: boolean; available: boolean; reason?: CapabilityReason}}>
   }

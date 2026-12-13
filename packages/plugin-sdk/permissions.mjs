@@ -80,7 +80,7 @@ export const INTRODUCED_IN = Object.freeze({
   'extensions.provide': '0.4.8',
   'extensions.call': '0.4.8',
   'storage.blob': '0.6.0',
-  'mcp.serve': '0.6.1'
+  'mcp.serve': '0.6.2'
 })
 
 export const platformRules = Object.freeze({

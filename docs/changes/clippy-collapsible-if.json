@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "折叠下载回退的平台匹配分支，恢复主分支 clippy 检查。",
+  "detail": "0.6.1 的下载回退匹配写成嵌套 if let，clippy collapsible_if 在 CI 的 -D warnings 下失败；改用 let 链保持同一行为。",
+  "pr": 182
+}

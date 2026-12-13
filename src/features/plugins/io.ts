@@ -11,7 +11,7 @@ import {FILE_CHUNK_BYTES} from '../../../packages/plugin-sdk/contract.mjs'
 import {checkCall, confirm, failure, integer, list, PluginCallError, record, requireAction, string, type Call, type PluginSession} from './context'
 import type {Handler} from './music'
 import {rememberExternalSongs} from './externalEvidence'
-import {applicationRoutes, dataAt, localReadArguments, projectReadOnlyData} from './serviceRoutes'
+import {applicationRoutes, dataAt, localReadArguments, projectReadOnlyData, validateRemoteRead} from './serviceRoutes'
 import {requestNeteaseLogin, requestPluginFiles, requestServiceSecret, showAudioSampling} from './workspace'
 import {fileExtensions, matchesExtension} from './fileTypes'
 
@@ -551,13 +551,16 @@ export const ioHandlers: Record<string, Handler> = {
     }
     if ((connection && connection.provider !== operation.provider) || (operation.kind !== 'public' && !connection)) failure('auth_required', '请先连接对应服务账号')
 
-    const query = input.query ? record(input.query) : {}
+    const query = input.query === undefined ? {} : record(input.query)
+    const params = input.params === undefined ? {} : record(input.params)
+    if (input.body !== undefined) failure('permission_denied', '内置只读服务不接受请求体')
     const check = () => {
       session.check()
       checkCall(call)
       if (connectionRef) session.read('connection', connectionRef)
     }
-    if (operation.kind === 'local' && connection && connectionRef) {
+    if (operation.kind === 'local') {
+      if (!connection || !connectionRef || Object.keys(params).length) failure('permission_denied', '本地数据不支持该参数')
       const args = localReadArguments(operation, query, connection.uid)
       check()
       if (query.selectionOnly === true) return {status: 200, data: {selected: localStorage.getItem(operation.selectionKey) === connection.uid}}
@@ -569,8 +572,17 @@ export const ioHandlers: Record<string, Handler> = {
       return {status: 200, data}
     }
 
-    const result = await invoke<{status: number; data: unknown}>('extension_service', {route, page: query.page, session: connection?.session, sourceId: connection?.uid, credential: connection?.credential})
+    validateRemoteRead(operation, params, query)
     check()
+    const result = await invoke<{status: number; data: unknown}>('extension_service', {
+      request: call.request,
+      route,
+      params,
+      page: query.page,
+      session: connection?.session,
+      sourceId: connection?.uid,
+      credential: connection?.credential
+    }).finally(check)
     if (connectionRef && operation.musicRecords) rememberExternalSongs(session, connectionRef, operation.provider, result.data, operation.musicRecords)
     return result
   },

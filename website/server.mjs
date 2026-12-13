@@ -9,8 +9,8 @@ import {HttpError} from './validation.mjs'
 import {admitFeedbackRequest, initializeFeedbackSubmissions, readFeedbackLookup, readFeedbackSubmission, saveFeedback} from './feedback-submission.mjs'
 import {createFeedbackAdmin, initializeFeedbackAdmin} from './feedback-admin.mjs'
 import {admitFeedbackFollowUp, admitFeedbackLookup, admitFeedbackResolution, admitFeedbackUpdateLookup, confirmFeedbackResolution, initializeFeedbackTracking, lookupFeedback, lookupFeedbackUpdates, readFeedbackFollowUp, removeExpiredFeedback, saveFeedbackFollowUp} from './feedback-tracking.mjs'
-import {updaterManifest, validateUpdateDownload} from './updater.mjs'
-import {releases, resolveDownload} from './releases.mjs'
+import {updaterManifest, clientUpdatePath, updateRoute, validateUpdateDownload} from './updater.mjs'
+import {releases, websiteDownloads, resolveDownload} from './releases.mjs'
 import {createContributorsService, isGitHubLogin} from './contributors.mjs'
 import {apkDownloadPath, apkDownloadPrefix, serveApk} from './apk-downloads.mjs'
 import {initializeDownloadStats, recordDownload, getDownloadStats} from './downloads.mjs'
@@ -89,6 +89,12 @@ const mime = {
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8'
 }
+const legacy = await readFile('/runtime/legacy-v1.json', 'utf8')
+  .then(JSON.parse)
+  .catch(err => {
+    if (err.code !== 'ENOENT') throw err
+    return null
+  })
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
@@ -106,6 +112,15 @@ const server = http.createServer(async (req, res) => {
     if (!lexiconFile && /^\/music-lexicon(?:[/\\]|$)/.test(rawPath)) throw new HttpError(404, '页面不存在。')
     // Versioned API leaves room for future account/sync services; retain original paths for existing clients.
     const path = new URL(req.url, 'http://localhost').pathname.replace(/^\/api\/v1(?=\/)/, '/api')
+    const route = rawPath.startsWith('/api/v1/updates/') ? rawPath : clientUpdatePath(req.url)
+    if ((req.method === 'GET' || req.method === 'HEAD') && route) {
+      const result = updateRoute(route, releases, route.includes('/updater') ? updaterManifest() : null)
+      if (result && !result.location) return json(200, result)
+      res.writeHead(result ? 302 : 204, {'Cache-Control': 'no-store', ...(result ? {Location: result.location} : {})})
+      return res.end()
+    }
+    if (legacy && req.method === 'GET' && rawPath === '/api/v1/releases') return json(200, legacy.releases)
+    if (legacy && req.method === 'GET' && rawPath === '/api/v1/updater') return json(200, legacy.updater)
     if (path === '/api/feedback') return json(404, {message: '页面不存在。'})
     if (await handleFeedbackAdmin(req, res, path, json)) return
     if (req.method === 'GET' && path === '/api/policy') return json(200, policy)
@@ -158,6 +173,7 @@ const server = http.createServer(async (req, res) => {
       }
       return json(200, {recorded})
     }
+    if (req.method === 'GET' && path === '/api/downloads') return json(200, websiteDownloads)
     if (req.method === 'GET' && path === '/api/releases') return json(200, releases)
     if (req.method === 'GET' && path === '/api/contributors') return json(200, contributors.getList(), 'public, max-age=300')
     const avatarLogin = /^\/api\/contributors\/([^/]+)\/avatar$/.exec(path)?.[1]
@@ -227,7 +243,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         throw new HttpError(400, '请求格式不正确。')
       }
-      const download = resolveDownload(body, policy.version)
+      const download = resolveDownload(body, policy.version, websiteDownloads)
       let downloadStats
       // Stats are best-effort; a database outage must not prevent installation.
       if (pool) {
