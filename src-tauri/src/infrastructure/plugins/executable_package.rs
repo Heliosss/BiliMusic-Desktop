@@ -26,8 +26,11 @@ pub(super) fn platform_permissions(platform: Platform) -> Vec<&'static str> {
 }
 
 pub(super) fn platform_permission(name: &str, platform: Platform) -> bool {
-    // The static matrix comes from `permissions.json`; only the Android page
-    // capability depends on runtime state, so it stays in this wrapper.
+    // Registration alone does not make a permission installable or grantable.
+    // Remove this gate when the host implements the MCP service.
+    if name == "mcp.serve" {
+        return false;
+    }
     #[cfg(target_os = "android")]
     if name == "views.open" && !crate::plugin_runtime::android_pages_supported() {
         return false;
@@ -891,6 +894,26 @@ mod tests {
         })
     }
 
+    #[test]
+    fn mcp_registration_does_not_enable_installation_or_grants() {
+        let mut release: DesktopRelease = serde_json::from_value(json!({
+            "format": "bmplugin/1", "hostApiVersion": 2, "version": "1.0.0",
+            "minAppVersion": "0.6.2", "platforms": ["macos"],
+            "permissions": [{"name": "mcp.serve"}],
+            "changelog": ["test"], "sha256": "1".repeat(64), "size": 100
+        }))
+        .unwrap();
+        let version = Version::new(0, 6, 2);
+        let platform = Platform::Macos;
+        assert!(release.valid());
+        assert!(!release.compatible(platform, &version, None));
+        assert!(!super::platform_permissions(platform).contains(&"mcp.serve"));
+        release.permissions[0]["required"] = json!(false);
+        assert!(release.compatible(platform, &version, None));
+        let requests = release.permission_requests().unwrap();
+        assert!(!requests[0].supported(platform));
+    }
+
     // The Android WebView capability is runtime state, so the equality only
     // holds where that branch is compiled out.
     #[cfg(not(target_os = "android"))]
@@ -908,7 +931,8 @@ mod tests {
             ] {
                 assert_eq!(
                     platform_permission(permission, platform),
-                    crate::infrastructure::plugins::permissions_generated::static_platform_permission(permission, platform),
+                    *permission != "mcp.serve"
+                        && crate::infrastructure::plugins::permissions_generated::static_platform_permission(permission, platform),
                     "{permission}"
                 );
             }

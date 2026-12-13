@@ -371,7 +371,7 @@ function PluginDetailPage({entry, installed, snapshot, display, stats, busy, err
                       />
                       {pluginPermissionLabel(permission)}
                     </label>
-                    {!supported ? <small>{(permission.name === 'views.open' && webViewDetail) || '当前设备暂不支持'}</small> : permission.required !== false && <small>运行所需</small>}
+                    {!supported ? <small>{(permission.name === 'views.open' && webViewDetail) || (permission.name === 'mcp.serve' && 'MCP 服务尚未在当前版本提供') || '当前设备暂不支持'}</small> : permission.required !== false && <small>运行所需</small>}
                   </li>
                 )
               })}

@@ -79,6 +79,9 @@ test('only missing required capabilities that apply to the current platform prev
   const required = {name: 'files.read'}
   const version = {...release('1.0.0', ['ios', 'macos']), format: 'bmplugin/1', hostApiVersion: 1}
   const plugin = permissions => ({...entry, releases: [{...version, permissions}]})
+  const mcp = {...mobile, appVersion: '0.6.2', executablePermissions: ['mcp.serve']}
+  assert.equal(pluginReleases(mcp, plugin([{name: 'mcp.serve'}])).incompatible, 'capability')
+  assert.equal(pluginReleases(mcp, plugin([{name: 'mcp.serve', required: false}])).installable?.version, '1.0.0')
   const result = pluginReleases(mobile, plugin([required]))
   assert.equal(result.installable, undefined)
   assert.equal(result.incompatible, 'capability')
@@ -106,6 +109,9 @@ test('a required page selects a compatible signed release using only the active 
   assert.deepEqual(pluginCapability(device, {name: 'views.contribute'}, optional, false), {available: true, granted: false, reason: 'permission_required'})
   assert.equal(pluginCapability(device, {name: 'files.write'}, optional, false).reason, 'implementation_missing')
   assert.equal(pluginCapability(device, {name: 'files.write', platforms: ['macos']}, optional, false).reason, 'platform_excluded')
+  const mcp = {...device, executablePermissions: [...device.executablePermissions, 'mcp.serve']}
+  assert.equal(supportsPluginPermission(mcp, 'mcp.serve', optional), false)
+  assert.deepEqual(pluginCapability(mcp, {name: 'mcp.serve'}, optional, true), {available: false, granted: false, reason: 'implementation_missing'})
 })
 
 test('file-style catalog releases cannot be installed on any supported platform', () => {

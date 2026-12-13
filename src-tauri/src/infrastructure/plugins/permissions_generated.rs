@@ -38,6 +38,7 @@ pub(super) const PERMISSIONS: &[&str] = &[
     "extensions.provide",
     "extensions.call",
     "storage.blob",
+    "mcp.serve",
 ];
 
 const ALL_PLATFORMS: &[Platform] = &[

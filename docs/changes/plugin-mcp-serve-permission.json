@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "为插件清单登记 mcp.serve 权限，统一市场和宿主的可用性判断。",
+  "detail": "权限登记目标为 0.6.2。服务实现前返回 implementation_missing，必需该权限的版本不可安装，可选权限不授予。关联 #85、#131。",
+  "pr": 181
+}

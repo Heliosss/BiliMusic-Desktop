@@ -327,6 +327,9 @@ function missingPluginCapability(snapshot: PluginSnapshot | undefined, name: str
   if (snapshot?.executableHost === false) return 'implementation_missing'
   if (name === 'views.open' && offersStandardPage(requirements)) return
   if (name === 'views.open' && snapshot && !meetsWebViewMinimum(snapshot.webViewVersion, requirements?.minWebView?.[snapshot.platform])) return 'webview_incompatible'
+  // The MCP listener lands with MCP-04; until then a declared `mcp.serve`
+  // permission is registered but not implemented, so plugins can degrade.
+  if (name === 'mcp.serve') return 'implementation_missing'
   if (snapshot?.executablePermissions && !snapshot.executablePermissions.includes(name)) return 'implementation_missing'
 }
 
