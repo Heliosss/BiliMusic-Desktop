@@ -8,7 +8,7 @@ export function MyView({onOpenExtensions, onOpenPluginSettings, loginRequested}:
   return (
     <section className="my-view">
       <AccountControl expanded openRequest={Number(loginRequested)} />
-      <button type="button" className="settings-card settings-navigation settings-statistics-entry" onClick={() => setStatisticsOpen(true)}>
+      <button type="button" className="settings-card settings-navigation settings-statistics-entry" data-material-role="surface" onClick={() => setStatisticsOpen(true)}>
         <span className="settings-icon">
           <ChartNoAxesColumn size={20} />
         </span>

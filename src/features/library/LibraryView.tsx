@@ -348,6 +348,7 @@ export function LibraryView({
                 <article
                   {...measure}
                   data-row-id={track.id}
+                  data-material-role="row"
                   className={selection.selecting ? 'library-track selecting' : 'library-track playing-row'}
                   {...organizer.rowProps(track.id)}
                   data-offline-unavailable={unavailable || undefined}

@@ -125,6 +125,7 @@ function surfaceErrors(entry, registry) {
 export function controlErrors(surfaces, registry) {
   const issues = []
   for (const [id, control] of Object.entries(registry)) {
+    if (!['host', 'surface', 'chrome', 'canvas', 'row', 'control', 'overlay'].includes(control.materialRole)) issues.push('Missing material role for ' + id)
     for (const path of [control.source, control.example]) if (!path || !existsSync(path)) issues.push('Missing ' + id + ' reference ' + path)
   }
   return issues.concat(surfaces.flatMap(entry => surfaceErrors(entry, registry)))

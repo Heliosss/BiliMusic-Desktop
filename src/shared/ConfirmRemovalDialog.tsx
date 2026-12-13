@@ -37,7 +37,7 @@ export function ConfirmRemovalDialog({title, confirmLabel, onClose, onConfirm, c
     }
   }
   return (
-    <CollectionDialog title={title} mobileSheet canClose={canClose} onClose={onClose} className="confirm-removal-dialog">
+    <CollectionDialog trusted title={title} mobileSheet canClose={canClose} onClose={onClose} className="confirm-removal-dialog">
       <p>{children}</p>
       {error && (
         <p className="inline-error" role="alert">

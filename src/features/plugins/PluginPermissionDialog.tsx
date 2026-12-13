@@ -19,6 +19,7 @@ export function PluginPermissionDialog() {
   const canChoose = request.action !== 'grant' && request.permissions.some(permission => permission.required === false)
   return (
     <CollectionDialog
+      trusted
       title="授权插件"
       stacked
       className="plugin-permission-consent"

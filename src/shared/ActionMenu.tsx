@@ -134,6 +134,7 @@ export function ActionMenu({
             <div className={isSheet ? 'action-sheet-scrim' : `action-menu-no-scrim${floating ? ' action-menu-floating-scrim' : ''}`} role="presentation" onClick={close} />
             <div
               ref={menu}
+              data-material-role="overlay"
               data-overflow-panel
               data-touch-sheet={touch || undefined}
               className={`action-menu-panel ${panelClassName} ${isSheet ? 'action-menu-sheet' : ''}${floating ? ' action-menu-floating-panel' : ''}`}

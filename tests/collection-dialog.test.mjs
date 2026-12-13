@@ -6,6 +6,7 @@ import {componentHooks, loadComponent} from './helpers/component-fixture.mjs'
 const hooks = componentHooks()
 const {CollectionDialog} = await loadComponent('src/shared/CollectionDialog.tsx', {
   react: hooks.react,
+  './trustedSurface': {TrustedSurface: {Provider: 'provider'}},
   'react-dom': {createPortal: node => node},
   './useCompactLayout': {useCompactLayout: () => false},
   './icons': {X: 'svg'}
@@ -43,7 +44,7 @@ function fixture(t, {canClose, onClose, reduced = false}) {
     hooks.commit()
     return tree
   }
-  const clickClose = tree => tree.props.children.props.children[1].props.children[1].props.onClick()
+  const clickClose = tree => tree.props.children.props.children.props.children[1].props.children[1].props.onClick()
   return {root, render, clickClose}
 }
 

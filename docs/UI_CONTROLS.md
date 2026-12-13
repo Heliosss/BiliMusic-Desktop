@@ -19,3 +19,9 @@
 公共颜色、字号、间距、圆角、触控尺寸、层级和动效在 `src/styles/global.css` 定义。业务组件使用局部选择器或 CSS Modules。插件通过 `workspace.getAppearance()` 和 `appearanceChanged` 读取公开变量，包括 `--font-body`、`--font-control`、`--text-scale`、`--space-xs` 至 `--space-lg`、`--radius-control`、`--radius-panel`、`--control-height` 及 `--motion-feedback`、`--motion-panel`。减少动效模式下两个时长都为 `0ms`。
 
 执行 `npm run check:ui -- --surface library`。浏览器用 80 条记录驱动真实列表，等待末项挂载后测量中点和末尾。查看 `artifacts/ui-plugin/check/library.json` 和同目录截图。工具栏偏移上限为 1 CSS 像素。执行 `npm run check:ui -- --all` 核对所有入口，再用 `npm test` 覆盖菜单去重、元数据编辑和快捷键。Chromium 66 的车机检查由 Linux 工作流执行。
+
+## 材质归属
+
+公共控件在注册表的 `materialRole` 声明绘制角色。复用共享组件时沿用其角色，手绘区域只给负责绘制的容器标记 `data-material-role`。无独立底板的组件使用 `host`。不要在子组件重复绘制或自定义 `--bm-*`。材质不设置布局、文字透明度、触摸区域或焦点轮廓。角色与状态见[材质文档](plugin-platform/THEME_MATERIALS.md)。
+
+普通弹层使用共享 Frame。涉及授权、登录、安装和删除的对话框通过 `CollectionDialog trusted` 保留系统字体和图标。自定义 Portal 需要同时使用 `TrustedSurface.Provider` 和 `data-host-trusted`。Storybook 的 Tools 提供 Glass、Flat 和默认主题。新增组件检查普通、窄屏、触屏与键盘状态。

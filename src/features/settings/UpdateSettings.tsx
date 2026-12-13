@@ -94,7 +94,7 @@ export function UpdateSettings({large = false}: {readonly large?: boolean}) {
             <UpdateConfirmation release={confirmation} onConfirm={acceptUpdate} onClose={closeConfirmation} />
           </LargeDialog>
         ) : (
-          <CollectionDialog title="更新内容" className="update-confirm-dialog" mobileSheet onClose={closeConfirmation}>
+          <CollectionDialog trusted title="更新内容" className="update-confirm-dialog" mobileSheet onClose={closeConfirmation}>
             <UpdateConfirmation release={confirmation} onConfirm={acceptUpdate} onClose={closeConfirmation} />
           </CollectionDialog>
         ))}

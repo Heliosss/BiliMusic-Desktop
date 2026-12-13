@@ -528,7 +528,7 @@ test('appearance only renders a plugin theme picker when installed theme declara
   for (const large of [false, true]) {
     const html = renderToStaticMarkup(createElement(PluginThemeSetting, {large}))
     assert.match(html, /插件主题/)
-    assert.match(html, /^<details class="[^"]+">(<summary )/)
+    assert.match(html, /^<details class="[^"]+" data-host-trusted="">(<summary )/)
     assert.equal(html.includes('large-setting-row'), large)
     assert.doesNotMatch(html, /<button|role="combobox"/)
     assert.match(html, /data-focus="settings-plugin-theme"/)
@@ -754,4 +754,29 @@ test('the themed canvas and toolbars use a continuous background during startup 
   assert.doesNotMatch(css, /\.playlist-sticky-toolbar\s*\{[^}]*position:\s*static/)
   const toolbar = await readFile('src/styles/list-toolbar.css', 'utf8')
   assert.match(toolbar, /\.playlist-sticky-toolbar[^{}]*\{[^}]*position:sticky;[^}]*background:var\(--playlist-toolbar-background,var\(--base\)\)/)
+})
+
+test('recipe replacement is atomic and reset removes all role and trusted tokens', async () => {
+  const {root, properties, document: doc} = bootFixture()
+  const theme = createExtensionTheme(root, doc)
+  const document = JSON.parse(await readFile('docs/plugin-platform/examples/material-glass.json', 'utf8'))
+  const selected = {...candidate, theme: {...candidate.theme, document}}
+  root.dataset.theme = 'light'
+  theme.apply(selected, false, 'android')
+  assert.equal(properties.get('--bm-surface-radius'), '20px')
+  assert.equal(properties.get('--trusted-accent'), themePalette({}, 'light').accent)
+  assert.match(root.dataset.themePaint, /row-selected/)
+  const invalid = {...candidate, version: '7.0.0', theme: {...candidate.theme, document: {bindings: {row: {position: 'fixed'}}}}}
+  assert.equal(theme.apply(invalid, false, 'standard'), false)
+  assert.equal(properties.get('--bm-surface-radius'), '20px')
+  theme.apply(selected, false, 'static')
+  assert.equal(theme.backdropSource, undefined)
+  assert.equal(properties.get('--bm-overlay-filter'), 'none')
+  theme.apply(selected, true, 'off')
+  assert.equal(root.dataset.themePaint, undefined)
+  assert.equal(
+    [...properties.keys()].some(k => k.startsWith('--bm-') || k.startsWith('--trusted-')),
+    false
+  )
+  theme.clear()
 })

@@ -1,3 +1,4 @@
+import {validateThemeDocument} from '../../../packages/plugin-sdk/theme.mjs'
 import {invoke} from '@tauri-apps/api/core'
 import {subscribeMediaQuery} from '../../shared/subscribeMediaQuery'
 import {createExtensionTheme, DEFAULT_EXTENSION_THEME, EXTENSION_THEME_PREFERENCE_KEY, selectExtensionTheme, THEME_SELECTION_EVENT, type ExtensionThemeSelection, type InstalledTheme, type ThemeCandidate, type ThemeDeclaration} from './theme'
@@ -47,9 +48,14 @@ export function installExtensionAppearance({sources, ready = () => true, isDisab
     }
   }
 
+  function profile() {
+    if (moreContrast.matches || forcedColors.matches) return 'off'
+    if (!filters || root.dataset.layout === 'large' || reducedTransparency.matches) return 'static'
+    return root.dataset.platform === 'android' ? 'android' : 'standard'
+  }
   function apply(candidate: ThemeCandidate | undefined, force: boolean) {
     applied = candidate
-    const material = filters && root.dataset.layout !== 'large' && !reducedTransparency.matches && !moreContrast.matches && !forcedColors.matches
+    const material = profile()
     if (theme.apply(candidate, forcedColors.matches, material) || force) {
       changed(candidate && {plugin: candidate.plugin, id: candidate.theme.id}, theme.backdropSource)
     }
@@ -124,7 +130,10 @@ export function installExtensionAppearance({sources, ready = () => true, isDisab
     try {
       const document = await invoke<InstalledTheme>('extension_theme', {pluginId: target.plugin, version: target.version, themeId: target.theme.id})
       if (disposed || request !== currentRequest) return
-      apply(document.id === target.theme.id ? {...target, theme: document} : undefined, true)
+      if (document.id !== target.theme.id) return
+      // Failed candidates must not replace a still-authorized appearance.
+      validateThemeDocument(document.document)
+      apply({...target, theme: document}, true)
     } catch (error) {
       if (request === currentRequest && error && typeof error === 'object' && 'code' in error && error.code === 'not_found') apply(undefined, true)
     } finally {
@@ -133,7 +142,7 @@ export function installExtensionAppearance({sources, ready = () => true, isDisab
   }
 
   const observer = new MutationObserver(() => refresh())
-  observer.observe(root, {attributes: true, attributeFilter: ['data-theme']})
+  observer.observe(root, {attributes: true, attributeFilter: ['data-theme', 'data-layout', 'data-platform']})
   const preferences = [forcedColors, reducedTransparency, moreContrast].map(query => subscribeMediaQuery(query, () => refresh()))
   const metricsChanged = () => changed(applied && {plugin: applied.plugin, id: applied.theme.id}, theme.backdropSource)
   const stopReducedMotion = subscribeMediaQuery(reducedMotion, metricsChanged)

@@ -130,3 +130,56 @@
 :root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs button[aria-selected="true"] {
   color: var(--cyan);
 }
+
+/* Dynamic compositing belongs to the standard window. Large screen uses static paints. */
+:root[data-extension-theme][data-theme-paint~="overlay"] [data-material-role="overlay"]:not([data-host-trusted]) {
+  -webkit-backdrop-filter: var(--bm-overlay-filter, none);
+  backdrop-filter: var(--bm-overlay-filter, none);
+}
+/* A single coordinate space for the dock and navigation. The player keeps
+   its own background during the immersive lyrics transition. */
+:root[data-extension-theme][data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock,
+:root[data-extension-theme][data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock {
+  --dock-fill: var(--bm-chrome-playback-fill, var(--bm-chrome-fill, var(--material-chrome-layer, var(--panel))));
+  --dock-shadow: var(--bm-chrome-playback-shadow, var(--bm-chrome-shadow, none));
+  --dock-divider: transparent;
+  --bar-filter: var(--bm-chrome-playback-filter, var(--bm-chrome-filter, none));
+}
+:root[data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before,
+:root[data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before {
+  -webkit-backdrop-filter: var(--bar-filter);
+  backdrop-filter: var(--bar-filter);
+}
+:root[data-extension-theme][data-theme-paint~='chrome'] .app-shell > .rail,
+:root[data-extension-theme][data-theme-paint~='chrome-navigation'] .app-shell > .rail {
+  background: var(--bm-chrome-navigation-fill, var(--bm-chrome-fill, var(--material-chrome-layer, var(--panel))));
+  box-shadow: var(--bm-chrome-navigation-shadow, var(--bm-chrome-shadow, none));
+  border-top-color: transparent;
+  -webkit-backdrop-filter: var(--bm-chrome-navigation-filter, var(--bm-chrome-filter, none));
+  backdrop-filter: var(--bm-chrome-navigation-filter, var(--bm-chrome-filter, none));
+}
+:root[data-layout='mobile'][data-theme-paint~='chrome']:not([data-theme-paint~='chrome-playback']):not([data-theme-paint~='chrome-navigation']) .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-layout='mobile'][data-theme-paint~='chrome']:not([data-theme-paint~='chrome-playback']):not([data-theme-paint~='chrome-navigation']) .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before,
+:root[data-layout='mobile'][data-theme-paint~='chrome']:not([data-theme-paint~='chrome-playback']):not([data-theme-paint~='chrome-navigation']) .app-shell:not(.lyrics-immersive) > .rail {
+  background-origin: border-box;
+  background-size: 100% calc(var(--phone-dock) + var(--phone-nav));
+  background-repeat: no-repeat;
+}
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='chrome'] .app-shell > .rail {
+  background-position: bottom;
+}
+:root[data-extension-theme][data-theme-paint~='chrome-sidebar'] .app-shell .library-panel {
+  background: var(--bm-chrome-sidebar-fill, var(--bm-surface-fill, var(--panel)));
+  box-shadow: var(--bm-chrome-sidebar-shadow, none);
+  border-right: var(--bm-chrome-sidebar-line, 0);
+}
+:root[data-extension-theme][data-theme-paint~='chrome-header'] .app-shell .topbar,
+:root[data-layout='desktop'][data-theme-paint~='chrome'] .app-shell .topbar {
+  background: var(--bm-chrome-header-fill, var(--bm-chrome-fill, var(--panel)));
+  box-shadow: var(--bm-chrome-header-shadow, var(--bm-chrome-shadow, none));
+  border-bottom: var(--bm-chrome-header-line, var(--bm-chrome-line, 0));
+  -webkit-backdrop-filter: var(--bm-chrome-header-filter, var(--bm-chrome-filter, none));
+  backdrop-filter: var(--bm-chrome-header-filter, var(--bm-chrome-filter, none));
+}

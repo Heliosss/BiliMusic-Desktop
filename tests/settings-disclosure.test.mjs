@@ -16,7 +16,10 @@ const output = await build({
       setup(builder) {
         builder.onResolve({filter: /^react$/}, () => ({path: 'react', namespace: 'test'}))
         builder.onResolve({filter: /\/shared\/icons$/}, () => ({path: 'icons', namespace: 'test'}))
-        builder.onLoad({filter: /.*/, namespace: 'test'}, ({path}) => ({contents: path === 'icons' ? 'export const ChevronDown=()=>null' : 'export const useState=()=>globalThis.disclosureState();export const useEffect=fn=>globalThis.disclosureEffect=fn;export const useRef=()=>globalThis.disclosureRef'}))
+        builder.onLoad({filter: /.*/, namespace: 'test'}, ({path}) => ({
+          contents:
+            path === 'icons' ? 'export const ChevronDown=()=>null' : 'export const createContext=value=>value;export const useContext=context=>context;export const useState=()=>globalThis.disclosureState();export const useEffect=fn=>globalThis.disclosureEffect=fn;export const useRef=()=>globalThis.disclosureRef'
+        }))
       }
     }
   ]

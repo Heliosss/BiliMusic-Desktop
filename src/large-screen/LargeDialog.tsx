@@ -35,7 +35,7 @@ export function LargeDialog({title, onClose, children, drawer = false, className
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <section ref={ref} className={`large-dialog${drawer ? ' large-drawer' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+      <section ref={ref} data-material-role="overlay" className={`large-dialog${drawer ? ' large-drawer' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <header>
           <h2>{title}</h2>
           <button className="large-icon" aria-label={`关闭${title}`} onClick={onClose}>

@@ -124,6 +124,7 @@ import './features/settings/diagnostics.css'
 import './styles/desktop-titlebar.css'
 import './styles/extension-theme.css'
 import './styles/theme-material.css'
+import './styles/material-roles.css'
 
 import {ViewportProvider} from './shared/ViewportProvider'
 import './shared/viewport.css'

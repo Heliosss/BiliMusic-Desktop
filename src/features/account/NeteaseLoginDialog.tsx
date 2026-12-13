@@ -15,7 +15,7 @@ type Props = {
 
 export function NeteaseLoginDialog({onAuthorized, onClose, stacked = false}: Props) {
   return (
-    <CollectionDialog title="添加网易云音乐推荐源" mobileSheet stacked={stacked} className="recommendation-dialog" onClose={onClose}>
+    <CollectionDialog trusted title="添加网易云音乐推荐源" mobileSheet stacked={stacked} className="recommendation-dialog" onClose={onClose}>
       <NeteaseLogin onAuthorized={onAuthorized} onCancel={onClose} />
     </CollectionDialog>
   )

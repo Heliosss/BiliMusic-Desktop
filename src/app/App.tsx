@@ -1011,7 +1011,7 @@ export function App() {
           </nav>
         </aside>
 
-        <aside inert={browseInert || (queueSheet && queueOpen)} id="library-navigation" className="library-panel" aria-label="收藏库导航">
+        <aside inert={browseInert || (queueSheet && queueOpen)} id="library-navigation" className="library-panel" data-material-role="surface" aria-label="收藏库导航">
           <header className="library-brand">
             <h1>BiliMusic</h1>
           </header>
@@ -1240,7 +1240,7 @@ export function App() {
               </div>
             </div>
             <RetainedStagePage key={`home:${pageAccount}`} active={homeActive} swipe>
-              <section className="hero">
+              <section className="hero" data-material-role="surface">
                 {current?.coverUrl && (
                   <div className="hero-ambient" aria-hidden="true">
                     <img src={current.coverUrl.replace(/^(?:http:)?\/\//, 'https://')} alt="" decoding="async" referrerPolicy="no-referrer" />
@@ -1421,6 +1421,7 @@ export function App() {
           role={queueSheet ? 'dialog' : undefined}
           aria-label="播放队列"
           aria-modal={(queueSheet && queueOpen) || undefined}
+          data-material-role="overlay"
           className={`queue-drawer${queueSheet ? ' queue-sheet' : ''}`}
           aria-hidden={!queueOpen}
           inert={!queueOpen}
@@ -1466,7 +1467,7 @@ export function App() {
               </button>
             </div>
           </header>
-          <div className="now-card">
+          <div className="now-card" data-material-role="surface">
             <Artwork src={current?.coverUrl} className="now-art" />
             <div className="now-meta">
               <div>

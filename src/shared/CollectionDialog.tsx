@@ -1,3 +1,4 @@
+import {TrustedSurface} from './trustedSurface'
 import {useModalFocus} from './useModalFocus'
 import {Dialog, Sheet, OverlayRoot} from './Frames'
 import {DialogScrollRegion} from './DialogScrollRegion'
@@ -13,11 +14,13 @@ export function CollectionDialog({
   onClose,
   children,
   className = '',
+  trusted = false,
   mobileSheet = false,
   stacked = false,
   canClose,
   scrollLayout
 }: {
+  trusted?: boolean
   mobileSheet?: boolean
   stacked?: boolean
   scrollLayout?: {label: string; footer: ReactNode}
@@ -89,31 +92,33 @@ export function CollectionDialog({
         if (e.target === e.currentTarget) requestClose()
       }}
     >
-      <Panel ref={panel} data-closing={closing || undefined} className={'collection-dialog ' + className + (sheet ? ' collection-dialog-mobile-sheet' : '') + (scrollLayout ? ' dialog-scroll-panel' : '')} role="dialog" aria-modal="true" aria-label={title}>
-        {sheet && (
-          <button type="button" className="collection-sheet-handle" aria-label={`收起${title}`} {...drag}>
-            <span />
-          </button>
-        )}
-        <header>
-          <h3>{title}</h3>
-          {!sheet && (
-            <button className="collection-icon" aria-label="关闭" onClick={requestClose}>
-              <X size={19} />
+      <TrustedSurface.Provider value={trusted}>
+        <Panel data-host-trusted={trusted ? '' : undefined} ref={panel} data-closing={closing || undefined} className={'collection-dialog ' + className + (sheet ? ' collection-dialog-mobile-sheet' : '') + (scrollLayout ? ' dialog-scroll-panel' : '')} role="dialog" aria-modal="true" aria-label={title}>
+          {sheet && (
+            <button type="button" className="collection-sheet-handle" aria-label={`收起${title}`} {...drag}>
+              <span />
             </button>
           )}
-        </header>
-        {scrollLayout ? (
-          <>
-            <DialogScrollRegion label={scrollLayout.label} initialFocus>
-              {children}
-            </DialogScrollRegion>
-            <footer className="dialog-scroll-footer">{scrollLayout.footer}</footer>
-          </>
-        ) : (
-          children
-        )}
-      </Panel>
+          <header>
+            <h3>{title}</h3>
+            {!sheet && (
+              <button className="collection-icon" aria-label="关闭" onClick={requestClose}>
+                <X size={19} />
+              </button>
+            )}
+          </header>
+          {scrollLayout ? (
+            <>
+              <DialogScrollRegion label={scrollLayout.label} initialFocus>
+                {children}
+              </DialogScrollRegion>
+              <footer className="dialog-scroll-footer">{scrollLayout.footer}</footer>
+            </>
+          ) : (
+            children
+          )}
+        </Panel>
+      </TrustedSurface.Provider>
     </OverlayRoot>,
     document.body
   )

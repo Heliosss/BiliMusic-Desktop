@@ -99,7 +99,7 @@ function Song({hasMenu, owner, item, rank, cover, expanded, selected, bound, pla
   const directoryLink = Boolean(item.directory && rank !== undefined && !hasMenu && !item.album && !item.artistCredit)
   return (
     <>
-      <div className={css.song} data-place={rank} data-directory={item.directory ? true : undefined} data-open={expanded || undefined}>
+      <div className={css.song} data-material-role="row" data-place={rank} data-directory={item.directory ? true : undefined} data-open={expanded || undefined}>
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}

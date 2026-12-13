@@ -1,5 +1,6 @@
+import {TrustedSurface} from '../../shared/trustedSurface'
 import {ChevronDown} from '../../shared/icons'
-import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useContext, useEffect, useRef, useState, type ReactNode} from 'react'
 
 export function SettingsDisclosure({
   icon,
@@ -22,6 +23,7 @@ export function SettingsDisclosure({
   readonly reveal?: number
   readonly onToggle?: (open: boolean) => void
 }) {
+  const trusted = useContext(TrustedSurface)
   const [mounted, setMounted] = useState(false)
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -34,6 +36,7 @@ export function SettingsDisclosure({
     <details
       ref={ref}
       className={className ? `settings-card settings-disclosure ${className}` : 'settings-card settings-disclosure'}
+      data-host-trusted={trusted ? '' : undefined}
       data-enlarged={enlarged || undefined}
       onToggle={event => {
         const open = event.currentTarget.open
