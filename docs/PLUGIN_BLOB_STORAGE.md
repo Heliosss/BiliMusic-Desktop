@@ -2,7 +2,7 @@
 
 > 状态：参数默认值已确认（#126，2026-12-10），实现按本文推进；后续变化先改 issue，再改本文与常量。
 > 范围：宿主侧 Blob 的数据边界、目录布局、冻结参数、错误映射与迁移规则。SDK 方法形状见 #126；Windows 根迁移由宿主设置页负责（#126 评审结论；bm-file-storage 不再作为插件交付）。
-> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`，以及宿主设置页：按插件展示用量、授予档位、无对象时不显示入口、按插件清理并说明后果。P6 实现 Windows 根迁移：设置页选择目标目录、复制并逐个校验 chunk、原子切换根配置、旧根保留与显式删除，以及中断恢复。P7 在 GC 回收或迁移完成后向受影响的插件实例补发 `storage.changed`（`kind` 为 `gc` / `migration`）。
+> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`，以及宿主设置页：按插件展示用量、授予档位、无对象时不显示入口、按插件清理并说明后果。P6 实现 Windows 根迁移：设置页选择目标目录、复制并逐个校验 chunk、原子切换根配置、旧根保留与显式删除，以及中断恢复。P7 在 GC 回收或迁移完成后向受影响的插件实例补发 `storage.changed`（`kind` 为 `gc` / `migration`）。同时覆盖故障注入、完整性抽样与性能基准。
 
 ## 1. 能力边界
 
@@ -117,7 +117,29 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 3. 引用计数、GC、资源授权与配额执行、卸载清理。
 4. SDK 写/读路径与 `storage.changed` 事件。
 5. 根迁移状态机与路径安全（入口在宿主设置页）——已实现 Windows 根迁移、路径校验、复制校验、原子切换与中断回滚。
-6. 设置页（Blob 占用与授予、无对象隐藏、清理插件、存储位置）、故障注入与文档；根迁移已在 P6 一并实现。
+6. 设置页（Blob 占用与授予、无对象隐藏、清理插件、存储位置）；根迁移已在 P6 一并实现。
+7. 故障注入矩阵与性能 spike；诊断导出、作者文档与发布检查清单留给 BLOB-16。
+
+故障注入矩阵（`src-tauri/src/infrastructure/plugins/blob/faults.rs` 提供测试期 I/O 故障注入与抽样校验）：
+
+| 场景 | 回归测试 | 断言 |
+| --- | --- | --- |
+| 磁盘写满：安装 chunk 失败 | `a_failed_chunk_write_keeps_the_last_committed_object` | 旧 revision、用量与可读内容不变；失败写入不留下文件；重试成功 |
+| 磁盘写满：上传追加失败 | `an_upload_append_failure_keeps_the_accepted_offset` | 已接受 offset 与配额不变；同一 offset 可重试并完成 |
+| 追加部分写入、元数据更新失败及提交残留 | `upload_retries_after_short_write_and_metadata_failure`、`upload_retry_replaces_only_an_uncommitted_tail` | 以已确认偏移量为准，保留已有内容并允许重试，拒绝旧偏移或文件短缺 |
+| 重命名失败 | `a_chunk_rename_failure_removes_the_temporary_file` | 不产生对象或 chunk 行，临时文件被删除，重试成功 |
+| `finish` 中断与重启 | `a_failed_finish_survives_a_restart_and_keeps_the_old_revision` | 旧 revision 可读；重启丢弃未完成上传；旧对象不受影响 |
+| 摘要错（内容被替换） | `a_corrupted_chunk_is_never_served` | 读取返回错误而不是篡改后的字节；完整性校验失败 |
+| 并发写同一 key | `concurrent_writers_with_one_expected_revision_commit_once` | 只有一个 `expected` 匹配者提交，其余返回 `blob_revision_conflict` |
+| 迁移前摘要错 | `a_corrupted_source_chunk_aborts_migration_before_the_switch` | 不切换根配置、旧根保持权威、部分目标被清理 |
+| 迁移中断 / 断电 | `interrupted_copy_*`、`a_missing_chunk_aborts_migration_*` | 旧根始终可用，重启后清理未完成副本 |
+| 1% 抽样校验（上限 100 chunk） | `the_sample_is_one_percent_capped_at_one_hundred` 及故障用例中的 `verify_sample` | 抽查的 chunk 逐个重算 SHA-256 |
+| 性能 spike | `blob_performance_spike`（`--ignored`） | 20 MiB 顺序写/读、1 MiB 随机读 p95、10,000 对象 list、4 并发上传+读 |
+
+性能基线（2026-12-13，Windows 11，debug 构建，本机单次测量，仅用于发现数量级回归）：
+20 MiB 顺序写 65.6 MiB/s、顺序读 226.8 MiB/s；1 MiB 随机读中位数 3.3 ms、p95 4.7 ms；
+插入 10,000 个对象 204 s（约 20 ms/个，debug 下逐事务提交）、列举 10,000 个对象 82 ms；
+4 个并发上传+读合计 161 ms；逻辑与物理用量一致（均 25,165,824 字节）。发布前用 release 构建复测。
 
 ## 9. 未决问题
 

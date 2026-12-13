@@ -1210,4 +1210,36 @@ mod tests {
         drop(storage);
         fs::remove_dir_all(base).unwrap();
     }
+
+    #[test]
+    fn a_corrupted_source_chunk_aborts_migration_before_the_switch() {
+        let (base, root) = temporary();
+        let storage = storage(&root);
+        storage
+            .put("demo.plugin", None, None, note(b"hello"))
+            .unwrap();
+        let source = root.join("data");
+        let path = chunk(&source, b"hello");
+        let mut corrupted = fs::read(&path).unwrap();
+        corrupted[0] ^= 0xff;
+        fs::write(&path, &corrupted).unwrap();
+
+        let target = base.join("moved");
+        fs::create_dir(&target).unwrap();
+        assert!(matches!(
+            storage.copy_and_switch(&target),
+            Err(BlobError::Invalid)
+        ));
+        // The digest check fails before the root config is rewritten, so the
+        // old tree stays authoritative and the partial target is removed.
+        assert_eq!(storage.location().root, source.display().to_string());
+        assert!(!root.join(CONFIG_FILE).exists());
+        assert!(matches!(
+            storage.get("demo.plugin", "note", 0, None),
+            Err(BlobError::Invalid)
+        ));
+        assert!(!target.exists());
+        drop(storage);
+        fs::remove_dir_all(base).unwrap();
+    }
 }
