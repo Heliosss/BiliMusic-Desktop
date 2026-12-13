@@ -119,6 +119,7 @@ export function createSdk(transport) {
     const views = new Map();
     const extensions = new Map();
     const extensionCleanup = new Map();
+    const tools = new Map();
     const listeners = new Map();
     const unsubscribe = new Map();
     let programmaticDepth = 0;
@@ -160,6 +161,17 @@ export function createSdk(transport) {
             };
             extensionCleanup.set(id, off);
             return off;
+        },
+        'mcp.registerTool': async (descriptor, handler) => {
+            const name = descriptor.name;
+            const result = await requestUnchecked('mcp.registerTool', [descriptor]);
+            tools.set(name, handler);
+            return result;
+        },
+        'mcp.unregisterTool': async (name) => {
+            const result = await requestUnchecked('mcp.unregisterTool', [name]);
+            tools.delete(name);
+            return result;
         }
     };
     function validateCall(method, args) {
@@ -174,8 +186,13 @@ export function createSdk(transport) {
     async function request(method, args) {
         const options = validateCall(method, args);
         const canonicalOptions = programmaticDepth > 0 ? { ...options, programmatic: true } : options;
+        return requestUnchecked(method, args, canonicalOptions);
+    }
+    // Local methods that forward a subset of their arguments (the handler stays
+    // in the worker) call this directly; the public call is already validated.
+    async function requestUnchecked(method, args, options) {
         try {
-            return decodeSdkValue(await transport.request(method, encodeSdkValue(args), canonicalOptions));
+            return decodeSdkValue(await transport.request(method, encodeSdkValue(args), options));
         }
         catch (error) {
             throw sdkError(error);
@@ -252,6 +269,13 @@ export function createSdk(transport) {
                 await Promise.allSettled([...callbacks].map(({ handler }) => Promise.resolve().then(() => handler(message.payload))));
                 return null;
             }
+            case 'tool': {
+                const name = message.name;
+                const callback = typeof name === 'string' ? tools.get(name) : undefined;
+                if (!callback)
+                    throw new PluginError('not_found', 'Plugin tool handler is not registered');
+                return encodeSdkValue(await callback((message.input ?? null), Object.freeze({ name: name })));
+            }
             default:
                 throw new PluginError('unsupported', 'Unknown plugin SDK dispatch method');
         }
@@ -267,6 +291,7 @@ export function createSdk(transport) {
         commands.clear();
         views.clear();
         extensions.clear();
+        tools.clear();
     }
     return { sdk: Object.freeze(sdk), dispatch, dispose };
 }

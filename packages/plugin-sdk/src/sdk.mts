@@ -155,6 +155,9 @@ export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
 export type ToolConfirm = 'never' | 'always' | 'risk'
 /** The MCP tool descriptor (D-22). `risk`, `confirm` and `requiredPermissions` are host policy fields. */
 export type ToolDescriptor = {name: string; title?: string; description: string; inputSchema: Record<string, Json>; outputSchema?: Record<string, Json>; risk: ToolRisk; confirm: ToolConfirm; requiredPermissions?: PermissionName[]}
+/** Host-supplied call context for a registered MCP tool handler. */
+export type ToolCallContext = {name: string}
+export type ToolHandler = (input: Json, context: ToolCallContext) => Json | Promise<Json>
 export type Event<T> = {sequence: number; atMs: number; value: T}
 export type EventSubscriber<Events> = <Name extends Extract<keyof Events, string>>(name: Name, handler: (event: Event<Events[Name]>) => void | Promise<void>) => Cleanup
 export type Page<T> = {items: T[]; next?: Cursor; revision?: Revision}
@@ -425,7 +428,7 @@ export interface Sdk {
     on: EventSubscriber<{providersChanged: {contract: string; providers: Provider[]}}>
   }
   readonly mcp: {
-    registerTool: Async<[descriptor: ToolDescriptor], {name: string}>
+    registerTool(descriptor: ToolDescriptor, handler: ToolHandler): Promise<{name: string}>
     unregisterTool: Async<[name: string], void>
   }
 }
@@ -467,7 +470,7 @@ export interface SdkTransport {
   register?(kind: 'extension', id: string, descriptor: {contract: string; version: number}): Cleanup | void
 }
 
-export type SdkDispatch = (method: 'command' | 'view' | 'event' | 'extension', args: Json) => Promise<Json>
+export type SdkDispatch = (method: 'command' | 'view' | 'event' | 'extension' | 'tool', args: Json) => Promise<Json>
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const own = (value: unknown, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key)
@@ -589,6 +592,7 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
   const views = new Map<string, ViewHandlers>()
   const extensions = new Map<string, ExtensionProvider>()
   const extensionCleanup = new Map<string, Cleanup>()
+  const tools = new Map<string, ToolHandler>()
   const listeners = new Map<string, Set<EventRegistration>>()
   const unsubscribe = new Map<string, Cleanup | void>()
   let programmaticDepth = 0
@@ -627,6 +631,17 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
       }
       extensionCleanup.set(id, off)
       return off
+    },
+    'mcp.registerTool': async (descriptor, handler) => {
+      const name = (descriptor as {name: string}).name
+      const result = await requestUnchecked('mcp.registerTool', [descriptor])
+      tools.set(name, handler as ToolHandler)
+      return result
+    },
+    'mcp.unregisterTool': async name => {
+      const result = await requestUnchecked('mcp.unregisterTool', [name])
+      tools.delete(name as string)
+      return result
     }
   }
 
@@ -641,8 +656,14 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
   async function request(method: string, args: unknown[]): Promise<unknown> {
     const options = validateCall(method, args)
     const canonicalOptions: CallOptionsLike | undefined = programmaticDepth > 0 ? {...options, programmatic: true} : options
+    return requestUnchecked(method, args, canonicalOptions)
+  }
+
+  // Local methods that forward a subset of their arguments (the handler stays
+  // in the worker) call this directly; the public call is already validated.
+  async function requestUnchecked(method: string, args: unknown[], options?: CallOptionsLike): Promise<unknown> {
     try {
-      return decodeSdkValue(await transport.request(method, encodeSdkValue(args) as Json[], canonicalOptions))
+      return decodeSdkValue(await transport.request(method, encodeSdkValue(args) as Json[], options))
     } catch (error) {
       throw sdkError(error)
     }
@@ -687,7 +708,7 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
     Object.freeze(api)
   }
 
-  async function dispatch(method: 'command' | 'view' | 'event' | 'extension', args: Json): Promise<Json> {
+  async function dispatch(method: 'command' | 'view' | 'event' | 'extension' | 'tool', args: Json): Promise<Json> {
     const message = decodeSdkValue(args) as Record<string, unknown>
     switch (method) {
       case 'command': {
@@ -712,6 +733,12 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
         await Promise.allSettled([...callbacks].map(({handler}) => Promise.resolve().then(() => handler(message.payload))))
         return null
       }
+      case 'tool': {
+        const name = message.name
+        const callback = typeof name === 'string' ? tools.get(name) : undefined
+        if (!callback) throw new PluginError('not_found', 'Plugin tool handler is not registered')
+        return encodeSdkValue(await callback((message.input ?? null) as Json, Object.freeze({name: name as string})))
+      }
       default:
         throw new PluginError('unsupported', 'Unknown plugin SDK dispatch method')
     }
@@ -725,6 +752,7 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
     commands.clear()
     views.clear()
     extensions.clear()
+    tools.clear()
   }
 
   return {sdk: Object.freeze(sdk) as unknown as Sdk, dispatch, dispose}

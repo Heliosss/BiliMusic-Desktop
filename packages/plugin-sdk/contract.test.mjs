@@ -111,9 +111,10 @@ test('blob.list accepts an omitted filter and validates supplied filters', () =>
 
 test('mcp tool descriptors follow the MCP shape and require host policy fields', () => {
   const descriptor = overrides => ({name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never', ...overrides})
-  const register = value => () => validateArgs('mcp.registerTool', [value])
+  const register = value => () => validateArgs('mcp.registerTool', [value, () => null])
   doesNotThrow(register(descriptor({})))
   doesNotThrow(register(descriptor({title: '搜索', outputSchema: {type: 'object'}, requiredPermissions: ['library.read']})))
+  throws(() => validateArgs('mcp.registerTool', [descriptor({}), 'not-a-function']), {code: 'invalid_argument'})
   for (const value of [
     descriptor({name: 'Author.Tool'}),
     descriptor({name: 'a'.repeat(129)}),

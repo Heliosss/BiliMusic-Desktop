@@ -367,7 +367,7 @@ impl PluginRuntime {
         }
         if !matches!(
             method,
-            "command" | "view" | "event" | "extension" | "$standard"
+            "command" | "view" | "event" | "extension" | "tool" | "$standard"
         ) {
             return Err(PluginFailure::new("invalid_argument", "插件调用类型无效"));
         }

@@ -110,10 +110,19 @@ test('documents and exposes every public method exactly once', async () => {
     }
   })
   for (const [method, args] of Object.entries(requests)) {
-    validateArgs(method, args)
     const [namespace, action] = method.split('.')
+    if (method === 'mcp.registerTool') {
+      // The handler stays in the worker; only the descriptor crosses the bridge.
+      equal(await sdk[namespace][action](...args, input => input), true)
+      deepStrictEqual(calls.at(-1), {method, args: encodeSdkValue(args)})
+      continue
+    }
+    validateArgs(method, args)
     if (method === 'commands.execute') {
       equal(await sdk[namespace][action](...args), null)
+    } else if (method === 'mcp.unregisterTool') {
+      equal(await sdk[namespace][action](...args), true)
+      deepStrictEqual(calls.at(-1), {method, args: encodeSdkValue(args)})
     } else if (METHODS[method].local) {
       equal(typeof sdk[namespace][action](...args), 'function')
     } else {
@@ -181,6 +190,24 @@ test('dispatches commands, views, subscriptions and extension providers per inst
   dispose()
   await rejects(dispatch('command', {id: 'edit'}), {code: 'not_found'})
   deepStrictEqual(released, ['player.trackChanged', 'extension/author.service@1'])
+})
+
+test('routes host tool calls to the handler registered with the descriptor', async () => {
+  const sent = []
+  const {sdk, dispatch, dispose} = createSdk({
+    request: (method, args) => {
+      sent.push({method, args})
+      return {name: args[0].name}
+    }
+  })
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  deepStrictEqual(await sdk.mcp.registerTool(descriptor, async (input, context) => [context.name, input]), {name: 'author.tool.search'})
+  deepStrictEqual(sent, [{method: 'mcp.registerTool', args: [descriptor]}])
+  deepStrictEqual(await dispatch('tool', {name: 'author.tool.search', input: {query: 'x'}}), ['author.tool.search', {query: 'x'}])
+  await rejects(dispatch('tool', {name: 'author.tool.other', input: null}), {code: 'not_found'})
+  await sdk.mcp.unregisterTool('author.tool.search')
+  await rejects(dispatch('tool', {name: 'author.tool.search', input: null}), {code: 'not_found'})
+  dispose()
 })
 
 test('subscribes blob usage changes through storage.changed', async () => {
