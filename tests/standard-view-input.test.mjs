@@ -51,6 +51,7 @@ test('labelPosition above renders a visible label tied to the input', () => {
   assert.ok(field, 'input is wrapped in its label element')
   assert.match(field.textContent, /搜索歌曲/)
   assert.equal(field.querySelector('input'), input)
+  assert.equal(input.hasAttribute('aria-label'), false, 'the label element provides the accessible name')
 })
 
 test('the default keeps the label accessible without rendering it', () => {
