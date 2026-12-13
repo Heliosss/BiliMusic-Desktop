@@ -197,6 +197,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('default: true', triggers)
         self.assertRegex(deploy, r'(?m)^          RELEASE_SSH_KNOWN_HOSTS: .*secrets.RELEASE_SSH_KNOWN_HOSTS')
         release = (workflows / 'release-publish.yml').read_text()
+        self.assertEqual([line.strip() for line in release.splitlines() if 'deploy_website.py' in line],
+                         ['run: python scripts/deploy_website.py --dry-run'])
         self.assertLess(release.index('python scripts/deploy_website.py'),
                         release.index('      - name: Prepare and verify release candidate'))
 
