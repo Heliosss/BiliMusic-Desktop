@@ -274,7 +274,7 @@ test('mobile chapter sheets use the resting comments height and respect the safe
 test('tablet comments fill the shared viewport even inside the chapter editor', () => {
   const css = readFileSync(new URL('../src/styles/tablet.css', import.meta.url), 'utf8')
   const rule = css.match(/\.comments-sheet-overlay\[data-tablet\] \.comments-panel\.comments-sheet\.mobile-comments\s*\{([^}]+)\}/)?.[1] ?? ''
-  assert.match(rule, /^\s*height:\s*100%;/m)
+  assert.match(rule.trimStart(), /^height:\s*100%;/)
   assert.match(rule, /max-height:\s*100%;/)
 })
 
