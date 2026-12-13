@@ -1,7 +1,7 @@
 //! Installer plans are created by trusted release checks, never by frontend URLs.
 use super::updates::{self, DownloadPackage, UpdateRelease};
 use std::{path::PathBuf, time::Duration};
-use tauri::{ipc::Channel, Manager, State};
+use tauri::{Manager, State, ipc::Channel};
 use tokio::sync::Mutex;
 #[derive(Default)]
 pub struct UpdateState(Mutex<Session>);

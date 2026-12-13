@@ -680,12 +680,14 @@ mod tests {
                 ["车机修复"]
             );
         }
-        assert!(applicable_notes(
-            &serde_json::Value::Bool(false),
-            "android",
-            ("0.4.6", 1),
-            ("0.4.6", 2)
-        )
-        .is_empty());
+        assert!(
+            applicable_notes(
+                &serde_json::Value::Bool(false),
+                "android",
+                ("0.4.6", 1),
+                ("0.4.6", 2)
+            )
+            .is_empty()
+        );
     }
 }
