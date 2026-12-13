@@ -65,6 +65,8 @@ gh workflow run release-publish.yml --ref main -f targets=car -f build_number=au
 gh workflow run release-publish.yml --ref main -f targets=car -f build_number=auto -f dry_run=false
 ```
 
+如果所有目标已构建成功，发布时上传失败，可以在同一工作流的 `reuse_run` 填写**原构建运行的数字 ID**，沿用原来的 `targets` 和构建号，留空 `prebuilt_ohos`。只接受本仓库 main 手动发布失败的运行，要求各目标的构建产物齐全且未过期。复用时跳过构建，重新核对线上基线、签名、源码和包摘要。标签及更新日志仍对应构建时的提交。若重试再次失败，继续使用最初构建的运行 ID。暂存使用 4 路 2 MiB 分片，完成后在服务器校验整包 SHA-256。
+
 正式运行上传安装包并校验公开下载，更新官网及两处镜像 `main` 的下载与更新清单。三处复核通过后，清理当前 Gitee Release 中已经失去下载清单和 updater 引用的旧安装包。GitHub 保留安装包历史。填入可追踪的 `feedback_id` 时，发布核验通过后从服务器本机读取数据库配置，追加中文回复并标记已解决。dry run 只检查连接和反馈可回复状态，并显示回复预览。
 
 发布工作流仅允许手动从 `main` 运行，签名和部署凭据放在限定为 `main` 的 `release-production` 环境。Android 使用 `BILIMUSIC_ANDROID_RELEASE_KEY_DER`（Base64 编码 PKCS#8 DER）与 `BILIMUSIC_ANDROID_RELEASE_CERT_PEM`，macOS／Windows 使用 `TAURI_SIGNING_PRIVATE_KEY`（仅密钥有密码时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）。发布使用 `GITEE_TOKEN` 和 `RELEASE_SSH_PRIVATE_KEY`、`RELEASE_SSH_HOST`、`RELEASE_SSH_USER`、`RELEASE_SSH_KNOWN_HOSTS`、`RELEASE_SITE_ROOT`。

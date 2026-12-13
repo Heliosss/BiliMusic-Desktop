@@ -122,6 +122,24 @@ def deployment(env, path=None):
     return tuple(values)
 
 
+def reuse_release_source(run_id, targets):
+    require(re.fullmatch(r'[1-9][0-9]{0,18}', run_id), 'Invalid release run ID')
+    repo = 'licpp/BiliMusic-Desktop'
+    endpoint = f'repos/{repo}/actions/runs/{run_id}'
+    run = json.loads(subprocess.check_output(['gh', 'api', endpoint], text=True))
+    require(run['head_repository']['full_name'] == repo and run['head_branch'] == 'main'
+            and run['path'] == '.github/workflows/release-publish.yml'
+            and run['event'] == 'workflow_dispatch' and run['conclusion'] == 'failure'
+            and re.fullmatch('[0-9a-f]{40}', run['head_sha']),
+            'Reuse requires a failed main release from this repository')
+    result = json.loads(subprocess.check_output(['gh', 'api', endpoint + '/artifacts?per_page=100'], text=True))
+    assets = [a for a in result['artifacts'] if a['name'].startswith('patch-')]
+    require(len(assets) == len(targets) and not any(a['expired'] for a in assets)
+            and {a['name'] for a in assets} == {'patch-' + t for t in targets},
+            'Expected all original release packages for the selected targets')
+    return run['head_sha']
+
+
 def source_commit():
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
@@ -476,6 +494,10 @@ def main(args):
     previous = public_manifest('/api/v1/releases', 'releases.json', local_fallback)
     build, before = build_number(args.build, previous, targets, version)
     if args.plan_only:
+        if run_id := os.getenv('REUSE_RELEASE_RUN'):
+            require(not staged_source, 'Cannot combine a release run and staged HarmonyOS')
+            source = reuse_release_source(run_id, targets)
+            summarize(f'复用运行 {run_id} 的安装包，构建源码 {source}')
         android, desktop = matrices(targets)
         details = {'android': android, 'desktop': desktop,
                    'build': build, 'current': before, 'version': version, 'source': source,
@@ -491,6 +513,18 @@ def main(args):
         summarize(f'### 发布计划\n\nBiliMusic {before_label} → {version}.{build} · {", ".join(targets)}')
         print(json.dumps(details), flush=True)
         return
+    # The publisher runs at the current main tip. Only its artifacts, tag and
+    # changelog use the original build commit, verified by the planning job.
+    planned = os.getenv('PLANNED_PACKAGE_SOURCE', source)
+    if planned != source:
+        require(cloud and args.prebuilt_dir and not staged_source and args.baseline_digest
+                and re.fullmatch('[a-f0-9]{40}', planned)
+                and subprocess.run(['git', 'merge-base', '--is-ancestor', planned, source], cwd=ROOT).returncode == 0,
+                'Expected a previously built commit on main')
+        require(not subprocess.check_output(['git', 'diff', '--name-only', planned, source, '--',
+                                              'THIRD_PARTY_NOTICES.md', 'licenses/qrc-codec-MIT.txt'], cwd=ROOT),
+                'Release notices changed since the selected build')
+        source = planned
     if args.baseline_digest:
         require(publish_release.fingerprint(previous) == args.baseline_digest, 'Live release changed since the cloud planning job')
     require(not subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=ROOT, text=True).strip(),

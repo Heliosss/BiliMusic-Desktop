@@ -39,11 +39,13 @@ MIRROR_FILES = {'website/releases.json', 'website/updater.json'}
 WEBSITE_RANGE_BYTES = 2 * 1024 * 1024
 WEBSITE_DOWNLOAD_ATTEMPTS = 4
 WEBSITE_TRANSFER_ERRORS = (OSError, http.client.HTTPException)
-SFTP_PART_BYTES = 8 * 1024 * 1024
-SFTP_WORKERS = 8
+# Keep a checkpoint small enough for slow cross-region transfers. A hard
+# deadline still bounds a wedged SFTP channel, independently of idle time.
+SFTP_PART_BYTES = 2 * 1024 * 1024
+SFTP_WORKERS = 4
 SFTP_ATTEMPTS = 4
 SFTP_IDLE_TIMEOUT = 35
-SFTP_PART_TIMEOUT = 150
+SFTP_PART_TIMEOUT = 240
 
 
 def require(value, message):
@@ -1388,7 +1390,9 @@ def upload_release_part(connect, source, destination, offset, size):
                     return
                 finally:
                     deadline.cancel()
-        except (OSError, EOFError, SSHException, RuntimeError):
+        except (OSError, EOFError, SSHException, RuntimeError) as error:
+            print(json.dumps({'stage': 'sftpRetry', 'asset': source.name, 'offset': offset,
+                              'bytes': size, 'attempt': attempt + 1, 'error': type(error).__name__}), flush=True)
             if attempt == SFTP_ATTEMPTS - 1:
                 raise RuntimeError('Release SFTP part retries exhausted: ' + source.name
                                    + ' at byte ' + str(offset)) from None
@@ -1518,6 +1522,7 @@ def local_main(args):
         return connect_release_ssh(args.ssh_host, args.ssh_user, password_prompt=prompt_password)
 
     ssh = connect()
+    ssh.get_transport().set_keepalive(20)
     work = args.site_root + '/.release-' + plan['version'] + '-' + fingerprint(plan)[:12]
     try:
         def run_phase(phase):

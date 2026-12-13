@@ -13,6 +13,10 @@ on:
         description: Platform build number (auto or 1–50)
         type: string
         default: auto
+      reuse_run:
+        description: Optional failed release run ID (reuse all its original packages)
+        type: string
+        default: ''
       prebuilt_ohos:
         description: Optional staged HarmonyOS override (40-character checkout SHA or head)
         type: string
@@ -42,9 +46,13 @@ env:
 
 jobs:
   plan:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      source: ${{ steps.plan.outputs.source }}
       android: ${{ steps.plan.outputs.android }}
       desktop: ${{ steps.plan.outputs.desktop }}
       ios: ${{ steps.plan.outputs.ios }}
@@ -70,13 +78,15 @@ jobs:
         id: plan
         env:
           RELEASE_TARGETS: ${{ inputs.targets }}
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RELEASE_RUN: ${{ inputs.reuse_run }}
           REQUESTED_BUILD: ${{ inputs.build_number }}
           PREBUILT_OHOS: ${{ inputs.prebuilt_ohos }}
         run: python scripts/release_patch.py --targets "$RELEASE_TARGETS" --build "$REQUESTED_BUILD" --prebuilt-ohos "$PREBUILT_OHOS" --plan-only
 
   build-android:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && needs.plan.outputs.android != '[]'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && inputs.reuse_run == '' && needs.plan.outputs.android != '[]'
     environment: release-production
     runs-on: ubuntu-latest
     timeout-minutes: 65
@@ -148,7 +158,7 @@ jobs:
 
   build-desktop:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && needs.plan.outputs.desktop != '[]'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && inputs.reuse_run == '' && needs.plan.outputs.desktop != '[]'
     environment: release-production
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
@@ -188,7 +198,7 @@ jobs:
 
   build-ios:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && needs.plan.outputs.ios == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && inputs.reuse_run == '' && needs.plan.outputs.ios == 'true'
     environment: release-production
     runs-on: macos-15
     timeout-minutes: 45
@@ -235,7 +245,7 @@ jobs:
 
   build-ohos:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && needs.plan.outputs.ohos == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' && inputs.reuse_run == '' && needs.plan.outputs.ohos == 'true'
     environment: release-production
     runs-on: macos-15
     timeout-minutes: 65
@@ -344,6 +354,7 @@ jobs:
     timeout-minutes: 65
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -366,7 +377,15 @@ jobs:
         with:
           packages: 'build-tools;36.0.0'
       - uses: actions/download-artifact@v7
+        if: inputs.reuse_run == ''
         with:
+          pattern: patch-*
+          path: artifacts/prebuilt
+      - uses: actions/download-artifact@v7
+        if: inputs.reuse_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run }}
           pattern: patch-*
           path: artifacts/prebuilt
       - name: Verify or deploy website code
@@ -387,6 +406,7 @@ jobs:
         env:
           RELEASE_TARGETS: ${{ inputs.targets }}
           RELEASE_BUILD: ${{ needs.plan.outputs.build }}
+          PLANNED_PACKAGE_SOURCE: ${{ needs.plan.outputs.source }}
           RELEASE_BASELINE: ${{ needs.plan.outputs.baseline }}
           PREBUILT_OHOS: ${{ needs.plan.outputs.prebuilt_ohos }}
           RELEASE_FEEDBACK: ${{ inputs.feedback_id }}
