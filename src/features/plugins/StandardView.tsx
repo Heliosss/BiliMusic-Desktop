@@ -48,8 +48,8 @@ function Frame({page, id}: Readonly<Target>) {
           {value.props.label}
         </button>
       )
-    case 'Input':
-      return (
+    case 'Input': {
+      const input = (
         <input
           className={css.input}
           aria-label={value.props.label}
@@ -66,6 +66,14 @@ function Frame({page, id}: Readonly<Target>) {
           }}
         />
       )
+      if (value.props.labelPosition !== 'above') return input
+      return (
+        <label className={css.field}>
+          <span className={css.fieldLabel}>{value.props.label}</span>
+          {input}
+        </label>
+      )
+    }
     case 'Tabs':
       return (
         <div role="group" className={css.tabs} data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>

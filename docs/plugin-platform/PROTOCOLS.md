@@ -16,7 +16,7 @@
 | Grid | columns, gap? | — | 允许 | — |
 | Text | value, tone?, lines? | — | 无 | — |
 | Button | label, icon?, disabled?, tone? | press | 无 | — |
-| Input | label, value, placeholder?, disabled? | input, submit | 无 | — |
+| Input | label, value, placeholder?, disabled?, labelPosition? | input, submit | 无 | — |
 | Tabs | items, selected | change | 无 | — |
 | Skeleton | variant, rows? | — | 无 | — |
 | Artwork | artwork, label, shape? | — | 无 | — |
@@ -57,7 +57,7 @@ export type StackProps = {direction?:"row" | "column",gap?:"none" | "small" | "m
 export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large"}
 export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number}
 export type ButtonProps = {label:string,icon?:IconReference,disabled?:boolean,tone?:"primary" | "secondary" | "accent" | "danger"}
-export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean}
+export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean,labelPosition?:"hidden" | "above"}
 export type TabsProps = {items:Array<{id:string,label:string}>,selected:string}
 export type SkeletonProps = {variant:"list" | "detail" | "grid",rows?:number}
 export type ArtworkProps = {artwork:string,label:string,shape?:"cover" | "avatar"}

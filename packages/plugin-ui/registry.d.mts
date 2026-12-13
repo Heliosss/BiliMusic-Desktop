@@ -27,6 +27,7 @@ export type InputProps = {
     value: string;
     placeholder?: string;
     disabled?: boolean;
+    labelPosition?: 'hidden' | 'above';
 };
 export type TabsProps = {
     items: Array<{
