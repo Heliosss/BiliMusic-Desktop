@@ -90,10 +90,10 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 .fieldLabel {
+  margin-bottom: 4px;
   color: var(--muted);
   font-size: var(--text-13);
   line-height: 1.3;
