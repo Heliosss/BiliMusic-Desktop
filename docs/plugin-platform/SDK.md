@@ -430,6 +430,6 @@ async function cloudPage(sdk, ref, offset = 0) {
 | 用户资源 | `files.read`、`files.write`、`clipboard.read`、`clipboard.write`、`audio.capture`、`audio.current`、`audio.decode` | 按声明的文件或内容类型、音源和最长样本限制，加上本次用户授权 |
 | 服务 | `http.request`、`accounts.connect`、`accounts.request` | 分别为 `{allow:[{origin, pathPrefix, methods}]}`、`{providers: string[]}`、`{routes: string[]}` |
 | 后台与协作 | `tasks.background`、`extensions.provide`、`extensions.call` | 后台任务声明允许的本地命令；协作声明允许的契约及调用目标 |
-| 宿主服务 | `mcp.serve` | 声明后由宿主的 MCP 注册表暴露本插件工具。插件不调用方法；服务默认关闭，监听与鉴权由宿主完成。MCP 服务落地前能力查询返回 `implementation_missing` |
+| 宿主服务 | `mcp.serve` | 预留给宿主 MCP 注册表，当前没有可调用方法。服务尚未实现时，能力查询返回 `implementation_missing` |
 
 每项调用由权限、授权范围、平台能力、实例状态和本次上下文共同决定。权限新增或范围扩大时重新确认，原签名权限声明和用户的实际授予分别存放。仓库内部绑定层统一使用上述字段，与页面桥接共享输入校验、会话校验和调用统计。

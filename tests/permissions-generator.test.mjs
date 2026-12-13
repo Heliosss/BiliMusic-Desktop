@@ -51,9 +51,9 @@ test('generated labels keep the 36 permission strings plus the legacy entry', as
 })
 
 test('source validation rejects invalid fixtures', async () => {
-  assert.deepEqual(validateEntries(entries, {targetVersion: '0.6.1'}), [])
+  assert.deepEqual(validateEntries(entries, {targetVersion: '0.6.2'}), [])
   const invalid = (fixture, pattern, options = {}) => {
-    const problems = validateEntries(fixture, {targetVersion: '0.6.1', ...options})
+    const problems = validateEntries(fixture, {targetVersion: '0.6.2', ...options})
     assert.ok(
       problems.some(problem => pattern.test(problem)),
       `expected ${pattern} in:\n${problems.join('\n')}`
@@ -61,6 +61,7 @@ test('source validation rejects invalid fixtures', async () => {
   }
 
   invalid(entries, /newer than target version/, {targetVersion: '0.5.4'})
+  invalid(entries, /0\.6\.2 is newer than target version 0\.6\.1/, {targetVersion: '0.6.1'})
   const duplicate = clone()
   duplicate.push(structuredClone(duplicate[0]))
   invalid(duplicate, /duplicate name views\.open/)
@@ -84,7 +85,7 @@ test('source validation rejects invalid fixtures', async () => {
   invalid(semver, /introducedIn must be semver/)
 
   const newer = clone()
-  newer[0].introducedIn = '0.6.2'
+  newer[0].introducedIn = '0.6.3'
   invalid(newer, /newer than target version/)
 
   const platform = clone()
@@ -101,7 +102,7 @@ test('source validation rejects invalid fixtures', async () => {
 })
 
 test('committed permission artifacts are up to date', async () => {
-  const {entries: source, stale} = await generate({check: true, root, targetVersion: '0.6.1'})
+  const {entries: source, stale} = await generate({check: true, root})
   assert.equal(source.length, 36)
   assert.deepEqual(stale, [])
 })

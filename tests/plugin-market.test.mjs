@@ -79,6 +79,9 @@ test('only missing required capabilities that apply to the current platform prev
   const required = {name: 'files.read'}
   const version = {...release('1.0.0', ['ios', 'macos']), format: 'bmplugin/1', hostApiVersion: 1}
   const plugin = permissions => ({...entry, releases: [{...version, permissions}]})
+  const mcp = {...mobile, appVersion: '0.6.2', executablePermissions: ['mcp.serve']}
+  assert.equal(pluginReleases(mcp, plugin([{name: 'mcp.serve'}])).incompatible, 'capability')
+  assert.equal(pluginReleases(mcp, plugin([{name: 'mcp.serve', required: false}])).installable?.version, '1.0.0')
   const result = pluginReleases(mobile, plugin([required]))
   assert.equal(result.installable, undefined)
   assert.equal(result.incompatible, 'capability')

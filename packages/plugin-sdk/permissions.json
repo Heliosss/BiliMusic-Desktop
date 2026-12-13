@@ -281,7 +281,7 @@
   },
   {
     "name": "mcp.serve",
-    "introducedIn": "0.6.1",
+    "introducedIn": "0.6.2",
     "risk": "high",
     "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
     "label": {"zh": "向 MCP 客户端提供插件工具", "en": "Expose plugin tools to MCP clients"},
