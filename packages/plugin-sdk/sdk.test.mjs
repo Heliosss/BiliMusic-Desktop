@@ -120,10 +120,7 @@ test('documents and exposes every public method exactly once', async () => {
     validateArgs(method, args)
     if (method === 'commands.execute') {
       equal(await sdk[namespace][action](...args), null)
-    } else if (method === 'mcp.unregisterTool') {
-      equal(await sdk[namespace][action](...args), true)
-      deepStrictEqual(calls.at(-1), {method, args: encodeSdkValue(args)})
-    } else if (METHODS[method].local) {
+    } else if (METHODS[method].local && method !== 'mcp.unregisterTool') {
       equal(typeof sdk[namespace][action](...args), 'function')
     } else {
       equal(await sdk[namespace][action](...args), true)
