@@ -1,5 +1,7 @@
 # BiliMusic Plugin SDK
 
+1.5.0 包含插件私有 Blob 存储、用量变更订阅和主题材质类型。参见[主题材质与迁移示例](https://github.com/licpp/BiliMusic-Desktop/blob/main/docs/plugin-platform/THEME_MATERIALS.md)。
+
 1.2.0 增加内容目录、标准页和按列表位置播放的契约。通过 `host.getInfo().protocols` 与 `capabilities` 检查能力与授权。列表中的同一首歌可以有多个 `sourceEntryId`，入队后使用 `queueEntryId` 区分。见[入口配置](https://github.com/licpp/BiliMusic-Desktop/blob/main/docs/plugin-platform/DEVELOPER.md#页面与内容入口)。
 
 用 `npm install @bilimusic/plugin-sdk` 安装。GitHub Releases 的 SDK tarball 可用 `npm install ./bilimusic-plugin-sdk-<版本>.tgz` 安装。
