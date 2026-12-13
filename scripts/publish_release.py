@@ -387,7 +387,7 @@ def website_downloads(plan):
     return {'https://' + plan['siteHost'] + '/downloads/apk/' + p['file']: p
             for p in plan['manifest']['platforms'] if p.get('status') == 'available'
             and re.fullmatch(r'[\w.-]+\.apk', p['file'])
-            and any(c['id'] == 'gitee' for c in p['channels'])}
+            and not p.get('cnbUrl') and any(c['id'] == 'gitee' for c in p['channels'])}
 
 
 def website_response(url, start, end):
@@ -1317,6 +1317,24 @@ def release_input_parts(asset):
 def remote_release_inputs(work, phase, assets):
     work = Path(work)
     if phase == 'inspect':
+        # Pull on the domestic network. Only the digest check below can skip SFTP.
+        def fetch(asset):
+            name, url = asset['name'], asset['cnbUrl']
+            dest = work / 'assets' / name
+            if dest.exists() or not re.fullmatch(
+                    r'https://cnb\.cool/bilimusic-desktop/releases/-/releases/download/v[0-9.]+/BiliMusic_[\w.-]+', url
+            ) or url.rsplit('/', 1)[-1] != name:
+                return
+            try:
+                with tempfile.NamedTemporaryFile(dir=dest.parent) as output:
+                    subprocess.run(['curl', '-fsSL', '--proto', '=https', '--max-time', '30', '--max-filesize',
+                                    str(asset['size']), url], stdout=output, stderr=subprocess.DEVNULL, check=True)
+                    os.link(output.name, dest)
+            except (OSError, subprocess.CalledProcessError):
+                pass
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(fetch, [asset for asset in assets if asset.get('cnbUrl')]))
         ready, checkpoints = [], {}
         for asset in assets:
             name = asset['name']
@@ -1438,7 +1456,10 @@ def stage_inputs(ssh, connect, work, bundle, plan, site_filing_pending, *, befor
                 raise RuntimeError('Cannot ' + phase + ' staged release inputs')
             return json.loads(output)
 
-        state = remote('inspect', plan['assets'])
+        rows = plan['manifest']['platforms'] + list((plan.get('updater') or {}).get('platforms', {}).values()) if 'manifest' in plan else []
+        mirrors = {item['cnbUrl'].rsplit('/', 1)[-1]: item['cnbUrl'] for item in rows if item.get('cnbUrl')}
+        state = remote('inspect', [dict(asset, cnbUrl=mirrors[asset['name']]) if asset['name'] in mirrors
+                                   else asset for asset in plan['assets']])
         pending = [asset for asset in plan['assets'] if asset['name'] not in state['ready']]
         jobs = []
         reused_parts = 0
@@ -1505,6 +1526,20 @@ def local_main(args):
                 raise RuntimeError('Gitee capacity API is unavailable') from None
         if args.preflight_only:
             return capacity
+    if os.environ.get('CNB_RELEASE_TOKEN'):
+        import cnb_release
+        with timed_stage('cnbUpload'):
+            try:
+                cnb_release.publish(plan, bundle, os.environ['CNB_RELEASE_TOKEN'].strip())
+            except (RuntimeError, OSError, ValueError, KeyError) as error:
+                print('::warning::CNB unavailable, retaining legacy downloads:', type(error).__name__, flush=True)
+            else:
+                cnb_release.advertise(plan)
+                save_json(bundle / 'candidate-releases.json', plan['manifest'])
+                if plan.get('updater'):
+                    save_json(bundle / 'updater.json', plan['updater'])
+                plan.update(validate_bundle(bundle))
+                save_json(bundle / 'release-plan.json', plan)
     secrets = {'github': release_token('github'), 'gitee': token}
     with timed_stage('giteeSource'):
         inspector.ensure_gitee_source(Path(__file__).resolve().parents[1])

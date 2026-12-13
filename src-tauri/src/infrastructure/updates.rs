@@ -34,6 +34,8 @@ struct Platform {
     file: Option<String>,
     size: Option<u64>,
     sha256: Option<String>,
+    #[serde(rename = "cnbUrl")]
+    cnb_url: Option<String>,
     #[serde(default)]
     channels: Vec<Channel>,
 }
@@ -76,8 +78,20 @@ pub struct DownloadPackage {
     pub sha256: String,
     pub channels: Vec<Channel>,
 }
+const CNB: &str = "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/";
+
+pub fn cnb_mirror(original: &str, candidate: Option<&str>) -> Option<String> {
+    let candidate = candidate?;
+    let (_, suffix) = original.split_once("/releases/download/")?;
+    (allowed_download(original)
+        && allowed_download(candidate)
+        && candidate.strip_prefix(CNB) == Some(suffix))
+    .then(|| candidate.to_owned())
+}
+
 pub fn allowed_download(url: &str) -> bool {
     [
+        CNB,
         "https://github.com/licpp/BiliMusic-Desktop/releases/download/",
         "https://gitee.com/yoaker/BiliMusic-Desktop/releases/download/",
     ]
@@ -253,7 +267,7 @@ fn parse_selection(
         if !valid {
             return None;
         }
-        let channels = p
+        let mut channels: Vec<_> = p
             .channels
             .into_iter()
             .filter(|c| {
@@ -262,6 +276,18 @@ fn parse_selection(
                     .is_some_and(|u| allowed_download(u) && u.ends_with(&format!("/{file}")))
             })
             .collect();
+        if let Some(url) = channels
+            .iter()
+            .find_map(|c| cnb_mirror(c.url.as_deref()?, p.cnb_url.as_deref()))
+        {
+            channels.insert(
+                0,
+                Channel {
+                    id: Some("cnb".into()),
+                    url: Some(url),
+                },
+            );
+        }
         Some(DownloadPackage {
             version,
             build,
@@ -380,6 +406,20 @@ pub fn android_version_code(version: &str, build: u32) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cnb_mirror_requires_same_release_and_asset() {
+        let url = "https://gitee.com/yoaker/BiliMusic-Desktop/releases/download/v0.6.0/a.apk";
+        let mirror = format!("{CNB}v0.6.0/a.apk");
+        assert_eq!(
+            cnb_mirror(url, Some(&mirror)).as_deref(),
+            Some(mirror.as_str())
+        );
+        assert!(cnb_mirror(url, None).is_none());
+        for wrong in ["v0.6.1/a.apk", "v0.6.0/b.apk", "v0.6.0/a.apk?x"] {
+            assert!(cnb_mirror(url, Some(&format!("{CNB}{wrong}"))).is_none());
+        }
+    }
+
     #[test]
     fn same_version_update_is_selected_only_for_the_built_platform() {
         let local = "0.4.0".parse().unwrap();
@@ -640,14 +680,12 @@ mod tests {
                 ["车机修复"]
             );
         }
-        assert!(
-            applicable_notes(
-                &serde_json::Value::Bool(false),
-                "android",
-                ("0.4.6", 1),
-                ("0.4.6", 2)
-            )
-            .is_empty()
-        );
+        assert!(applicable_notes(
+            &serde_json::Value::Bool(false),
+            "android",
+            ("0.4.6", 1),
+            ("0.4.6", 2)
+        )
+        .is_empty());
     }
 }

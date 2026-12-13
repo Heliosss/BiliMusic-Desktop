@@ -83,6 +83,7 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
             for channel in platform['channels']:
                 root = {'github': 'https://github.com/licpp/BiliMusic-Desktop', 'gitee': 'https://gitee.com/yoaker/BiliMusic-Desktop'}[channel['id']]
                 channels.append(dict(channel, url=root + '/releases/download/v' + version + '/' + name))
+            platform.pop('cnbUrl', None)
             platform['channels'] = channels
     from updater_artifacts import prepare_updater
     validate_release_scope(build, candidate, previous)

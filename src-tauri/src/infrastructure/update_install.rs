@@ -1,7 +1,7 @@
 //! Installer plans are created by trusted release checks, never by frontend URLs.
 use super::updates::{self, DownloadPackage, UpdateRelease};
 use std::{path::PathBuf, time::Duration};
-use tauri::{Manager, State, ipc::Channel};
+use tauri::{ipc::Channel, Manager, State};
 use tokio::sync::Mutex;
 #[derive(Default)]
 pub struct UpdateState(Mutex<Session>);
@@ -287,7 +287,13 @@ pub async fn app_download_update(
                 )
             };
             let mut last = String::new();
-            for url in [&original, &mirror] {
+            let cnb = update.raw_json["platforms"].as_object().and_then(|items| {
+                let entry = items
+                    .values()
+                    .find(|item| item["url"].as_str() == Some(original.as_str()))?;
+                updates::cnb_mirror(&original, entry["cnbUrl"].as_str())
+            });
+            for url in cnb.iter().chain([&original, &mirror]) {
                 update.download_url = url.parse().map_err(|_| "下载地址无效")?;
                 let mut received = 0;
                 let mut last_progress = std::time::Instant::now();

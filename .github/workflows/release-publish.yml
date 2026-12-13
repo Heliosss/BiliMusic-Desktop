@@ -413,6 +413,7 @@ jobs:
           RELEASE_FEEDBACK: ${{ inputs.feedback_id }}
           RELEASE_DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ !inputs.dry_run && (secrets.RELEASE_GH_TOKEN || github.token) || '' }}
+          CNB_RELEASE_TOKEN: ${{ !inputs.dry_run && secrets.CNB_RELEASE_TOKEN || '' }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           RELEASE_SSH_PRIVATE_KEY: ${{ secrets.RELEASE_SSH_PRIVATE_KEY }}
           RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
