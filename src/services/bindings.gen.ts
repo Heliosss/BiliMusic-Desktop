@@ -316,9 +316,15 @@ export const commands = {
 	pluginBlobGrant: (id: string, limitBytes: number, options?: InvokeOptions) => __TAURI_INVOKE<BlobUsage>("plugin_blob_grant", { id, limitBytes }, options),
 	/**
 	 *  Lists the plugins that currently store Blob objects. The settings page
-	 *  hides its entry when this is empty. Reading does not initialize the store.
+	 *  retains diagnostic access after cleanup. Reading never initializes the store.
 	 */
-	pluginBlobOverview: (options?: InvokeOptions) => __TAURI_INVOKE<BlobOverview[]>("plugin_blob_overview", undefined, options),
+	pluginBlobOverview: (options?: InvokeOptions) => __TAURI_INVOKE<BlobSettingsOverview>("plugin_blob_overview", undefined, options),
+	/**
+	 *  Sanitized Blob diagnostics for support reports: aggregate usage, root
+	 *  state without paths, and the recent management audit. It never creates the
+	 *  store.
+	 */
+	pluginBlobDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<BlobDiagnostics_Serialize>("plugin_blob_diagnostics", undefined, options),
 	/**
 	 *  Current Blob location for the settings page. Reading does not initialize
 	 *  the store, so an installation that never used Blob still shows nothing.
@@ -476,6 +482,111 @@ export type BindingError = {
 	message: string,
 };
 
+export type BlobAuditEntry = BlobAuditEntry_Serialize | BlobAuditEntry_Deserialize;
+
+export type BlobAuditEntry_Deserialize = {
+	/**  Milliseconds since the Unix epoch. */
+	atMs: number,
+	/**
+	 *  `grant`, `clear`, `purge`, `migrate`, `migrate-failed`,
+	 *  `delete-previous` or `reset-root`.
+	 */
+	action: string,
+	pluginId?: string | null,
+	oldLimitBytes?: number | null,
+	newLimitBytes?: number | null,
+	/**  Logical bytes removed by a cleanup, or copied by a migration. */
+	bytes?: number | null,
+	objectCount?: number | null,
+	/**
+	 *  Stable failure code for `migrate-failed`; never an error message, which
+	 *  may contain a path.
+	 */
+	reason?: string | null,
+	/**  `true` when a cleanup kept the quota grant, `false` when it removed it. */
+	retained?: boolean | null,
+};
+
+export type BlobAuditEntry_Serialize = {
+	/**  Milliseconds since the Unix epoch. */
+	atMs: number,
+	/**
+	 *  `grant`, `clear`, `purge`, `migrate`, `migrate-failed`,
+	 *  `delete-previous` or `reset-root`.
+	 */
+	action: string,
+	pluginId: string | null,
+	oldLimitBytes: number | null,
+	newLimitBytes: number | null,
+	/**  Logical bytes removed by a cleanup, or copied by a migration. */
+	bytes: number | null,
+	objectCount: number | null,
+	/**
+	 *  Stable failure code for `migrate-failed`; never an error message, which
+	 *  may contain a path.
+	 */
+	reason: string | null,
+	/**  `true` when a cleanup kept the quota grant, `false` when it removed it. */
+	retained: boolean | null,
+};
+
+/**
+ *  Sanitized snapshot for support diagnostics. It deliberately has no paths,
+ *  keys, hashes, revisions or content: only aggregate counters, the root kind
+ *  and the management audit trail are exported.
+ */
+export type BlobDiagnostics = BlobDiagnostics_Serialize | BlobDiagnostics_Deserialize;
+
+export type BlobDiagnosticsRoot = {
+	supported: boolean,
+	available: boolean,
+	/**
+	 *  The configured root differs from the default location. The path itself
+	 *  stays in the settings page and is never exported.
+	 */
+	custom: boolean,
+	/**  An old copy is still on disk and can be deleted from the settings page. */
+	previousPresent: boolean,
+	migrating: boolean,
+};
+
+export type BlobDiagnosticsTotals = {
+	plugins: number,
+	usedBytes: number,
+	physicalBytes: number,
+	objectCount: number,
+};
+
+/**
+ *  Sanitized snapshot for support diagnostics. It deliberately has no paths,
+ *  keys, hashes, revisions or content: only aggregate counters, the root kind
+ *  and the management audit trail are exported.
+ */
+export type BlobDiagnostics_Deserialize = {
+	schemaVersion: number,
+	generatedAtMs: number,
+	root: BlobDiagnosticsRoot,
+	totals: BlobDiagnosticsTotals,
+	plugins: BlobOverview[],
+	/**  Newest first; at most [`DIAGNOSTIC_AUDIT_ROWS`]. */
+	audit: BlobAuditEntry_Deserialize[],
+};
+
+/**
+ *  Sanitized snapshot for support diagnostics. It deliberately has no paths,
+ *  keys, hashes, revisions or content: only aggregate counters, the root kind
+ *  and the management audit trail are exported.
+ */
+export type BlobDiagnostics_Serialize = {
+	schemaVersion: number,
+	generatedAtMs: number,
+	root: BlobDiagnosticsRoot,
+	totals: BlobDiagnosticsTotals,
+	plugins: BlobOverview[],
+	/**  Newest first; at most [`DIAGNOSTIC_AUDIT_ROWS`]. */
+	audit: BlobAuditEntry_Serialize[],
+};
+
 /**
  *  Root state for the settings page. `root` and `previousRoot` are real host
  *  paths: they stay in the app window and never reach a plugin session.
@@ -542,6 +653,15 @@ export type BlobOverview = {
 	usedBytes: number,
 	objectCount: number,
 	physicalBytes: number,
+};
+
+/**
+ *  Keep the support entry after cleanup without exposing empty quota rows
+ *  to the object management controls.
+ */
+export type BlobSettingsOverview = {
+	rows: BlobOverview[],
+	hasDiagnostics: boolean,
 };
 
 export type BlobUsage = {

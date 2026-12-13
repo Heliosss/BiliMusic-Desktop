@@ -2,9 +2,9 @@ use super::plugin_platform::{PluginHost, main_window};
 use crate::{
     infrastructure::plugins::{
         blob::{
-            BlobError, BlobLocation, BlobMigrationReport, BlobMigrationTarget, BlobOverview,
-            BlobStorage, BlobUploadRequest, BlobUsage, BlobWrite, TARGET_TOKEN_TTL_MS, now_ms,
-            sweep_interval,
+            BlobDiagnostics, BlobError, BlobLocation, BlobMigrationReport, BlobMigrationTarget,
+            BlobSettingsOverview, BlobStorage, BlobUploadRequest, BlobUsage, BlobWrite,
+            TARGET_TOKEN_TTL_MS, now_ms, sweep_interval,
         },
         valid_plugin_id,
     },
@@ -53,13 +53,20 @@ impl Blobs {
 
     /// Reads the settings-page overview without creating `plugin-blobs/`:
     /// a device that never used Blob storage renders no entry.
-    pub fn overview(&self) -> Result<Vec<BlobOverview>, PluginFailure> {
-        self.storage.overview().map_err(failure)
+    pub fn overview(&self) -> Result<BlobSettingsOverview, PluginFailure> {
+        self.storage.settings_overview().map_err(failure)
     }
 
     /// Root state for the settings page; does not initialize the store.
     pub fn location(&self) -> BlobLocation {
         self.storage.location()
+    }
+
+    /// Sanitized support snapshot for the settings page. It reads only
+    /// aggregate counters and audit rows, so it also does not initialize the
+    /// store.
+    pub fn diagnostics(&self) -> Result<BlobDiagnostics, PluginFailure> {
+        self.storage.diagnostics().map_err(failure)
     }
 
     /// Opens the native folder picker and validates the choice, returning a
@@ -592,14 +599,26 @@ pub async fn plugin_blob_grant(
 }
 
 /// Lists the plugins that currently store Blob objects. The settings page
-/// hides its entry when this is empty. Reading does not initialize the store.
+/// retains diagnostic access after cleanup. Reading never initializes the store.
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn plugin_blob_overview(
     window: WebviewWindow,
-) -> Result<Vec<BlobOverview>, PluginFailure> {
+) -> Result<BlobSettingsOverview, PluginFailure> {
     main_window(&window)?;
     window.state::<Blobs>().overview()
+}
+
+/// Sanitized Blob diagnostics for support reports: aggregate usage, root
+/// state without paths, and the recent management audit. It never creates the
+/// store.
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn plugin_blob_diagnostics(
+    window: WebviewWindow,
+) -> Result<BlobDiagnostics, PluginFailure> {
+    main_window(&window)?;
+    window.state::<Blobs>().diagnostics()
 }
 
 /// Deletes one plugin's objects, unfinished uploads and GC records while

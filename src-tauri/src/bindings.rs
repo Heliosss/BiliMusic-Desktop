@@ -276,6 +276,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::interface::plugin_blob::plugin_blob_quota,
             crate::interface::plugin_blob::plugin_blob_grant,
             crate::interface::plugin_blob::plugin_blob_overview,
+            crate::interface::plugin_blob::plugin_blob_diagnostics,
             crate::interface::plugin_blob::plugin_blob_location,
             crate::interface::plugin_blob::plugin_blob_pick_target,
             crate::interface::plugin_blob::plugin_blob_migrate,

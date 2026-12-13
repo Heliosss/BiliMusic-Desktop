@@ -423,6 +423,7 @@ pub fn run() {
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             interface::plugin_blob::plugin_blob_grant,
             interface::plugin_blob::plugin_blob_overview,
+            interface::plugin_blob::plugin_blob_diagnostics,
             interface::plugin_blob::plugin_blob_location,
             interface::plugin_blob::plugin_blob_pick_target,
             interface::plugin_blob::plugin_blob_migrate,

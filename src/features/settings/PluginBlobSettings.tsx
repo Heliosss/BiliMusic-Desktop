@@ -2,19 +2,23 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {invoke} from '@tauri-apps/api/core'
 import {type ReactNode, useState} from 'react'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
-import {FolderInput, FolderOpen, HardDrive, LoaderCircle, Trash2} from '../../shared/icons'
+import {Copy, FolderInput, FolderOpen, HardDrive, LoaderCircle, Trash2} from '../../shared/icons'
 import {Select} from '../../shared/Select'
+import {copyText} from '../../shared/copyText'
+import type {
+  BlobDiagnostics_Serialize as BlobDiagnostics,
+  BlobLocation_Serialize as BlobLocation,
+  BlobMigrationReport,
+  BlobMigrationTarget,
+  BlobOverview as PluginBlobUsage,
+  BlobSettingsOverview,
+  BlobUsage
+} from '../../services/bindings.gen'
 import {commandErrorMessage, inDesktopShell} from '../../services/desktopApi'
 import {notifyPluginBlobChanged} from '../plugins/host'
 import {usePluginStore} from '../../services/pluginRegistry'
 import {SettingsDisclosure} from './SettingsDisclosure'
 import './plugin-blob-settings.css'
-
-type BlobUsage = {limitBytes: number; usedBytes: number; objectCount: number; physicalBytes: number}
-type PluginBlobUsage = BlobUsage & {pluginId: string}
-type BlobLocation = {supported: boolean; root: string; defaultRoot: string; previousRoot: string | null; available: boolean}
-type BlobMigrationTarget = {token: string; path: string; copyBytes: number; requiredBytes: number; availableBytes: number}
-type BlobMigrationReport = {copiedBytes: number; chunkCount: number; root: string; previousRoot: string}
 
 const MIB = 1024 * 1024
 const tiers = [50 * MIB, 100 * MIB, 200 * MIB, 512 * MIB]
@@ -54,7 +58,7 @@ export function PluginBlobSettings() {
   const [message, setMessage] = useState('')
   const overview = useQuery({
     queryKey: ['plugin-blob-overview'],
-    queryFn: () => invoke<PluginBlobUsage[]>('plugin_blob_overview'),
+    queryFn: () => invoke<BlobSettingsOverview>('plugin_blob_overview'),
     enabled: inDesktopShell,
     networkMode: 'always',
     refetchInterval: 15000,
@@ -111,6 +115,19 @@ export function PluginBlobSettings() {
       return client.invalidateQueries({queryKey: ['plugin-blob-overview']})
     }
   })
+  const exportDiagnostics = useMutation({
+    networkMode: 'always',
+    onMutate: () => setMessage(''),
+    mutationFn: () => invoke<BlobDiagnostics>('plugin_blob_diagnostics'),
+    onSuccess: async report => {
+      try {
+        await copyText(JSON.stringify(report, null, 2))
+        setMessage('诊断信息已复制。')
+      } catch {
+        setMessage('复制失败，请重试。')
+      }
+    }
+  })
   const clear = useMutation({
     networkMode: 'always',
     mutationFn: (id: string) => invoke<BlobUsage>('plugin_blob_clear', {id}),
@@ -119,18 +136,18 @@ export function PluginBlobSettings() {
       return client.invalidateQueries({queryKey: ['plugin-blob-overview']})
     }
   })
-  const rows = overview.data
+  const rows = overview.data?.rows
   const place = location.data
   const moving = pick.isPending || migrate.isPending || removePrevious.isPending || resetLocation.isPending
   if (!rows) return null
   const description = storageDescription(rows, place)
-  if (!description) return null
+  if (!description && !overview.data?.hasDiagnostics) return null
   const name = (id: string) => snapshot?.installed.find(item => item.package.id === id)?.entry.name ?? id
   // A cleared plugin leaves the overview; show the placeholder again instead
   // of keeping a selection that no longer has a row.
   const current = rows.find(row => row.pluginId === selected)
-  const busy = grant.isPending || clear.isPending || moving
-  const error = overview.error || grant.error || location.error || pick.error || migrate.error || removePrevious.error || resetLocation.error
+  const busy = grant.isPending || clear.isPending || moving || exportDiagnostics.isPending
+  const error = overview.error || grant.error || clear.error || location.error || pick.error || migrate.error || removePrevious.error || resetLocation.error || exportDiagnostics.error
   let locationControl: ReactNode = null
   if (place?.supported && !place.available) {
     locationControl = (
@@ -166,7 +183,7 @@ export function PluginBlobSettings() {
   }
   return (
     <>
-      <SettingsDisclosure icon={<HardDrive />} summaryFocus="plugin-blob-storage" title="插件存储" description={description}>
+      <SettingsDisclosure icon={<HardDrive />} summaryFocus="plugin-blob-storage" title="插件存储" description={description ?? '查看存储诊断'}>
         {rows.length > 0 && (
           <>
             <ul className="plugin-blob-rows">
@@ -213,7 +230,7 @@ export function PluginBlobSettings() {
             </div>
           </>
         )}
-        {place && (
+        {place && description && (
           <div className="plugin-blob-location">
             <div className="plugin-blob-location-head">
               <FolderOpen size={16} aria-hidden="true" />
@@ -226,6 +243,13 @@ export function PluginBlobSettings() {
             {place.previousRoot && place.available && <small className="plugin-blob-path">旧位置：{place.previousRoot}</small>}
           </div>
         )}
+        <div className="plugin-blob-diagnostics">
+          <small>包含插件 ID、用量、存储位置状态和近期管理记录，不含文件内容或路径。</small>
+          <button type="button" data-focus="plugin-blob-diagnostics" className="ui-btn" disabled={busy} onClick={() => exportDiagnostics.mutate()}>
+            {exportDiagnostics.isPending ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            复制诊断信息
+          </button>
+        </div>
         {message && (
           <p className="plugin-blob-message" role="status">
             {message}

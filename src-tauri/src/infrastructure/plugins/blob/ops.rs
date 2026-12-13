@@ -16,7 +16,11 @@ use super::params::{
     MAX_KEY_BYTES, MAX_LEASES, MAX_OBJECTS, MAX_QUOTA_BYTES, MAX_READ_BYTES, MAX_WRITE_BYTES,
     UPLOAD_TTL_MS,
 };
-use super::{BlobError, BlobStorage, tree};
+use super::{
+    BlobError, BlobStorage,
+    audit::{self, BlobAuditEntry},
+    tree,
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -934,37 +938,75 @@ impl BlobStorage {
     /// overview must not create `plugin-blobs/` or initialize a database, so
     /// an installation that never used Blob renders no entry at all.
     pub fn overview(&self) -> Result<Vec<BlobOverview>, BlobError> {
+        Ok(self.settings_overview()?.rows)
+    }
+
+    pub fn settings_overview(&self) -> Result<super::BlobSettingsOverview, BlobError> {
         let _activity = self.activity()?;
         if !self.index_path().try_exists().map_err(BlobError::Io)? {
-            return Ok(Vec::new());
+            return Ok(super::BlobSettingsOverview::default());
         }
-        let connection = self.open()?;
+        let db = self.open()?;
+        let rows = Self::overview_rows(&db, false)?;
+        let has_diagnostics = !rows.is_empty()
+            || db
+                .query_row("SELECT EXISTS(SELECT 1 FROM blob_chunk)", [], |row| {
+                    row.get::<_, bool>(0)
+                })
+                .map_err(BlobError::Database)?
+            || (super::schema::version(&db).map_err(BlobError::Database)?
+                >= super::schema::AUDIT_VERSION
+                && db
+                    .query_row("SELECT EXISTS(SELECT 1 FROM blob_audit)", [], |row| {
+                        row.get::<_, bool>(0)
+                    })
+                    .map_err(BlobError::Database)?);
+        Ok(super::BlobSettingsOverview {
+            rows,
+            has_diagnostics,
+        })
+    }
+
+    // A deleted plugin object can leave physical chunks until GC. Count
+    // these in diagnostics but never offer management actions on a ghost row.
+    pub(super) fn overview_rows(
+        connection: &Connection,
+        include_pending: bool,
+    ) -> Result<Vec<BlobOverview>, BlobError> {
         let mut statement = connection
             .prepare(
-                "SELECT o.plugin_id,
+                "WITH ids AS (
+                    SELECT plugin_id FROM blob_object
+                    UNION SELECT plugin_id FROM blob_chunk WHERE ?2
+                 )
+                 SELECT ids.plugin_id,
                         coalesce(q.limit_bytes, ?1),
                         coalesce(sum(o.size_bytes), 0),
-                        count(*),
+                        count(o.key),
                         coalesce((
                           SELECT sum(c.length) FROM blob_chunk c
-                          WHERE c.plugin_id = o.plugin_id
+                          WHERE c.plugin_id = ids.plugin_id
                         ), 0)
-                   FROM blob_object o
-                   LEFT JOIN blob_quota q ON q.plugin_id = o.plugin_id
-                  GROUP BY o.plugin_id
-                  ORDER BY o.plugin_id",
+                   FROM ids
+                   LEFT JOIN blob_object o ON o.plugin_id = ids.plugin_id
+                   LEFT JOIN blob_quota q ON q.plugin_id = ids.plugin_id
+                  GROUP BY ids.plugin_id
+                  ORDER BY ids.plugin_id",
             )
             .map_err(BlobError::Database)?;
         let rows = statement
-            .query_map([super::params::DEFAULT_QUOTA_BYTES], |row| {
-                Ok(BlobOverview {
-                    plugin_id: row.get(0)?,
-                    limit_bytes: row.get(1)?,
-                    used_bytes: row.get(2)?,
-                    object_count: row.get(3)?,
-                    physical_bytes: row.get(4)?,
-                })
-            })
+            .query_map(
+                params![super::params::DEFAULT_QUOTA_BYTES, include_pending],
+                |row| {
+                    Ok(BlobOverview {
+                        plugin_id: row.get(0)?,
+                        limit_bytes: row.get(1)?,
+                        used_bytes: row.get(2)?,
+                        object_count: row.get(3)?,
+                        physical_bytes: row.get(4)?,
+                    })
+                },
+            )
             .map_err(BlobError::Database)?;
         rows.collect::<rusqlite::Result<Vec<BlobOverview>>>()
             .map_err(BlobError::Database)
@@ -1010,6 +1052,14 @@ impl BlobStorage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(BlobError::Database)?;
         let now = now_ms();
+        let previous: Option<u64> = transaction
+            .query_row(
+                "SELECT limit_bytes FROM blob_quota WHERE plugin_id = ?1",
+                [plugin_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(BlobError::Database)?;
         transaction
             .execute(
                 "INSERT INTO blob_quota (plugin_id, limit_bytes, used_bytes, object_count, updated_at)
@@ -1023,6 +1073,13 @@ impl BlobStorage {
         evict_cache(&transaction, plugin_id, limit, None, 0, 0, now)?;
         let used = used_bytes(&transaction, plugin_id)?;
         sync_quota(&transaction, plugin_id, limit, used, now)?;
+        if previous != Some(limit) {
+            audit::record(
+                &transaction,
+                &BlobAuditEntry::grant(plugin_id, previous, limit),
+            )
+            .map_err(BlobError::Database)?;
+        }
         transaction.commit().map_err(BlobError::Database)?;
         self.current_usage(plugin_id)
     }
@@ -1058,11 +1115,13 @@ impl BlobStorage {
         // Uninstall can run before the first plugin request after launch.
         let root = self.configured_root()?;
         tree::owned(&root).map_err(|_| BlobError::Unavailable)?;
-        let mut connection = self.open()?;
+        let mut connection = self.open_for_management()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(BlobError::Database)?;
         let chunks = tree::index(&transaction, Some(plugin_id))?;
+        let removed_bytes = used_bytes(&transaction, plugin_id)?;
+        let removed_objects = object_count(&transaction, plugin_id)?;
         let uploads: Vec<String> = {
             let mut statement = transaction
                 .prepare("SELECT id FROM blob_upload WHERE plugin_id = ?1")
@@ -1083,14 +1142,22 @@ impl BlobStorage {
         if !keep_quota {
             statements.push("DELETE FROM blob_quota WHERE plugin_id = ?1");
         }
+        let mut removed = 0;
         for statement in statements {
-            transaction
+            removed += transaction
                 .execute(statement, [plugin_id])
                 .map_err(BlobError::Database)?;
         }
         if keep_quota {
             let limit = quota_limit(&transaction, plugin_id)?;
             sync_quota(&transaction, plugin_id, limit, 0, now_ms())?;
+        }
+        if removed > 0 {
+            audit::record(
+                &transaction,
+                &BlobAuditEntry::cleanup(plugin_id, removed_bytes, removed_objects, keep_quota),
+            )
+            .map_err(BlobError::Database)?;
         }
         transaction.commit().map_err(BlobError::Database)?;
         for id in uploads {
@@ -1752,6 +1819,122 @@ mod tests {
             ["b"]
         );
         assert!(page.next.is_none());
+    }
+
+    #[test]
+    fn audit_upgrade_purges_before_first_plugin_call() {
+        let root = TemporaryRoot::new();
+        let s = root.storage();
+        s.put("demo.plugin", None, None, write("old", b"private"))
+            .unwrap();
+        s.put("other.plugin", None, None, write("keep", b"retained"))
+            .unwrap();
+        // The only schema change between v3 and v4 was the audit table.
+        root.connection()
+            .execute_batch("DROP TABLE blob_audit; PRAGMA user_version=3;")
+            .unwrap();
+        drop(s);
+        let cold = BlobStorage::at(&root.0);
+        assert_eq!(cold.diagnostics().unwrap().schema_version, 3);
+        assert!(cold.diagnostics().unwrap().audit.is_empty());
+        cold.purge_if_present("demo.plugin").unwrap();
+        let report = cold.diagnostics().unwrap();
+        assert_eq!(report.schema_version, 4);
+        assert_eq!(report.audit[0].action, "purge");
+
+        cold.initialize().unwrap();
+        assert!(cold.get("demo.plugin", "old", 0, None).unwrap().is_none());
+        assert_eq!(
+            cold.get("other.plugin", "keep", 0, None).unwrap().unwrap(),
+            b"retained"
+        );
+    }
+
+    #[test]
+    fn audit_snapshot_counts_pending_chunks_until_gc() {
+        let root = TemporaryRoot::new();
+        let s = root.storage();
+        s.put("demo.plugin", None, None, write("last", b"123456789"))
+            .unwrap();
+        s.delete("demo.plugin", "last", None).unwrap();
+        assert!(s.overview().unwrap().is_empty());
+        assert!(s.settings_overview().unwrap().has_diagnostics);
+        let report = s.diagnostics().unwrap();
+        assert_eq!(report.totals.used_bytes, 0);
+        assert_eq!(report.totals.physical_bytes, 9);
+        assert_eq!(report.plugins[0].physical_bytes, 9);
+        s.sweep_at(now_ms() + GC_GRACE_MS + 1).unwrap();
+        assert_eq!(s.diagnostics().unwrap().totals.physical_bytes, 0);
+        assert!(!s.settings_overview().unwrap().has_diagnostics);
+    }
+
+    #[test]
+    fn grants_and_cleanup_are_audited_without_content_or_paths() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage
+            .put(
+                "demo.plugin",
+                None,
+                None,
+                write("secret/art", b"hidden payload"),
+            )
+            .unwrap();
+        let granted = 50 * 1024 * 1024;
+        storage.set_quota("demo.plugin", granted).unwrap();
+        storage.clear("demo.plugin").unwrap();
+
+        let diagnostics = storage.diagnostics().unwrap();
+        assert_eq!(diagnostics.audit.len(), 2);
+        let clear = &diagnostics.audit[0];
+        assert_eq!(clear.action, "clear");
+        assert_eq!(clear.plugin_id.as_deref(), Some("demo.plugin"));
+        assert_eq!(clear.bytes, Some(14));
+        assert_eq!(clear.object_count, Some(1));
+        assert_eq!(clear.retained, Some(true));
+        let grant = &diagnostics.audit[1];
+        assert_eq!(grant.action, "grant");
+        // The row already existed with the default limit because the object
+        // was stored before the user granted a larger tier.
+        assert_eq!(grant.old_limit_bytes, Some(DEFAULT_QUOTA_BYTES));
+        assert_eq!(grant.new_limit_bytes, Some(granted));
+        assert_eq!(diagnostics.totals.used_bytes, 0);
+
+        let exported = serde_json::to_string(&diagnostics).unwrap();
+        // The allow-listed export never carries content, keys, hashes or the
+        // filesystem path of the store.
+        assert!(!exported.contains("secret/art"));
+        assert!(!exported.contains("hidden payload"));
+        assert!(!exported.contains(&root.0.display().to_string()));
+    }
+
+    #[test]
+    fn an_uninstall_purge_records_that_the_grant_was_not_retained() {
+        let root = TemporaryRoot::new();
+        let storage = root.storage();
+        storage
+            .put("demo.plugin", None, None, write("art", b"payload"))
+            .unwrap();
+        storage.set_quota("demo.plugin", 50 * 1024 * 1024).unwrap();
+        storage.purge("demo.plugin").unwrap();
+        let diagnostics = storage.diagnostics().unwrap();
+        let purge = &diagnostics.audit[0];
+        assert_eq!(purge.action, "purge");
+        assert_eq!(purge.retained, Some(false));
+        assert_eq!(purge.bytes, Some(7));
+        assert!(diagnostics.plugins.is_empty());
+        assert!(storage.settings_overview().unwrap().has_diagnostics);
+    }
+
+    #[test]
+    fn diagnostics_do_not_create_a_store_that_was_never_used() {
+        let root = TemporaryRoot::new();
+        let storage = BlobStorage::at(&root.0);
+        let diagnostics = storage.diagnostics().unwrap();
+        assert!(diagnostics.plugins.is_empty());
+        assert!(diagnostics.audit.is_empty());
+        assert!(!storage.settings_overview().unwrap().has_diagnostics);
+        assert!(!root.0.exists());
     }
 
     #[test]

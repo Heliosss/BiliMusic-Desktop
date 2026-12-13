@@ -9,6 +9,7 @@
 
 use super::{
     BlobError, BlobStorage,
+    audit::{self, BlobAuditEntry},
     params::{MIGRATION_HEADROOM_BYTES, ROOT_MARKER},
     tree,
 };
@@ -291,8 +292,18 @@ impl BlobStorage {
     /// the user confirms.
     pub fn migrate_to(&self, target: &Path) -> Result<BlobMigrationReport, BlobError> {
         let _guard = self.state.begin_migration()?;
-        let (target, _, _, _) = self.validate_target(target)?;
-        self.copy_and_switch(&target)
+        let result = self
+            .validate_target(target)
+            .and_then(|(target, _, _, _)| self.copy_and_switch(&target));
+        // The journal is best effort: the root switch already happened (or
+        // failed), and a missing audit row must not change that outcome. Only
+        // a stable code is stored; I/O and SQLite messages may contain paths.
+        let audit = match &result {
+            Ok(report) => BlobAuditEntry::migration(report.copied_bytes),
+            Err(error) => BlobAuditEntry::migration_failed(audit::error_code(error)),
+        };
+        let _ = self.record_audit(audit);
+        result
     }
 
     fn copy_and_switch(&self, target: &Path) -> Result<BlobMigrationReport, BlobError> {
@@ -367,7 +378,9 @@ impl BlobStorage {
         tree::remove_copy(previous, &config.previous_chunks)?;
         config.previous_root = None;
         config.previous_chunks.clear();
-        self.write_config(&config)
+        self.write_config(&config)?;
+        let _ = self.record_audit(BlobAuditEntry::delete_previous());
+        Ok(())
     }
 
     /// Recovery is only safe when the default copy still satisfies the
@@ -402,6 +415,7 @@ impl BlobStorage {
         }
         self.write_config(&RootConfig::default())?;
         self.set_data_root(default);
+        let _ = self.record_audit(BlobAuditEntry::reset_root());
         Ok(self.location())
     }
 
@@ -1124,6 +1138,10 @@ mod tests {
         storage.delete_previous_root().unwrap();
         assert!(!old_root.exists());
         assert!(storage.location().previous_root.is_none());
+        let audit = storage.diagnostics().unwrap().audit;
+        assert_eq!(audit[0].action, "delete-previous");
+        assert_eq!(audit[1].action, "migrate");
+        assert_eq!(audit[1].bytes, Some(14));
         drop(storage);
         fs::remove_dir_all(base).unwrap();
     }
