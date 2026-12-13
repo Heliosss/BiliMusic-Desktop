@@ -8,3 +8,6 @@
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod registry;
+
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) mod transport;
