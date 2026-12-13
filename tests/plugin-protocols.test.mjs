@@ -21,6 +21,8 @@ test('only host controlled sources, component properties and events cross the br
   reject('BrowseResult', {...examples.BrowseResult, items: Array(limits.pageEntries + 1).fill(examples.BrowseResult.items[0])})
   reject('StandardNode', {component: 'Text', props: {value: 'abc', style: 'color:red'}})
   reject('StandardNode', {component: 'Button', props: {label: 'abc', onClick: 'run()'}})
+  validateProtocolPayload('StandardNode', {component: 'Input', props: {label: '搜索', value: '', labelPosition: 'above'}})
+  reject('StandardNode', {component: 'Input', props: {label: '搜索', value: '', labelPosition: 'inline'}})
   reject('StandardNode', {component: 'iframe', props: {}})
   reject('StandardBatch', {...examples.StandardBatch, changes: [{kind: 'remove', node: 0}]})
   reject('QueueEntry', {...examples.QueueEntries.items[0], status: 'ready'})

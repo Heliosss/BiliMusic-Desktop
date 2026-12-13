@@ -40,7 +40,7 @@ export const components = {
   Grid: component(object({columns: count(12, 1)}, {gap: space}), [], true),
   Text: component(object({value: text(4096, 0)}, {tone, lines: count(8, 1)})),
   Button: component(object({label}, {icon, disabled: flag, tone}), ['press']),
-  Input: component(object({label, value: text(4096, 0)}, {placeholder: label, disabled: flag}), ['input', 'submit']),
+  Input: component(object({label, value: text(4096, 0)}, {placeholder: label, disabled: flag, labelPosition: choice('hidden', 'above')}), ['input', 'submit']),
   Tabs: component(object({items: list(object({id, label}), 32, 1), selected: id}), ['change']),
   Skeleton: component(object({variant: skeleton}, {rows: count(20, 1)})),
   Artwork: component(object({artwork: ref, label}, {shape: choice('cover', 'avatar')})),
