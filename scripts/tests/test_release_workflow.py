@@ -21,6 +21,15 @@ from prepare_release import prepare
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
+    def test_frontend_preflight_gates_native_builds(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml').read_text()
+        plan = workflow.split('\n  build-android:', 1)[0]
+        self.assertIn('npm run check:release\n', plan)
+        self.assertIn("contains(steps.plan.outputs.android, 'android-large')", plan)
+        self.assertIn('npm run check:release:car', plan)
+        for job in ('build-android', 'build-desktop', 'build-ios', 'build-ohos'):
+            self.assertIn(f'\n  {job}:\n    needs: plan\n', workflow)
+
     def test_publish_step_prefers_optional_release_github_token(self):
         workflow = Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml'
         publish_job = workflow.read_text().split('\n  publish:\n', 1)[1]

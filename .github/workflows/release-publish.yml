@@ -50,7 +50,7 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     outputs:
       source: ${{ steps.plan.outputs.source }}
       android: ${{ steps.plan.outputs.android }}
@@ -83,6 +83,25 @@ jobs:
           REQUESTED_BUILD: ${{ inputs.build_number }}
           PREBUILT_OHOS: ${{ inputs.prebuilt_ohos }}
         run: python scripts/release_patch.py --targets "$RELEASE_TARGETS" --build "$REQUESTED_BUILD" --prebuilt-ohos "$PREBUILT_OHOS" --plan-only
+
+      # Every native job needs plan. A failed preflight must stop the whole matrix.
+      - uses: actions/setup-node@v5
+        if: inputs.reuse_run == ''
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check shared frontend before native builds
+        if: inputs.reuse_run == ''
+        env:
+          BILIMUSIC_BUILD_NUMBER: ${{ steps.plan.outputs.build }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check:release
+      - name: Verify the isolated Android large-screen source snapshot
+        if: inputs.reuse_run == '' && contains(steps.plan.outputs.android, 'android-large')
+        env:
+          BILIMUSIC_BUILD_NUMBER: ${{ steps.plan.outputs.build }}
+        run: npm run check:release:car
 
   build-android:
     needs: plan

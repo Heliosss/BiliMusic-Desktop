@@ -9,10 +9,10 @@ import {checkVirtualRows} from './virtual.mjs'
 import {checkLists} from './library.mjs'
 import {preview} from './browser.mjs'
 
-const {values} = parseArgs({options: {all: {type: 'boolean'}, surface: {type: 'string'}, base: {type: 'string'}, built: {type: 'boolean'}, help: {type: 'boolean', short: 'h'}}})
+const {values} = parseArgs({options: {'static-only': {type: 'boolean'}, all: {type: 'boolean'}, surface: {type: 'string'}, base: {type: 'string'}, built: {type: 'boolean'}, help: {type: 'boolean', short: 'h'}}})
 if (values.help) {
   console.log(
-    'npm run check:ui -- [--all | --surface <id> | --base <sha>] [--built]\n--built reuses local builds. Set UI_RESULTS to change the report directory.\nSurfaces: ' +
+    'npm run check:ui -- [--all | --surface <id> | --base <sha>] [--built] [--static-only]\n--built reuses local builds. Set UI_RESULTS to change the report directory.\nSurfaces: ' +
       JSON.parse(read('tests/ui/surfaces.json'))
         .map(s => s.id)
         .join(', ')
@@ -46,6 +46,11 @@ async function run() {
   const result = difference(await inspect(sources), legacy)
   Object.assign(coverage, {exceptions: legacy.length, ...result})
   if (result.violations.length || result.stale.length) throw new Error('UI declaration changed. Review coverage.json.\n' + JSON.stringify(result.violations.slice(0, 5)) + '\n' + JSON.stringify(result.stale.slice(0, 5)))
+  if (values['static-only']) {
+    coverage.passed = true
+    console.log('UI inventory and styles passed', coverage.files, 'files', coverage.surfaces.length, 'surfaces')
+    return
+  }
   if (['history', 'application', 'window', 'lists'].some(key => cases.has(key))) build('build')
   if (cases.has('large') || cases.has('lists')) build('build:large-screen')
   if (cases.has('controls')) build('build:storybook')
