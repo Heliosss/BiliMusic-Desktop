@@ -3,740 +3,288 @@
     "name": "views.open",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "打开插件页面",
-      "en": "Open plugin views"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "打开插件页面", "en": "Open plugin views"},
     "standalone": false
   },
   {
     "name": "views.contribute",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "更新插件提供的界面内容",
-      "en": "Update plugin UI contributions"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "更新插件提供的界面内容", "en": "Update plugin UI contributions"},
     "standalone": false
   },
   {
     "name": "workspace.notify",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "显示插件消息",
-      "en": "Show plugin messages"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "显示插件消息", "en": "Show plugin messages"},
     "standalone": false
   },
   {
     "name": "notifications.send",
     "introducedIn": "0.5.2",
     "risk": "medium",
-    "platforms": {
-      "exclude": [
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "发送系统通知",
-      "en": "Send system notifications"
-    },
+    "platforms": {"exclude": ["harmony"]},
+    "label": {"zh": "发送系统通知", "en": "Send system notifications"},
     "standalone": false
   },
   {
     "name": "workspace.external",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "打开外部网站",
-      "en": "Open external websites"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "打开外部网站", "en": "Open external websites"},
     "standalone": true
   },
   {
     "name": "player.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取播放状态和队列",
-      "en": "Read playback state and queue"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取播放状态和队列", "en": "Read playback state and queue"},
     "standalone": false
   },
   {
     "name": "player.control",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "控制播放",
-      "en": "Control playback"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "控制播放", "en": "Control playback"},
     "standalone": false
   },
   {
     "name": "player.queue.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "修改播放队列",
-      "en": "Modify the playback queue"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "修改播放队列", "en": "Modify the playback queue"},
     "standalone": false
   },
   {
     "name": "catalog.search",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "搜索与解析音乐",
-      "en": "Search and resolve music"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "搜索与解析音乐", "en": "Search and resolve music"},
     "standalone": false
   },
   {
     "name": "library.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取音乐库",
-      "en": "Read the music library"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取音乐库", "en": "Read the music library"},
     "standalone": false
   },
   {
     "name": "library.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "修改音乐库",
-      "en": "Modify the music library"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "修改音乐库", "en": "Modify the music library"},
     "standalone": true
   },
   {
     "name": "metadata.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "查看歌曲信息",
-      "en": "Read track metadata"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "查看歌曲信息", "en": "Read track metadata"},
     "standalone": false
   },
   {
     "name": "metadata.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "修改歌曲信息",
-      "en": "Modify track metadata"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "修改歌曲信息", "en": "Modify track metadata"},
     "standalone": true
   },
   {
     "name": "lyrics.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取歌词",
-      "en": "Read lyrics"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取歌词", "en": "Read lyrics"},
     "standalone": false
   },
   {
     "name": "lyrics.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "修改歌词",
-      "en": "Modify lyrics"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "修改歌词", "en": "Modify lyrics"},
     "standalone": true
   },
   {
     "name": "chapters.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取章节",
-      "en": "Read chapters"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取章节", "en": "Read chapters"},
     "standalone": false
   },
   {
     "name": "chapters.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "修改章节",
-      "en": "Modify chapters"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "修改章节", "en": "Modify chapters"},
     "standalone": false
   },
   {
     "name": "statistics.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "查看听歌统计",
-      "en": "Read listening statistics"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "查看听歌统计", "en": "Read listening statistics"},
     "standalone": false
   },
   {
     "name": "downloads.read",
     "introducedIn": "0.4.8",
     "risk": "low",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "查看下载记录",
-      "en": "View download history"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "查看下载记录", "en": "View download history"},
     "standalone": false
   },
   {
     "name": "downloads.request",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "请求下载",
-      "en": "Request downloads"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "请求下载", "en": "Request downloads"},
     "standalone": false
   },
   {
     "name": "downloads.manage",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "管理下载",
-      "en": "Manage downloads"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "管理下载", "en": "Manage downloads"},
     "standalone": false
   },
   {
     "name": "files.read",
     "introducedIn": "0.4.8",
     "risk": "high",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取选定文件",
-      "en": "Read selected files"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取选定文件", "en": "Read selected files"},
     "standalone": false
   },
   {
     "name": "files.write",
     "introducedIn": "0.4.8",
     "risk": "high",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux"
-      ]
-    },
-    "label": {
-      "zh": "写入选定文件",
-      "en": "Write selected files"
-    },
+    "platforms": {"include": ["macos", "windows", "linux"]},
+    "label": {"zh": "写入选定文件", "en": "Write selected files"},
     "standalone": false
   },
   {
     "name": "clipboard.read",
     "introducedIn": "0.4.8",
     "risk": "high",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios"
-      ]
-    },
-    "label": {
-      "zh": "读取剪贴板",
-      "en": "Read the clipboard"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios"]},
+    "label": {"zh": "读取剪贴板", "en": "Read the clipboard"},
     "standalone": false
   },
   {
     "name": "clipboard.write",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios"
-      ]
-    },
-    "label": {
-      "zh": "写入剪贴板",
-      "en": "Write to the clipboard"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios"]},
+    "label": {"zh": "写入剪贴板", "en": "Write to the clipboard"},
     "standalone": false
   },
   {
     "name": "audio.capture",
     "introducedIn": "0.4.8",
     "risk": "high",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "使用麦克风",
-      "en": "Use the microphone"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "使用麦克风", "en": "Use the microphone"},
     "standalone": true
   },
   {
     "name": "audio.current",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取当前音频片段",
-      "en": "Read current audio samples"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取当前音频片段", "en": "Read current audio samples"},
     "standalone": true
   },
   {
     "name": "audio.decode",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读取选定文件的音频",
-      "en": "Decode selected audio files"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读取选定文件的音频", "en": "Decode selected audio files"},
     "standalone": false
   },
   {
     "name": "http.request",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "访问网络",
-      "en": "Access the network"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "访问网络", "en": "Access the network"},
     "standalone": false
   },
   {
     "name": "accounts.connect",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "连接音乐服务",
-      "en": "Connect music services"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "连接音乐服务", "en": "Connect music services"},
     "standalone": false
   },
   {
     "name": "accounts.request",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "向已连接的音乐服务发起请求",
-      "en": "Request connected music services"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "向已连接的音乐服务发起请求", "en": "Request connected music services"},
     "standalone": false
   },
   {
     "name": "tasks.background",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "安排定时任务",
-      "en": "Schedule background tasks"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "安排定时任务", "en": "Schedule background tasks"},
     "standalone": false
   },
   {
     "name": "extensions.provide",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "提供插件接口",
-      "en": "Provide plugin interfaces"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "提供插件接口", "en": "Provide plugin interfaces"},
     "standalone": false
   },
   {
     "name": "extensions.call",
     "introducedIn": "0.4.8",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "调用其他插件",
-      "en": "Call other plugins"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "调用其他插件", "en": "Call other plugins"},
     "standalone": false
   },
   {
     "name": "storage.blob",
     "introducedIn": "0.6.0",
     "risk": "medium",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "读写插件私有 Blob 存储",
-      "en": "Read and write plugin-private blob storage"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "读写插件私有 Blob 存储", "en": "Read and write plugin-private blob storage"},
     "standalone": false
   },
   {
     "name": "mcp.serve",
     "introducedIn": "0.6.2",
     "risk": "high",
-    "platforms": {
-      "include": [
-        "macos",
-        "windows",
-        "linux",
-        "ios",
-        "android",
-        "car",
-        "harmony"
-      ]
-    },
-    "label": {
-      "zh": "向 MCP 客户端提供插件工具",
-      "en": "Expose plugin tools to MCP clients"
-    },
+    "platforms": {"include": ["macos", "windows", "linux", "ios", "android", "car", "harmony"]},
+    "label": {"zh": "向 MCP 客户端提供插件工具", "en": "Expose plugin tools to MCP clients"},
     "standalone": false
   }
 ]
