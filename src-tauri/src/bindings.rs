@@ -9,6 +9,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             crate::interface::chapters::get_saved_chapters,
+            crate::interface::chapters::get_chapter_songs,
+            crate::interface::chapters::save_chapter_songs,
             crate::interface::chapters::save_chapters,
             crate::interface::downloads::android_download_destination,
             crate::interface::downloads::mobile_export_download,

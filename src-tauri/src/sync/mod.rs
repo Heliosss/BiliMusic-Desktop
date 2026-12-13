@@ -1,3 +1,4 @@
+pub mod chapter_songs;
 pub mod chapters;
 pub(crate) mod favorite_order;
 pub(crate) mod playlist_order;
