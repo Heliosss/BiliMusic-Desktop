@@ -1081,12 +1081,15 @@ impl BlobStorage {
     /// Drops expired uploads and reclaims chunks whose grace window has
     /// passed. Startup and the hourly background task both call this; nothing
     /// here touches an object a plugin can still address.
-    pub fn sweep(&self) -> Result<(), BlobError> {
+    /// Returns the plugins whose physical chunk set changed, so the host can
+    /// push `storage.changed` with kind `gc` after reclaiming files.
+    pub fn sweep(&self) -> Result<Vec<String>, BlobError> {
         self.sweep_at(now_ms())
     }
 
-    fn sweep_at(&self, now: u64) -> Result<(), BlobError> {
+    fn sweep_at(&self, now: u64) -> Result<Vec<String>, BlobError> {
         let _files = self.file_cleanup();
+        let mut changed = std::collections::BTreeSet::new();
         let connection = self.open()?;
         // A reader pinned this manifest generation before the object was
         // overwritten or deleted. Its chunks stay until the lease closes or
@@ -1142,6 +1145,7 @@ impl BlobStorage {
             {
                 let _ = fs::remove_file(path);
             }
+            changed.insert(plugin_id.clone());
             connection
                 .execute(
                     "DELETE FROM blob_gc WHERE plugin_id = ?1 AND hash = ?2",
@@ -1188,6 +1192,7 @@ impl BlobStorage {
             {
                 let _ = fs::remove_file(path);
             }
+            changed.insert(plugin_id.clone());
             connection
                 .execute(
                     "DELETE FROM blob_chunk WHERE plugin_id = ?1 AND hash = ?2",
@@ -1195,7 +1200,7 @@ impl BlobStorage {
                 )
                 .map_err(BlobError::Database)?;
         }
-        Ok(())
+        Ok(changed.into_iter().collect())
     }
 
     /// Body of one unfinished upload. The id is host-generated, so a plugin
@@ -1998,14 +2003,17 @@ mod tests {
         let chunks = storage.plugin_chunks("demo.plugin").unwrap();
         assert_eq!(fs::read_dir(&chunks).unwrap().count(), 1);
 
-        storage.sweep_at(now_ms()).unwrap();
+        assert!(storage.sweep_at(now_ms()).unwrap().is_empty());
         assert!(matches!(
             storage.write_upload("demo.plugin", &created.id, 7, b"x"),
             Err(BlobError::NotFound)
         ));
         assert_eq!(fs::read_dir(&chunks).unwrap().count(), 1);
 
-        storage.sweep_at(now_ms() + GC_GRACE_MS + 1).unwrap();
+        assert_eq!(
+            storage.sweep_at(now_ms() + GC_GRACE_MS + 1).unwrap(),
+            vec!["demo.plugin".to_string()]
+        );
         assert_eq!(fs::read_dir(&chunks).unwrap().count(), 0);
         assert_eq!(storage.usage("demo.plugin").unwrap().physical_bytes, 0);
     }
@@ -2025,9 +2033,12 @@ mod tests {
                 params![hash, now_ms()],
             )
             .unwrap();
-        storage.sweep_at(now_ms()).unwrap();
+        assert!(storage.sweep_at(now_ms()).unwrap().is_empty());
         assert!(chunks.join(&hash).exists());
-        storage.sweep_at(now_ms() + GC_GRACE_MS + 1).unwrap();
+        assert_eq!(
+            storage.sweep_at(now_ms() + GC_GRACE_MS + 1).unwrap(),
+            vec!["demo.plugin".to_string()]
+        );
         assert!(!chunks.join(&hash).exists());
         let remaining: u64 = connection
             .query_row("SELECT count(*) FROM blob_chunk", [], |row| row.get(0))
@@ -2146,7 +2157,7 @@ mod tests {
         // instead of letting the idle timeout release it first.
         let sweep_at = now_ms() + GC_GRACE_MS + 1;
         storage.leases.lock().get_mut(&lease.id).unwrap().touched_at = sweep_at;
-        storage.sweep_at(sweep_at).unwrap();
+        assert!(storage.sweep_at(sweep_at).unwrap().is_empty());
         assert_eq!(
             storage
                 .read_lease("demo.plugin", &lease.id, 0, None)
@@ -2154,7 +2165,10 @@ mod tests {
             vec![5u8; 3_000]
         );
         storage.close_read("demo.plugin", &lease.id).unwrap();
-        storage.sweep_at(sweep_at).unwrap();
+        assert_eq!(
+            storage.sweep_at(sweep_at).unwrap(),
+            vec!["demo.plugin".to_string()]
+        );
         assert!(matches!(
             storage.read_lease("demo.plugin", &lease.id, 0, None),
             Err(BlobError::NotFound)

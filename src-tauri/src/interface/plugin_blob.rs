@@ -14,7 +14,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Mutex;
-use tauri::{Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// Largest payload accepted by `put`. Mirrors `params::MAX_WRITE_BYTES`; the
 /// base64 text is that size plus its expansion and the JSON envelope.
@@ -24,11 +24,16 @@ const MAX_PUT_BYTES: usize = 1024 * 1024;
 /// Blob-using plugin never open SQLite or create `plugin-blobs/`.
 pub struct Blobs {
     storage: BlobStorage,
+    app: AppHandle,
     ready: Mutex<bool>,
     /// Folder returned by the native picker, waiting for the confirmation
     /// dialog. One entry is enough: a second pick replaces the first.
     target: Mutex<Option<PendingTarget>>,
 }
+
+/// Host-side signal that Blob usage changed outside a plugin call. The plugin
+/// host listens and re-sends `storage.changed` to the affected instances.
+const BLOB_CHANGED_EVENT: &str = "plugin-blob-changed";
 
 struct PendingTarget {
     token: String,
@@ -37,9 +42,10 @@ struct PendingTarget {
 }
 
 impl Blobs {
-    pub fn new(storage: BlobStorage) -> Self {
+    pub fn new(storage: BlobStorage, app: AppHandle) -> Self {
         Self {
             storage,
+            app,
             ready: Mutex::new(false),
             target: Mutex::new(None),
         }
@@ -128,10 +134,24 @@ impl Blobs {
             .filter(|target| target.token == token && target.expires_at_ms > now_ms())
             .ok_or_else(|| failure(BlobError::Invalid))?;
         let storage = self.storage()?;
-        tauri::async_runtime::spawn_blocking(move || storage.migrate_to(&target.path))
+        let report = tauri::async_runtime::spawn_blocking(move || storage.migrate_to(&target.path))
             .await
             .map_err(|_| failure(BlobError::Invalid))?
-            .map_err(failure)
+            .map_err(failure)?;
+        // Every plugin with stored bytes moved with the root; tell running
+        // instances that the next read or write starts on the new location.
+        if let Ok(rows) = self.storage.overview() {
+            for row in rows {
+                self.emit_changed(&row.plugin_id, "migration");
+            }
+        }
+        Ok(report)
+    }
+
+    fn emit_changed(&self, plugin: &str, kind: &str) {
+        let _ = self
+            .app
+            .emit(BLOB_CHANGED_EVENT, json!({"plugin": plugin, "kind": kind}));
     }
 
     pub fn delete_previous_root(&self) -> Result<BlobLocation, PluginFailure> {
@@ -170,11 +190,17 @@ impl Blobs {
         *ready = true;
         let opened = self.storage.clone();
         let sweeper = opened.clone();
+        let events = self.app.clone();
         tauri::async_runtime::spawn(async move {
             let period = sweep_interval();
             loop {
                 tokio::time::sleep(period).await;
-                let _ = sweeper.sweep();
+                if let Ok(changed) = sweeper.sweep() {
+                    for plugin in changed {
+                        let _ = events
+                            .emit(BLOB_CHANGED_EVENT, json!({"plugin": plugin, "kind": "gc"}));
+                    }
+                }
             }
         });
         Ok(opened)

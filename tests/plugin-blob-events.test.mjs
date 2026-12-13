@@ -104,6 +104,7 @@ async function fixture(t) {
     put: (instance, key = 'art') => call('blob.put', [{key, bytes: {$bytes: 'AQID'}}], instance),
     remove: () => call('blob.delete', [{key: 'art'}]),
     dispose: instance => listeners.get('bilimusic-extension-stopped')({payload: instance}),
+    fire: (name, payload) => listeners.get(name)({payload}),
     switchAccount: () => epoch++
   }
 }
@@ -181,4 +182,22 @@ test('A failed quota lookup does not block a newer upload notification', async t
   await tick()
   assert.equal(sent.length, 1)
   assert.deepEqual(sent[0].payload.payload.value, {kind: 'write', ...snapshot(6)})
+})
+
+test('Host GC and migration signals only notify subscribed instances of that plugin', async t => {
+  const {subscribe, fire, quota, sent} = await fixture(t)
+  await subscribe()
+  fire('plugin-blob-changed', {plugin: 'other.plugin', kind: 'gc'})
+  assert.equal(quota.length, 0)
+  fire('plugin-blob-changed', {plugin: manifest.id, kind: 'gc'})
+  assert.equal(quota.length, 1)
+  quota[0].resolve(snapshot(4))
+  await tick()
+  assert.equal(sent.length, 1)
+  assert.deepEqual(sent[0].payload.payload.value, {kind: 'gc', ...snapshot(4)})
+  fire('plugin-blob-changed', {plugin: manifest.id, kind: 'migration'})
+  assert.equal(quota.length, 2)
+  quota[1].resolve(snapshot(0))
+  await tick()
+  assert.deepEqual(sent[1].payload.payload.value, {kind: 'migration', ...snapshot(0)})
 })

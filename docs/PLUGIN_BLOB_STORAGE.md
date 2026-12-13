@@ -2,7 +2,7 @@
 
 > 状态：参数默认值已确认（#126，2026-12-10），实现按本文推进；后续变化先改 issue，再改本文与常量。
 > 范围：宿主侧 Blob 的数据边界、目录布局、冻结参数、错误映射与迁移规则。SDK 方法形状见 #126；Windows 根迁移由宿主设置页负责（#126 评审结论；bm-file-storage 不再作为插件交付）。
-> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`，以及宿主设置页：按插件展示用量、授予档位、无对象时不显示入口、按插件清理并说明后果。P6 实现 Windows 根迁移：设置页选择目标目录、复制并逐个校验 chunk、原子切换根配置、旧根保留与显式删除，以及中断恢复。
+> 进度：P0 已实现 `put/get/stat/list/delete/usage`、`sdk.blob` 与 `storage.blob` 权限；P1 实现流式上传 `createUpload/write/finish`、上传 TTL 清理与 GC 宽限回收；P2 实现读租约 `openRead/read/closeRead`，租约固定 manifest 且 GC 跳过被固定的 chunk；P3 实现配额 grant（宿主命令 `plugin_blob_grant`，档位 50/100/200/512 MiB）与 cache LRU 清理；P4 实现卸载清理：用户选择“同时清除私有数据”时删除该插件的对象、chunk、上传与配额授予。P5 已实现 `storage.changed` 事件与 `sdk.blob.onChanged`，以及宿主设置页：按插件展示用量、授予档位、无对象时不显示入口、按插件清理并说明后果。P6 实现 Windows 根迁移：设置页选择目标目录、复制并逐个校验 chunk、原子切换根配置、旧根保留与显式删除，以及中断恢复。P7 在 GC 回收或迁移完成后向受影响的插件实例补发 `storage.changed`（`kind` 为 `gc` / `migration`）。
 
 ## 1. 能力边界
 
@@ -121,4 +121,4 @@ Blob 永远属于设备本地：它不进入坚果云 WebDAV 同步或账号备�
 
 ## 9. 未决问题
 
-配额档位、chunk 大小、对象与 key 上限、publisher 隔离方式、清理入口与审计留存均在 #126 中讨论；默认值已确认，管理入口、清理插件与审计留存按 §4 与参数表执行。publisher 隔离仍待实现；`storage.changed` 在写入成功、实际删除、授予与清理后向订阅实例推送当前用量，连续变更可合并为最新快照；GC 的补发仍待实现（迁移期间数据面返回 `storage_migrating`，完成后由设置页提示，插件按需重试）；后续变化仍先改 issue。
+配额档位、chunk 大小、对象与 key 上限、publisher 隔离方式、清理入口与审计留存均在 #126 中讨论；默认值已确认，管理入口、清理插件与审计留存按 §4 与参数表执行。publisher 隔离仍待实现；`storage.changed` 在写入成功、实际删除、授予与清理后向订阅实例推送当前用量，连续变更可合并为最新快照；GC 在回收 chunk 后向受影响插件补发 `kind: gc`，迁移完成后补发 `kind: migration`；两者都携带最新用量快照，连续变更可合并。后续变化仍先改 issue。

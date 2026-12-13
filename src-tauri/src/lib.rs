@@ -169,7 +169,10 @@ pub fn run() {
             app.manage(interface::plugin_platform::PluginHost::default());
             app.manage(interface::queue_resolution::Tasks::default());
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
-            app.manage(interface::plugin_blob::Blobs::new(blobs));
+            app.manage(interface::plugin_blob::Blobs::new(
+                blobs,
+                app.handle().clone(),
+            ));
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             app.manage(interface::plugin_service::PluginServices::default());
             global_shortcuts::start(app.handle().clone());

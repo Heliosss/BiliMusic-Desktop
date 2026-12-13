@@ -48,6 +48,7 @@ export const slotKey = (plugin: string, slot: string) => `${plugin}:${slot}`
 const REQUEST_EVENT = 'bilimusic-extension-request'
 const REQUEST_CANCELLED_EVENT = 'bilimusic-extension-request-cancelled'
 const STOPPED_EVENT = 'bilimusic-extension-stopped'
+const BLOB_CHANGED_EVENT = 'plugin-blob-changed'
 const RECOVERED_EVENT = 'bilimusic-extension-recovered'
 type IncomingRequest = Omit<Call, 'signal'>
 type RequestIdentity = Pick<Call, 'request' | 'instance'>
@@ -195,7 +196,7 @@ const ports = {
   installed: () => useDesktopExtensions.getState().extensions,
   isInstalled: (id: string) => useDesktopExtensions.getState().extensions.some(item => item.manifest.id === id)
 }
-type StorageChange = 'write' | 'delete' | 'quota' | 'cleanup'
+type StorageChange = 'write' | 'delete' | 'quota' | 'cleanup' | 'gc' | 'migration'
 type StorageBatch = {next?: StorageChange}
 const pendingStorage = new WeakMap<PluginSession, StorageBatch>()
 
@@ -471,6 +472,9 @@ export function installExtensionHost() {
         .finally(() => inFlight.delete(payload.request))
     }),
     listen<string>(STOPPED_EVENT, ({payload}) => stopInstance(payload)),
+    listen<{plugin: string; kind: 'gc' | 'migration'}>(BLOB_CHANGED_EVENT, ({payload}) => {
+      for (const session of sessions.values()) if (session.manifest.id === payload.plugin) void notifyStorageChanged(session, payload.kind)
+    }),
     listen<{plugin: string; version: string}>(RECOVERED_EVENT, ({payload}) => {
       const before = usePluginStore.getState().snapshot
       const current = ++recoverySnapshot

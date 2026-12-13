@@ -331,7 +331,7 @@ B 站关联收藏夹遵循远程视频级规则，按 BV 去重，在 `applied[]
 | `extensions.provide({contract, version}, handler)` | 注册显式版本化的可协作服务。处理函数接受 `{method, input: Json}`，返回经过契约校验的 `Json` | `extensions.provide`，限定契约名 |
 | `extensions.list(contract)` / `extensions.call({provider, contract, version, method, input})` | 枚举已启用且可见的提供方，按版本调用其公开接口 | `extensions.call`，限定契约和提供方。调用方权限不从提供方继承 |
 
-插件可用 `blob.onChanged(handler)` 订阅 `storage.changed`，需 `storage.blob`。`blob.put` 或 `blob.finish` 成功时触发 `write`，`blob.delete` 实际移除对象时触发 `delete`。宿主只向当前订阅实例推送 `{kind, limitBytes, usedBytes, objectCount, physicalBytes}`。连续操作可能合并为一次通知，`kind` 取最后一次变更的类型。需要主动刷新时可调用 `blob.usage()`。没有订阅者时不额外查询用量。
+插件可用 `blob.onChanged(handler)` 订阅 `storage.changed`，需 `storage.blob`。`blob.put` 或 `blob.finish` 成功时触发 `write`，`blob.delete` 实际移除对象时触发 `delete`；用户在宿主设置页授予或清理时触发 `quota` / `cleanup`，后台 GC 回收数据块或存储位置迁移完成后触发 `gc` / `migration`。宿主只向当前订阅实例推送 `{kind, limitBytes, usedBytes, objectCount, physicalBytes}`。连续变更可能合并为一次通知，`kind` 取最后一次变更的类型。需要主动刷新时可调用 `blob.usage()`。没有订阅者时不额外查询用量。
 
 `blob` 的键按 UTF-8 字节计长，最多 256 字节；键不能为空，不能包含 `..`、`\`、`:`，也不能以 `/` 开头。`prefix` 是普通字符串前缀，长度同样按字节限制。`revision` 是不透明令牌，只用于相等比较和并发校验，不保证可排序或可解析。`list` 按 UTF-8 字节序升序返回，默认 100 项、最多 1000 项，`cursor` 传上一页最后一项的键。每个插件默认 20 MiB 配额，超出时写入返回 `storage_full`。
 
