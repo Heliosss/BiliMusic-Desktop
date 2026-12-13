@@ -46,7 +46,7 @@ npm run build:updater
 
 官网沿用 `/api/v1/releases` 和 `/api/v1/updater`。新版请求附带 platform、version 和 build，不含账号与设备标识。官网只返回匹配平台的清单和下载路径。官网页面和发布工具使用已有的 `/api/releases`、`/api/updater` 获取完整清单。
 
-未携带客户端信息的旧版请求保留 0.6.1 构建 1。旧客户端通过 GitHub 或 Gitee 升级，0.6.0.2 还可以使用 cnbUrl。首次发布 0.6.1 需提供 GITEE_TOKEN，此后停止发布到 Gitee。再次更新前，官网自动保存 legacy-v1.json，GitHub 保留 website 下原有两份清单，后续清单写入 website/current/。保留桥接版本的附件和签名。
+未携带客户端信息的旧版请求保留 0.6.1 构建 1。旧客户端通过 GitHub 或 Gitee 升级，0.6.0.2 还可以使用 cnbUrl。安装包仅发布至 GitHub 和 CNB，发布任务无需 Gitee 凭据。再次更新前，官网自动保存 legacy-v1.json，GitHub 保留 website 下原有两份清单，后续清单写入 website/current/。保留桥接版本的附件和签名。
 
 发布前运行 `uv run scripts/publish_release.py --bundle <发布目录> --preflight-only` 核验本地包和两张候选清单。正式发布需要 GitHub 写权限、CNB_RELEASE_TOKEN 和官网 SSH 配置。
 
@@ -130,7 +130,7 @@ GitHub 核对 Release API 的 SHA-256 和大小，并检查变更包的公开下
 
 计数失败或官网备案拦截不会阻止安装，不循环补报。此统计是下载次数，不代表安装成功或独立用户数。
 
-**Publish BiliMusic release** 在准备和核验候选发布前运行官网部署检查，复用 `release-production` 现有 SSH 配置。`dry_run=true` 会同时对官网做只读预检。正式发布在官网代码指纹变化时先更新镜像并通过本机与公网健康检查，随后继续发布安装包和激活清单。官网切换失败时恢复旧容器并终止本次发布。
+**Publish BiliMusic release** 在准备候选发布前通过 SSH 对线上官网做只读健康检查。正式发布和演练均不部署构建时的官网代码，避免长时间构建或重跑任务覆盖已上线的官网修复。官网代码由独立部署工作流管理。
 
 官网代码推送到 `main` 也触发部署。发布清单更新由发布工作流负责。官网部署和清单激活共用服务器上的发布锁，通过运行目录的只读挂载读取原子替换后的清单。独立工作流与首次部署行为见 [官网自动部署](../website/README.md#自动部署)。
 

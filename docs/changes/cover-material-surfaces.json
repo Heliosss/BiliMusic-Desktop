@@ -1,0 +1,1 @@
+{"kind":"fixed","platforms":["ios","android","ohos","mac","mac-intel","windows","windows-arm64","linux-x64-appimage","linux-x64-deb","linux-arm64-appimage","linux-arm64-deb"],"summary":"改善封面材质主题在音乐库、搜索、播放栏和导航上的衔接，修复播放队列可能显示实色背景的问题。","detail":"关联 #101。保留封面的柔和色彩和阅读区对比度，移动端音乐库的列表在工具栏下方独立滚动，避免内容穿透。"}

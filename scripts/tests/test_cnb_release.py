@@ -11,7 +11,11 @@ import publish_release
 
 
 class CnbReleaseTest(unittest.TestCase):
-    def test_both_fallback_feeds_share_one_non_forced_commit(self):
+    def test_no_gitee_secret_in_release_workflow(self):
+        workflow = Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml'
+        self.assertNotIn('GITEE_TOKEN', workflow.read_text())
+
+    def test_current_feeds_share_one_commit_and_leave_legacy_files_untouched(self):
         import json
         before = dict(releases={'version':'0.6.0'}, updater={'version':'0.6.0'})
         after = dict(releases={'version':'0.6.1'}, updater={'version':'0.6.1'})
@@ -19,12 +23,19 @@ class CnbReleaseTest(unittest.TestCase):
         publisher.api.side_effect = [{'object': {'sha':'parent'}}, {'tree': {'sha':'base'}},
                                      {'sha':'tree'}, {'sha':'commit'}, {}]
         with patch('publish_release.github_feeds', side_effect=[before, after]):
-            publish_release.commit_feeds(publisher, before, after)
+            self.assertEqual(publish_release.commit_feeds(publisher, before, after), 'commit')
         calls = [c.args for c in publisher.api.call_args_list]
         self.assertTrue(all(c[0] == 'github' for c in calls))
         self.assertEqual({row['path']: json.loads(row['content']) for row in calls[2][3]['tree']},
-                         {f'website/{key}.json': value for key, value in after.items()})
+                         {f'website/current/{key}.json': value for key, value in after.items()})
         self.assertEqual(calls[-1], ('github','/git/refs/heads/main','PATCH',{'sha':'commit','force':False}))
+
+    def test_resume_verifies_published_commit_without_writing_again(self):
+        publisher = Mock()
+        publisher.api.return_value = {'object': {'sha': 'published'}}
+        with patch('publish_release.github_feeds', return_value={'version': '0.6.2'}):
+            self.assertEqual(publish_release.commit_feeds(publisher, {}, {'version': '0.6.2'}), 'published')
+        publisher.api.assert_called_once_with('github', '/git/ref/heads/main', 'GET', None)
 
     def test_site_rolls_back_both_files_if_health_check_fails(self):
         import json

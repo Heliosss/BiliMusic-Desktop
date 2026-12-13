@@ -130,6 +130,8 @@ test('material variables follow mode and clear on reduction, theme replacement a
   assert.equal(root.dataset.themeMaterial, 'background chrome panel overlay')
   assert.equal(properties.get('--material-filter'), 'blur(32px) saturate(1.35)')
   assert.equal(properties.get('--material-chrome-filter'), 'blur(10px)')
+  assert.match(properties.get('--material-chrome-layer'), /^rgba/)
+  assert.match(properties.get('--material-reading-wash'), /^linear-gradient/)
   assert.match(properties.get('--material-veil'), /linear-gradient\(.+0\.76.+0\.68/)
   assert.equal(properties.has('--material-panel-filter'), false)
   root.dataset.theme = 'dark'
@@ -162,6 +164,7 @@ test('a deliberately transparent theme preserves text contrast over the worst po
     const extreme = {background: {shade: 0}, chrome: {opacity: 0}, panel: {opacity: 0}, overlay: {opacity: 0}}
     controller.apply({...candidate, theme: {...candidate.theme, document: {material: extreme}}}, false, true)
     assert.equal(controller.backdropSource, 'app')
+    assert.equal(properties.has('--material-chrome-layer'), false)
     for (const key of ['--extension-theme-app-shade', '--material-chrome', '--material-panel', '--material-overlay']) {
       const alpha = Number(properties.get(key).match(/, ([\d.]+)\)$/)[1])
       const background = mix(properties.get(key.endsWith('shade') ? '--base' : '--panel'), mode === 'dark' ? '#ffffff' : '#000000', alpha)

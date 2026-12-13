@@ -32,6 +32,15 @@ export function mix(base: string, backdrop: string, appShade: number) {
 type Mode = 'light' | 'dark'
 export const defaultShade = 0.82
 
+function chromeTint(alpha: number, floor: number) {
+  if (alpha === 1) return 1
+  return Math.max(0.14, (alpha - floor) / Math.max(0.01, 1 - floor))
+}
+
+function blurFilter(spec: object) {
+  return 'blur' in spec && typeof spec.blur === 'number' && spec.blur ? 'blur(' + spec.blur + 'px)' : 'none'
+}
+
 // Bound contrast against the worst possible image pixel, even for cross-origin
 // covers. Calculated on theme changes only, independent of the playing track.
 export function resolveMaterial(material: ThemeMaterial | undefined, mode: Mode, base: string, panel: string) {
@@ -49,6 +58,7 @@ export function resolveMaterial(material: ThemeMaterial | undefined, mode: Mode,
     surfaces.push(mix(color, worst, alpha))
     return alpha
   }
+  let coverFloor = 0
   let shade = defaultShade
   if (background) {
     const stops = background.shade ?? defaultShade
@@ -58,6 +68,12 @@ export function resolveMaterial(material: ThemeMaterial | undefined, mode: Mode,
     tokens['--material-veil'] = 'linear-gradient(' + alphas.map(alpha => opacity(base, alpha)).join(', ') + ')'
     tokens['--material-filter'] = 'blur(' + blur + 'px) saturate(' + (background.saturation ?? 1) + ')'
     tokens['--material-bleed'] = -2 * blur + 'px'
+    // Keep cover colours at the edges and calm the reading area. App artwork
+    // already has an author-designed composition and keeps its original veil.
+    if (background.source === 'nowPlaying') {
+      coverFloor = Math.min(...alphas)
+      tokens['--material-reading-wash'] = 'linear-gradient(165deg, ' + [0.06, 0.48, 0.04].map(alpha => opacity(base, alpha)).join(', ') + ')'
+    }
     zones.push('background')
   }
   for (const [name, spec, fallback] of [
@@ -67,8 +83,16 @@ export function resolveMaterial(material: ThemeMaterial | undefined, mode: Mode,
   ] as const) {
     if (!spec) continue
     zones.push(name)
-    tokens['--material-' + name] = opacity(panel, safeAlpha(panel, spec.opacity ?? fallback))
-    if (name !== 'panel') tokens['--material-' + name + '-filter'] = 'blur' in spec && spec.blur ? 'blur(' + spec.blur + 'px)' : 'none'
+    const alpha = safeAlpha(panel, spec.opacity ?? fallback)
+    tokens['--material-' + name] = opacity(panel, alpha)
+    // Dock and rail sit directly over the already shaded cover. Account for
+    // that veil once, retaining a light surface tint over a fully shaded image.
+    if (name === 'chrome' && coverFloor) {
+      const tint = chromeTint(alpha, coverFloor)
+      tokens['--material-chrome-layer'] = opacity(panel, tint)
+      surfaces.push(mix(panel, mix(base, worst, coverFloor), tint))
+    }
+    if (name !== 'panel') tokens['--material-' + name + '-filter'] = blurFilter(spec)
   }
   const source = background ? (background.source ?? 'app') : undefined
   return {tokens, zones: zones.join(' '), surfaces, shade, source}

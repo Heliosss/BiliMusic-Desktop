@@ -1,0 +1,1 @@
+{"kind":"internal","platforms":["all"],"summary":"停止向 Gitee 发布安装包，保留旧客户端过渡所需的 0.6.1 清单，后续清单独立更新。"}

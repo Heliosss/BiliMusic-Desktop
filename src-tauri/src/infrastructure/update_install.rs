@@ -282,12 +282,11 @@ pub async fn app_download_update(
                 items
                     .values()
                     .find(|item| item["url"].as_str() == Some(original.as_str()))
-            }) {
-                if let Some(fallbacks) = entry["fallbacks"].as_array() {
-                    for url in fallbacks.iter().take(3).filter_map(|item| item.as_str()) {
-                        if updates::allowed_download(url) && url != original {
-                            urls.push(url.to_owned());
-                        }
+            }) && let Some(fallbacks) = entry["fallbacks"].as_array()
+            {
+                for url in fallbacks.iter().take(3).filter_map(|item| item.as_str()) {
+                    if updates::allowed_download(url) && url != original {
+                        urls.push(url.to_owned());
                     }
                 }
             }
