@@ -212,6 +212,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn v20_upgrade_keeps_saved_chapters_and_reopens_song_bindings() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "DROP TABLE chapter_songs;
+             DELETE FROM schema_migrations WHERE version=21;
+             PRAGMA user_version=20;
+             INSERT INTO saved_chapters VALUES('BV1GJ411x7h7',1,'original');",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("INSERT INTO chapter_songs VALUES('BV1GJ411x7h7',1,'binding');")
+            .unwrap();
+        migrate(&c).unwrap();
+        let rows: (String, String) = c.query_row(
+            "SELECT a.register_json,b.register_json FROM saved_chapters a JOIN chapter_songs b USING(bvid,cid)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).unwrap();
+        assert_eq!(rows, ("original".into(), "binding".into()));
+        assert_eq!(
+            c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            VERSION
+        );
+    }
+
+    #[test]
     fn lyric_bias_source_upgrade_backfills_only_nonzero_offsets() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c).unwrap();
