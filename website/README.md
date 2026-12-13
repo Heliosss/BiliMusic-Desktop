@@ -1,6 +1,6 @@
 # BiliMusic 网站
 
-功能介绍、互动功能示意、macOS / Windows / Android / iOS 自签版及 HarmonyOS NEXT 未签名测试版双源下载、声明确认及应用内反馈服务端。国内优先推荐 CNB，同时提供 GitHub；Android 直接提供原签名 APK。页面没有第三方字体、追踪脚本或媒体资源。后端 `/api/v1/releases` 从 `releases.json` 提供版本、架构、体积、SHA-256 与双源地址。
+功能介绍、互动功能示意、macOS / Windows / Android / iOS 自签版及 HarmonyOS NEXT 未签名测试版双源下载、声明确认及应用内反馈服务端。国内优先推荐 CNB，同时提供 GitHub；Android 直接提供原签名 APK。页面没有第三方字体、追踪脚本或媒体资源。后端 `/api/releases` 从 `releases.json` 提供版本、架构、体积、SHA-256 与双源地址。
 
 ## 本地开发
 
@@ -116,7 +116,7 @@ docker exec bilimusic-site node scripts/feedback.mjs status <反馈UUID> resolve
 
 GitHub Actions 直接上传安装包和桌面更新归档至 GitHub 与 CNB。官网只提供清单及直链，保留历史 APK 访问能力。新包的 GitHub 地址保留在 channels 和 updater 的 url，CNB 地址放在 cnbUrl，两个渠道共享校验值。
 
-发布后运行 `node scripts/verify-release-sources.mjs` 核对官网与 GitHub。Gitee 停留在 0.6.0.2，保留旧客户端回退入口。详见[应用内更新](../docs/APPLICATION_UPDATES.md)。
+发布后运行 `node scripts/verify-release-sources.mjs` 核对官网与 GitHub。Gitee 最后发布 0.6.1，保留旧客户端回退入口。详见[应用内更新](../docs/APPLICATION_UPDATES.md)。
 
 macOS 发布时不仅要校验 DMG 校验和，还必须挂载最终 DMG，对其中 `.app` 执行 `codesign --verify --deep --strict` 并检查 `_CodeSignature/CodeResources`。该检查仅验证封装完整性，不意味着获得 Developer ID 认证、Apple 公证或 Gatekeeper 自动放行。
 

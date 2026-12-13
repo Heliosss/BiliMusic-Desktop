@@ -8,7 +8,7 @@ import time
 
 
 def read_api(name):
-    url = 'https://bilimusic.cn/api/v1/' + name
+    url = ('https://bilimusic.cn/api/' if name in ('releases','updater') else 'https://bilimusic.cn/api/v1/') + name
     return json.loads(subprocess.check_output(['curl', '--resolve', 'bilimusic.cn:443:127.0.0.1',
                                                '-fsS', '--max-time', '10', url], timeout=15))
 
@@ -35,6 +35,11 @@ def activate(site, before, after, digest):
         backup.mkdir(mode=0o700, exist_ok=True)
         for key, path in paths.items():
             replace(backup / path.name, before[key])
+
+        # Preserve the bridge before the first later update replaces it.
+        bridge = site / 'legacy-v1.json'
+        if not bridge.exists() and before['releases'].get('version') == '0.6.1' and before['releases'].get('platforms') and all(p.get('build') == 1 for p in before['releases']['platforms']):
+            replace(bridge, before)
 
         def healthy():
             return (all(read_api(key) == after[key] for key in paths)

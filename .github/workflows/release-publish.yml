@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       source: ${{ steps.plan.outputs.source }}
+      version: ${{ steps.plan.outputs.version }}
       android: ${{ steps.plan.outputs.android }}
       desktop: ${{ steps.plan.outputs.desktop }}
       ios: ${{ steps.plan.outputs.ios }}
@@ -446,6 +447,7 @@ jobs:
           RELEASE_FEEDBACK: ${{ inputs.feedback_id }}
           RELEASE_DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ !inputs.dry_run && (secrets.RELEASE_GH_TOKEN || github.token) || '' }}
+          GITEE_TOKEN: ${{ !inputs.dry_run && needs.plan.outputs.version == '0.6.1' && needs.plan.outputs.build == '1' && secrets.GITEE_TOKEN || '' }}
           CNB_RELEASE_TOKEN: ${{ !inputs.dry_run && secrets.CNB_RELEASE_TOKEN || '' }}
           RELEASE_SSH_PRIVATE_KEY: ${{ secrets.RELEASE_SSH_PRIVATE_KEY }}
           RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}

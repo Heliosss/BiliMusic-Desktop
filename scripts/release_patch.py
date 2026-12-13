@@ -481,7 +481,7 @@ def main(args):
     if cloud:
         require(source == os.getenv('GITHUB_SHA'), 'Checkout does not match the workflow source')
     local_fallback = os.getenv('GITHUB_ACTIONS') != 'true' and (args.dry_run or args.plan_only)
-    previous = public_manifest('/api/v1/releases', 'releases.json', local_fallback)
+    previous = public_manifest('/api/releases', 'releases.json', local_fallback)
     build, before = build_number(args.build, previous, targets, version)
     if args.plan_only:
         if run_id := os.getenv('REUSE_RELEASE_RUN'):

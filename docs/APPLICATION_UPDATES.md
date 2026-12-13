@@ -14,7 +14,7 @@ Android 手机和平板共用一个安装包，大屏版按架构独立检查。
 
 ## 下载与安装
 
-- 官网不可达时，新客户端读取 GitHub main 分支清单。安装包和桌面更新包优先从 CNB 下载，失败回退 GitHub。
+- 0.6.1 起，客户端向官网请求更新，按官网返回的顺序尝试下载。官网通过 HTTP 302 跳转到实际存储地址，客户端继续验证安装包。官网不可达时保留当前版本，稍后重新检查。
 - Android 下载后校验清单中的大小和 SHA-256，再由系统确认包名、签名与版本。手机版与大屏版不能相互覆盖。首次安装更新可能需要允许“安装未知应用”，授权返回后再次点安装。
 - 桌面端校验 Tauri 更新签名，更新包与普通 DMG／NSIS 安装包分别发布。macOS 使用 `.app.tar.gz`，Windows 使用 NSIS `.exe`。
 - 后端生成一次性更新计划，前端只提交计划 ID，不能指定下载安装地址。下载／安装串行，离开设置不会重复开始下载。
@@ -44,9 +44,9 @@ npm run build:updater
 
 ## 旧客户端兼容
 
-Gitee 仓库和附件冻结在 0.6.0.2，保留历史安装包及两张清单。官网沿用 /api/v1/releases 和 /api/v1/updater。每个新安装包在 channels 中保留 GitHub，桌面更新包的 url 也使用 GitHub。两个清单都用 cnbUrl 提供同版本、同文件名的 CNB 地址。单平台补丁原样保留其他平台记录。
+官网沿用 `/api/v1/releases` 和 `/api/v1/updater`。新版请求附带 platform、version 和 build，不含账号与设备标识。官网只返回匹配平台的清单和下载路径。官网页面和发布工具使用已有的 `/api/releases`、`/api/updater` 获取完整清单。
 
-0.6.0.2 及之后的客户端优先使用 CNB。更早的客户端可从官网检查更新并走 GitHub。旧版官网不可达时可能先读到冻结清单，升级至 0.6.0.2 后再联网检查。已安装客户端无法按版本分流，GitHub 下载受限时可直接从[官网](https://bilimusic.cn/#download)选择 CNB 最新包覆盖安装。
+未携带客户端信息的旧版请求保留 0.6.1 构建 1。旧客户端通过 GitHub 或 Gitee 升级，0.6.0.2 还可以使用 cnbUrl。首次发布 0.6.1 需提供 GITEE_TOKEN，此后停止发布到 Gitee。再次更新前，官网自动保存 legacy-v1.json，GitHub 保留 website 下原有两份清单，后续清单写入 website/current/。保留桥接版本的附件和签名。
 
 发布前运行 `uv run scripts/publish_release.py --bundle <发布目录> --preflight-only` 核验本地包和两张候选清单。正式发布需要 GitHub 写权限、CNB_RELEASE_TOKEN 和官网 SSH 配置。
 

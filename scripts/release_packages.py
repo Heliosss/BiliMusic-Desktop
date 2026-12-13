@@ -405,7 +405,10 @@ def validate_bundle(bundle, native_verifier=verify_native):
         for entry in entries:
             require(entry['file'] == name and entry['size'] == package['bytes'] and entry['sha256'] == package['sha256'] and entry['status'] == 'available', 'Manifest does not match package: ' + name)
             from cnb_release import github_url, mirror_url
-            require([(c['id'], c['url']) for c in entry['channels']] == [('github', github_url(version, name))]
+            urls = [('github', github_url(version, name))]
+            if version == '0.6.1' and not build.get('partialRelease'):
+                urls.append(('gitee', 'https://gitee.com/yoaker/BiliMusic-Desktop/releases/download/v0.6.1/' + name))
+            require([(c['id'], c['url']) for c in entry['channels']] == urls
                     and entry.get('cnbUrl') == mirror_url(version, name), 'Expected matching GitHub and CNB downloads')
             require(entry.get('build', 0) == number, 'Manifest build does not match package')
             if build.get('generatedChangelog'):

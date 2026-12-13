@@ -84,6 +84,9 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
             from cnb_release import github_url, mirror_url
             platform['channels'] = [dict(id='github', name='GitHub', url=github_url(version, name))]
             platform['cnbUrl'] = mirror_url(version, name)
+            if version == '0.6.1' and not partial:
+                platform['channels'].append(dict(id='gitee', name='Gitee',
+                    url='https://gitee.com/yoaker/BiliMusic-Desktop/releases/download/v0.6.1/' + name))
     from updater_artifacts import prepare_updater
     validate_release_scope(build, candidate, previous)
     prepare_updater(build_dir, output, build, original_names, previous_updater if partial else None)

@@ -1512,10 +1512,50 @@ def site_manifests(args, before, after):
             raise RuntimeError('Site activation failed: ' + stderr.read().decode()[-1024:])
 
 
+def stage_bridge(plan, bundle, binaries):
+    # Only the final v1 release needs an additional immutable mirror.
+    legacy = Publisher(dict(plan, repos={'gitee':'yoaker/BiliMusic-Desktop'}),
+                       {'gitee':release_token('gitee')}, bundle / 'bridge')
+    require(all(a['size'] <= GITEE_ATTACHMENT_LIMIT for a in binaries), 'Gitee attachment too large')
+    capacity, _ = legacy.gitee_capacity(binaries)
+    require(capacity['fitsVisibleInventory'], 'Gitee bridge needs more storage, no historical packages deleted')
+    legacy.ensure_gitee_source(Path(__file__).resolve().parents[1])
+    release = legacy.release('gitee')
+    for asset in binaries:
+        legacy.stage_asset('gitee', release, asset, bundle)
+    legacy.api('gitee', f'/releases/{release["id"]}', 'PATCH', dict(tag_name=plan['tag'],
+               name='BiliMusic 0.6.1', body=plan['notes'], prerelease='false'))
+    return legacy
+
+
+def bridge_feeds(legacy, before, after):
+    for key in ('updater','releases'):
+        path = f'/contents/website/{key}.json'
+        item = legacy.api('gitee', path+'?ref=main')
+        current = json.loads(base64.b64decode(item['content']))
+        if current == after[key]:
+            continue
+        require(current == before[key], 'Gitee bridge baseline changed')
+        content = (json.dumps(after[key], ensure_ascii=False, indent=2) + '\n').encode()
+        legacy.api('gitee', path, 'PUT', dict(branch='main', sha=item['sha'],
+                   message='Pin legacy update feed at 0.6.1', content=base64.b64encode(content).decode()))
+
+
+def feed_prefix(plan):
+    # The public main/website/*.json URLs are embedded in clients through 0.6.0.2.
+    return 'current/' if plan.get('previous', {}).get('version') and tuple(map(int, plan['previous']['version'].split('.'))) >= (0,6,1) else ''
+
+
 def github_feeds(publisher, ref):
     values = {}
     for key in ('releases', 'updater'):
-        item = publisher.api('github', f'/contents/website/{key}.json?ref={ref}')
+        prefix = feed_prefix(publisher.plan)
+        try:
+            item = publisher.api('github', f'/contents/website/{prefix}{key}.json?ref={ref}')
+        except ApiError as error:
+            if not prefix or error.status != 404:
+                raise
+            item = publisher.api('github', f'/contents/website/{key}.json?ref={ref}')
         values[key] = json.loads(base64.b64decode(item['content']))
     return values
 
@@ -1530,7 +1570,7 @@ def commit_feeds(publisher, before, after):
         return
     require(current == before, 'GitHub manifests changed concurrently')
     tree = api('trees', 'POST', dict(base_tree=api('commits/' + base)['tree']['sha'], tree=[
-        dict(path=f'website/{key}.json', mode='100644', type='blob',
+        dict(path=f'website/{feed_prefix(publisher.plan)}{key}.json', mode='100644', type='blob',
              content=json.dumps(value, ensure_ascii=False, indent=2) + '\n') for key, value in after.items()]))
     commit = api('commits', 'POST', dict(message=f"Publish {publisher.plan['version']} {publisher.plan['revision']} manifests [skip ci]",
                                          parents=[base], tree=tree['sha']))
@@ -1608,6 +1648,8 @@ def local_main(args):
     report['github'] = proofs
     if args.stage_only:
         return report
+    bridge = plan['version'] == '0.6.1' and plan['previous']['version'] != plan['version']
+    legacy = stage_bridge(plan, bundle, binaries) if bridge else None
     stage_metadata(publisher, release)
     title = next(line[2:] for line in plan['notes'].splitlines() if line.startswith('# '))
     publisher.api('github', f'/releases/{release["id"]}', 'PATCH',
@@ -1621,8 +1663,13 @@ def local_main(args):
         if github_feeds(publisher, 'main') == before:
             site_manifests(args, after, before)
         raise
+    if legacy:
+        bridge_feeds(legacy, before, after)
     for key, value in after.items():
-        for url in (f'https://bilimusic.cn/api/v1/{key}', f'https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/{key}.json'):
+        urls = [f'https://bilimusic.cn/api/{key}', f'https://raw.githubusercontent.com/licpp/BiliMusic-Desktop/main/website/{feed_prefix(plan)}{key}.json']
+        if legacy:
+            urls.extend([f'https://bilimusic.cn/api/v1/{key}', f'https://gitee.com/yoaker/BiliMusic-Desktop/raw/main/website/{key}.json'])
+        for url in urls:
             for attempt in range(6):
                 try:
                     with urllib.request.urlopen(url + '?check=' + str(time.time_ns()), timeout=15) as response:
