@@ -271,6 +271,13 @@ test('mobile chapter sheets use the resting comments height and respect the safe
   assert.match(comments, /\[data-chapter-editor\]\s*\{ height:var\(--bottom-sheet-resting-height\)/)
 })
 
+test('tablet comments fill the shared viewport even inside the chapter editor', () => {
+  const css = readFileSync(new URL('../src/styles/tablet.css', import.meta.url), 'utf8')
+  const rule = css.match(/\.comments-sheet-overlay\[data-tablet\] \.comments-panel\.comments-sheet\.mobile-comments\s*\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(rule, /^\s*height:\s*100%;/m)
+  assert.match(rule, /max-height:\s*100%;/)
+})
+
 test('the replacement sheet caps its resting and keyboard heights below the device safe area', () => {
   const css = readFileSync(new URL('../src/styles/components/import-matching.css', import.meta.url), 'utf8')
   const rule = css.match(/^\.collection-dialog-sheet-layer > \.collection-dialog\.replacement-dialog\.collection-dialog-mobile-sheet\s*\{([^}]+)\}/m)?.[1] ?? ''
