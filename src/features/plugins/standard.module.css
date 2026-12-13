@@ -31,6 +31,9 @@
   display: grid;
   grid-template-columns: repeat(var(--columns), 1fr);
 }
+.grid[data-min-column] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min-column)), 1fr));
+}
 .stack > *,
 .grid > * {
   min-width: 0;

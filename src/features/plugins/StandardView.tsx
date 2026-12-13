@@ -27,14 +27,17 @@ function Frame({page, id}: Readonly<Target>) {
           ))}
         </div>
       )
-    case 'Grid':
+    case 'Grid': {
+      const min = 'minColumnWidth' in value.props ? value.props.minColumnWidth : undefined
+      const columns = 'columns' in value.props ? value.props.columns : undefined
       return (
-        <div className={css.grid} data-gap={value.props.gap} style={{'--columns': value.props.columns} as CSSProperties}>
+        <div className={css.grid} data-gap={value.props.gap} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
         </div>
       )
+    }
     case 'Text':
       return (
         <span className={css.text} data-tone={value.props.tone} style={{WebkitLineClamp: value.props.lines}}>

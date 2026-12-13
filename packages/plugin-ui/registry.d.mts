@@ -10,6 +10,9 @@ export type StackProps = {
 export type GridProps = {
     columns: number;
     gap?: 'none' | 'small' | 'medium' | 'large';
+} | {
+    minColumnWidth: number;
+    gap?: 'none' | 'small' | 'medium' | 'large';
 };
 export type TextProps = {
     value: string;
