@@ -7,6 +7,7 @@ import {ChevronDown, ListVideo, Music2, Check} from '../../shared/icons'
 import {ReplacementDialog, ReplacementSearch, type VideoPickerProps} from '../library/ReplacementDialog'
 import type {Snapshot} from './content'
 import type {StandardPage} from './standardPages'
+import {ContentDetails} from './ContentDetails'
 import css from './standard.module.css'
 
 type Model = Extract<StandardNode, {component: 'VideoPicker' | 'TrackList' | 'TrackRow'}>
@@ -89,6 +90,7 @@ type RowProps = {item: ContentEntry; rank?: number; cover: ReactNode; expanded: 
 function Song({item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
+  const credit = expanded ? (item.artistCredit ?? names.join(' / ')) : artists
   const key = 'content-' + item.sourceEntryId
   return (
     <>
@@ -96,9 +98,9 @@ function Song({item, rank, cover, expanded, selected, bound, play, select, toggl
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
         <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
           {cover}
-          <span className={css.copy}>
+          <span className={css.copy} data-expanded={expanded || undefined}>
             <strong>{item.title}</strong>
-            {(artists || item.subtitle) && <small>{artists || item.subtitle}</small>}
+            {credit ? <small>{credit}</small> : !expanded && item.subtitle && <small>{item.subtitle}</small>}
           </span>
           <span className={css.match}>{bound && <Check size={14} aria-label="已选择视频" />}</span>
         </button>
@@ -111,7 +113,12 @@ function Song({item, rank, cover, expanded, selected, bound, play, select, toggl
           <ChevronDown size={18} />
         </button>
       </div>
-      {expanded && <div className={css.details}>{[item.title, item.artistCredit ?? names.join(' / '), item.album, item.subtitle].filter(Boolean).join(' · ')}</div>}
+      {expanded && (item.album || item.subtitle) && (
+        <div className={css.details}>
+          {item.album && <div>{item.album}</div>}
+          {item.subtitle && <ContentDetails text={item.subtitle} />}
+        </div>
+      )}
     </>
   )
 }

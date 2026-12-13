@@ -26,6 +26,20 @@ export async function standard(page, out, id) {
     .first()
     .waitFor()
   await page.waitForFunction(() => window.views.stats().calls === 2)
+  const expand = name =>
+    page
+      .getByRole('button', {name: '展开 ' + name})
+      .first()
+      .click()
+  await expand('天黑黑')
+  const firstRow = page.locator('article').first()
+  assert.deepEqual(await firstRow.locator('tbody tr').first().locator('th, td').allTextContents(), ['来源名称很长时也可以换行', '第 108 名', '2026-12-11'])
+  assert.deepEqual(await firstRow.locator('dl dd').allTextContents(), ['第 1 名', '第 5 名', '第 3 名'])
+  assert.ok(await firstRow.locator('table, dl').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth)))
+  await expand('稻香')
+  assert.equal(await page.locator('article table, article dl').count(), 0)
+  assert.ok((await page.locator('article').nth(1).innerText()).includes('普通文本 · 保留分隔符\n下一行'))
+  await expand('稻香')
   const toggle = page.getByRole('button', {name: '展开 手牵手'}).first()
   await toggle.click()
   await page

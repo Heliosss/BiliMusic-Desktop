@@ -203,6 +203,11 @@
   font-size: var(--text-12);
   color: var(--muted);
 }
+.copy[data-expanded] strong,
+.copy[data-expanded] small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .song .action {
   min-height: 44px;
   min-width: 44px;
@@ -232,10 +237,77 @@
   color: var(--cyan);
 }
 .details {
-  padding: 8px 12px 14px;
+  margin: 2px 12px 14px;
+  max-width: 38rem;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--text-13);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.subtitle {
+  white-space: pre-line;
+  color: var(--ink);
+}
+.fieldGroup + .fieldGroup {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 12px;
+}
+.fields {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--ink);
+  font: inherit;
+}
+.fields th,
+.fields td {
+  padding: 5px 0;
+  font-weight: 400;
+  text-align: left;
+}
+.fieldGroup h4,
+.fields thead th:first-child {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 650;
+  color: var(--ink);
+}
+.fields tr > :nth-child(2),
+.fields tr > :nth-child(3) {
+  text-align: right;
+  width: 5.5em;
+  padding-left: 6px;
+  color: var(--muted);
+}
+.fields tr > :nth-child(3) {
+  width: 7.5em;
+  font-size: var(--text-12);
+}
+.fieldValues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.9em), 1fr));
+  margin: 10px 0 0;
+  row-gap: 10px;
+  color: var(--ink);
+  text-align: center;
+}
+.fieldValues dd,
+.fields tbody td:nth-child(2) {
+  color: var(--cyan);
+  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
+  font-weight: 650;
+}
+.fieldValues dd {
+  margin: 4px 0 0;
+  font-size: var(--text-15);
+}
+@media (max-width: 360px) {
+  .details {
+    margin-inline: 6px;
+    font-size: var(--text-12);
+  }
 }
 .picker {
   display: flex;
