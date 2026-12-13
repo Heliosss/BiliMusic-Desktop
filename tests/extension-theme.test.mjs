@@ -69,8 +69,14 @@ const material = {
 }
 test('the documented theme example packages unchanged and restores its shade at boot', async () => {
   const example = await readFile('docs/plugin-platform/examples/material.json')
-  const pack = buildPluginArchive(new Map([...files, [declaration.entry, example]]))
-  assert.deepEqual(JSON.parse(readPluginArchive(pack).files.get(declaration.entry)), JSON.parse(example))
+  const official = await buildProject('plugins/desktop/bilimusic-examples.cover-glass', {write: false})
+  assert.equal(official.manifest.minAppVersion, '0.6.0')
+  assert.equal(isPureTheme(official.manifest), true)
+  assert.deepEqual(official.manifest.permissions, [])
+  const entry = official.manifest.contributes.themes[0].entry
+  const shipped = await readFile('plugins/packages/bilimusic-examples.cover-glass/1.0.0.bmplugin')
+  assert.deepEqual(Buffer.from(official.bytes), shipped)
+  assert.deepEqual(JSON.parse(readPluginArchive(shipped).files.get(entry)), JSON.parse(example))
   const fixture = bootFixture([['bilimusic-theme', 'light']])
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', {value: fixture.localStorage, configurable: true})
