@@ -35,6 +35,7 @@ pub(crate) const BUILTIN_PREFIX: &str = "bm.";
 pub(crate) const MAX_PAGE_SIZE: usize = 100;
 
 /// Tool side effects, as declared by the owner (D-22).
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ToolRisk {
@@ -45,6 +46,7 @@ pub(crate) enum ToolRisk {
 }
 
 /// When the host asks the user before a call (D-22).
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ToolConfirm {
@@ -54,8 +56,9 @@ pub(crate) enum ToolConfirm {
 }
 
 /// The eight-field tool descriptor plugins register at runtime (D-22).
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ToolDescriptor {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

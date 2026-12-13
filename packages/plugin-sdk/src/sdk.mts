@@ -147,6 +147,10 @@ export interface CallOptions {
 }
 export type Cleanup = () => void
 export type Async<Args extends unknown[], Value> = (...args: [...Args, options?: CallOptions]) => Promise<Value>
+export type ToolRisk = 'read' | 'write' | 'destructive' | 'external'
+export type ToolConfirm = 'never' | 'always' | 'risk'
+/** The MCP tool descriptor (D-22). `risk`, `confirm` and `requiredPermissions` are host policy fields. */
+export type ToolDescriptor = {name: string; title?: string; description: string; inputSchema: Record<string, Json>; outputSchema?: Record<string, Json>; risk: ToolRisk; confirm: ToolConfirm; requiredPermissions?: PermissionName[]}
 export type Event<T> = {sequence: number; atMs: number; value: T}
 export type EventSubscriber<Events> = <Name extends Extract<keyof Events, string>>(name: Name, handler: (event: Event<Events[Name]>) => void | Promise<void>) => Cleanup
 export type Page<T> = {items: T[]; next?: Cursor; revision?: Revision}
@@ -418,6 +422,10 @@ export interface Sdk {
     list: Async<[contract: string], Provider[]>
     call: Async<[input: Omit<Provider, 'title'> & {method: string; input: Json}], Json>
     on: EventSubscriber<{providersChanged: {contract: string; providers: Provider[]}}>
+  }
+  readonly mcp: {
+    registerTool: Async<[descriptor: ToolDescriptor], {name: string}>
+    unregisterTool: Async<[name: string], void>
   }
 }
 

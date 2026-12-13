@@ -55,7 +55,6 @@ pub use schema::Platform;
 pub(crate) use schema::{stable_version as stable_plugin_version, valid_id as valid_plugin_id};
 
 /// Whether `name` is a permission known to this build.
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn known_permission(name: &str) -> bool {
     permissions_generated::PERMISSIONS.contains(&name)
 }

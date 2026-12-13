@@ -390,6 +390,15 @@ type StorageOperation = {kind: 'get'; keys: unknown} | {kind: 'scan'; prefix: un
 
 const blobWriteLimit = 1024 * 1024
 
+async function toolOperation(session: PluginSession, call: Call, operation: Record<string, unknown>) {
+  session.check()
+  checkCall(call)
+  const result = await invoke('plugin_tool', {request: call.request, operation})
+  session.check()
+  checkCall(call)
+  return result
+}
+
 async function blobOperation(session: PluginSession, call: Call, operation: Record<string, unknown>) {
   session.check()
   checkCall(call)
@@ -577,6 +586,12 @@ export const ioHandlers: Record<string, Handler> = {
   'storage.commit'(session, call) {
     const {partition, ...patch} = record(call.args[0])
     return storageOperation(session, call, partition, {kind: 'commit', patch})
+  },
+  'mcp.registerTool'(session, call) {
+    return toolOperation(session, call, {kind: 'register', descriptor: record(call.args[0])})
+  },
+  'mcp.unregisterTool'(session, call) {
+    return toolOperation(session, call, {kind: 'unregister', name: string(call.args[0], 128)})
   },
   'blob.put'(session, call) {
     const input = record(call.args[0])

@@ -1,0 +1,8 @@
+{
+  "kind": "added",
+  "platforms": [
+    "all"
+  ],
+  "summary": "插件可用 sdk.mcp.registerTool 在运行时登记 MCP 工具，注销幂等。",
+  "detail": "新增 mcp.registerTool/mcp.unregisterTool 两个 SDK 方法与宿主注册桥：描述符按 MCP 工具形状校验（名称、描述、JSON Schema、risk/confirm/requiredPermissions），注册时复核插件已授予的 mcp.serve 与权限子集，重名以 tool_conflict 拒绝；注销只作用于调用者自己的工具且幂等，插件实例停止时宿主一并清理。服务监听与 tools/list 随后续条目接入。"
+}

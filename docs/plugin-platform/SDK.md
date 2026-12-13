@@ -392,6 +392,25 @@ B 站关联收藏夹遵循远程视频级规则，按 BV 去重，在 `applied[]
 | 用户资源 | `files.read`、`files.write`、`clipboard.read`、`clipboard.write`、`audio.capture`、`audio.current`、`audio.decode` | 按声明的文件或内容类型、音源和最长样本限制，加上本次用户授权 |
 | 服务 | `http.request`、`accounts.connect`、`accounts.request` | 分别为 `{allow:[{origin, pathPrefix, methods}]}`、`{providers: string[]}`、`{routes: string[]}` |
 | 后台与协作 | `tasks.background`、`extensions.provide`、`extensions.call` | 后台任务声明允许的本地命令；协作声明允许的契约及调用目标 |
-| 宿主服务 | `mcp.serve` | 声明后由宿主的 MCP 注册表暴露本插件工具。插件不调用方法；服务默认关闭，监听与鉴权由宿主完成。MCP 服务落地前能力查询返回 `implementation_missing` |
+| 宿主服务 | `mcp.serve` | 声明后可用 `sdk.mcp.registerTool` 把工具登记到宿主的 MCP 注册表。服务默认关闭，监听、鉴权与确认由宿主完成。MCP 服务落地前能力查询返回 `implementation_missing` |
 
 每项调用由权限、授权范围、平台能力、实例状态和本次上下文共同决定。权限新增或范围扩大时重新确认，原签名权限声明和用户的实际授予分别存放。仓库内部绑定层统一使用上述字段，与页面桥接共享输入校验、会话校验和调用统计。
+
+## 9. MCP 工具注册
+
+工具只在运行时注册（D-22）：清单不声明工具，宿主也不自动发现。插件用 `sdk.mcp.registerTool(descriptor)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主同样会清掉该插件的全部工具。
+
+描述符采用 MCP 的工具形状，另加宿主策略字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `name` | `<pluginId>.<tool>`，每段 1–48 字符，小写字母或数字开头，可含 `_`、`-`；`bm.` 前缀保留给宿主内置工具 |
+| `title` | 可选显示名 |
+| `description` | 必填，模型据此决定是否调用 |
+| `inputSchema` | 必填 JSON Schema 对象；不接受远程 `$ref` |
+| `outputSchema` | 可选 JSON Schema 对象 |
+| `risk` | `read`、`write`、`destructive`、`external` |
+| `confirm` | `never`、`always`、`risk`（宿主可按策略提高，插件不能降低） |
+| `requiredPermissions` | 可选，必须是本插件已获授权权限的子集 |
+
+错误码：工具重名或与其它插件冲突返回 `tool_conflict`；`requiredPermissions` 超出授权或缺少 `mcp.serve` 返回 `permission_denied`；描述符或名称不合格返回 `invalid_argument`。注册结果只对当前实例有效，实例停止后工具随之消失。

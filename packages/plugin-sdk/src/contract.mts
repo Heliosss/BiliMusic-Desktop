@@ -158,6 +158,13 @@ const json = (value: unknown, depth = 0): boolean => {
   return Object.keys(value).length <= 2_048 && Object.values(value).every(item => json(item, depth + 1))
 }
 
+// MCP tool registration (D-22). Names use the same segment rules as the host
+// registry; ownership (`<pluginId>.<tool>`) is enforced there, not here.
+const toolSegment = (value: unknown): boolean => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(value)
+const toolName = (value: unknown): boolean => typeof value === 'string' && value.length <= 128 && value.split('.').every(toolSegment)
+const toolSchema: Check = value => plain(value) && json(value)
+const toolDescriptor: Check = object({name: toolName, description: text(4_096, 1), inputSchema: toolSchema, risk: one('read', 'write', 'destructive', 'external'), confirm: one('never', 'always', 'risk')}, {title: text(128, 1), outputSchema: toolSchema, requiredPermissions: array(text(64), 64, 0)})
+
 const htmlPath = (value: unknown) => isPackagePath(value) && /^views\/.+\.html$/.test(value)
 const uiPath = (value: unknown) => isPackagePath(value) && /^code\/.+\.js$/.test(value)
 const vectorPath = (value: unknown) => isPackagePath(value) && /^icons\/.+\.json$/.test(value)
@@ -516,6 +523,8 @@ export const METHODS: Readonly<Record<MethodName, Readonly<{permission?: Permiss
   'blob.list': define('storage.blob', [], [object({}, {prefix: blobPrefix, cursor: handle, limit: integer(1, 1_000)})]),
   'blob.delete': define('storage.blob', [object({key: blobKey}, {expected: any(handle, one(null))})]),
   'blob.usage': define('storage.blob'),
+  'mcp.registerTool': define('mcp.serve', [toolDescriptor]),
+  'mcp.unregisterTool': define('mcp.serve', [toolName]),
   'tasks.schedule': define('tasks.background', [object({id: localId, command: localId, atMs: timestamp}, {args: json, repeatMs: integer(1_000)})]),
   'tasks.list': define('tasks.background'),
   'tasks.cancel': define('tasks.background', [localId]),

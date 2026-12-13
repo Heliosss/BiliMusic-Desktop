@@ -30,6 +30,7 @@ pub mod plugin_settings;
 mod plugin_statistics;
 #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
 pub mod plugin_storage;
+pub mod plugin_tools;
 pub mod plugins;
 
 pub mod recommendation;

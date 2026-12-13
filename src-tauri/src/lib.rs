@@ -432,6 +432,7 @@ pub fn run() {
             interface::plugin_blob::plugin_blob_delete_previous_root,
             interface::plugin_blob::plugin_blob_reset_root,
             interface::plugin_blob::plugin_blob_clear,
+            interface::plugin_tools::plugin_tool,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             interface::plugin_settings::plugin_settings,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]

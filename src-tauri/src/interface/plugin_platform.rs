@@ -278,7 +278,6 @@ impl PluginHost {
     /// The host tool registry. The MCP transport and the plugin runtime
     /// registration path (MCP-03/04) share this one instance, so `tools/list`
     /// and lifecycle removals always observe the same state.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn tools(&self) -> Arc<ToolRegistry> {
         self.tools.clone()
     }
@@ -896,6 +895,12 @@ impl Owner {
 
     pub(super) fn storage_identity(&self) -> (&str, &[Grant]) {
         (&self.digest, &self.grants)
+    }
+
+    /// The permissions this instance was granted. The MCP registration bridge
+    /// re-checks them so a tool cannot borrow a permission the plugin lacks.
+    pub(super) fn grants(&self) -> &[Grant] {
+        &self.grants
     }
 
     pub(super) fn account(&self) -> &str {
