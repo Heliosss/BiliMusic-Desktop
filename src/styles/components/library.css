@@ -8,7 +8,7 @@
 @media(max-width:960px) {
  .collection-detail-toolbar.collection-unified-toolbar { gap:6px; }
  .collection-unified-toolbar > .collection-list-actions,.collection-unified-toolbar .video-parts-actions,.collection-unified-toolbar .visibility-tools { gap:2px; }
- .collection-unified-toolbar .collection-list-actions :is(.collection-flat-button,.collection-icon,.action-menu-trigger) { flex:0 0 var(--control-touch);width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);padding:0; }
+ .collection-unified-toolbar .collection-list-actions :is(.collection-flat-button,.collection-icon) { flex:0 0 var(--control-touch);width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);padding:0; }
  .collection-unified-toolbar .video-parts-actions .collection-flat-button > span { display:none; }
  .collection-unified-toolbar .collection-resume { display:inline-flex;gap:5px;min-width:62px;padding:8px 10px; }
  .collection-unified-toolbar .collection-primary { padding:10px 12px;white-space:nowrap; }

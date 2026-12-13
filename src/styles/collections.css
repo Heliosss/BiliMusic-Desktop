@@ -427,3 +427,7 @@
   background:var(--ui-button-surface,var(--panel));
   color:var(--ui-button-ink,var(--ink));
 }
+
+@media(max-width:960px) {
+ .collection-unified-toolbar .collection-list-actions .action-menu-trigger { flex:0 0 var(--control-touch);width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);padding:0; }
+}

@@ -20,8 +20,7 @@
   .library-list-toolbar { flex-wrap:nowrap; }
   .library-list-toolbar > .collection-actions { flex-wrap:nowrap;gap:0; }
   .library-list-toolbar .library-toolbar-icons { --library-icon-target:var(--control-touch); }
-  .library-list-toolbar .organizer-controls > button,
-  .playlist-sticky-toolbar .list-sort-control > .action-menu-trigger {
+  .library-list-toolbar .organizer-controls > button {
     width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);
   }
   .library-list-toolbar .collection-actions > button { min-height:var(--control-touch); }
