@@ -239,7 +239,6 @@
 .song[data-open] .action,
 .song[data-open] .rank {
   color: var(--cyan);
-  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
 }
 .song[data-open] .rank {
   font-weight: 700;
@@ -258,12 +257,10 @@
   color: var(--ink);
 }
 .fieldPanel {
-  container-type: inline-size;
   padding: 13px;
   color: var(--ink);
   border-radius: calc(var(--radius-control) + 5px);
   background: var(--panel);
-  background: color-mix(in srgb, var(--cyan) 5%, var(--panel));
 }
 .fieldGroup + .fieldGroup {
   border-top: 1px solid var(--line);
@@ -274,12 +271,13 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 8px;
   color: var(--ink);
-  color: color-mix(in srgb, var(--cyan) 25%, var(--ink));
   margin: 0 0 8px;
   font-size: inherit;
   font-weight: 650;
+}
+.fieldGroup h4 span {
+  margin-left: 8px;
 }
 .fieldGroup h4 span,
 .fieldName small {
@@ -326,20 +324,19 @@
 .fieldValues dt {
   display: flex;
   align-items: center;
-  gap: 7px;
   min-width: 0;
 }
 .fieldName svg,
 .fieldValues svg {
   flex: none;
+  margin-right: 7px;
   width: 1.5em;
   height: 1.5em;
 }
 .fieldValues {
-  margin: 0;
+  margin: -3px;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
   font-size: var(--text-12);
   color: var(--ink);
 }
@@ -348,16 +345,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  margin: 3px;
   min-width: 0;
   background: var(--base);
   padding: 7px;
   border-radius: var(--radius-control);
 }
-.fieldValues dt {
-  gap: 4px;
-}
 .fieldValues svg {
+  margin-right: 4px;
   width: 1.25em;
   height: 1.25em;
 }
@@ -367,20 +362,39 @@
 }
 .fieldValues dd::before {
   content: '· ';
+  margin-left: 4px;
 }
 .fieldPanel .fields td span[data-highlight],
 .fieldValues div[data-highlight] {
   color: var(--cyan);
-  color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
   background: var(--panel-raised);
-  background: color-mix(in srgb, var(--cyan) 14%, transparent);
 }
-@container (max-width: 27rem) {
+@supports (color: color-mix(in srgb, white, black)) {
+  .song[data-open] .action,
+  .song[data-open] .rank,
+  .fieldPanel .fields td span[data-highlight],
+  .fieldValues div[data-highlight] {
+    color: color-mix(in srgb, var(--cyan) 80%, var(--ink));
+  }
+  .fieldPanel {
+    background: color-mix(in srgb, var(--cyan) 5%, var(--panel));
+  }
+  .fieldGroup h4 {
+    color: color-mix(in srgb, var(--cyan) 25%, var(--ink));
+  }
+  .fieldPanel .fields td span[data-highlight],
+  .fieldValues div[data-highlight] {
+    background: color-mix(in srgb, var(--cyan) 14%, transparent);
+  }
+}
+@media (max-width: 32rem) {
   .fieldValues > div:not(:only-child) {
     flex: 1 1 auto;
     flex-direction: column;
     padding: 6px 4px;
-    gap: 2px;
+  }
+  .fieldValues div:not(:only-child) dd {
+    margin-top: 2px;
   }
   .fieldValues div:not(:only-child) dd::before {
     content: none;
@@ -391,7 +405,10 @@
     padding: 11px 9px;
   }
   .fieldValues {
-    gap: 4px;
+    margin: -2px;
+  }
+  .fieldValues > div {
+    margin: 2px;
   }
 }
 .picker {
