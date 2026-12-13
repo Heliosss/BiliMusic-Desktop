@@ -156,6 +156,12 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(health.call_args_list, [call('new', expected), call('old', expected)])
         marker.assert_not_called()
 
+    def test_empty_updater_only_expected_when_suspended(self):
+        path = '/api/v1/updater'
+        website.validate_response(path, Mock(status=204), {path: {'platforms': {}}})
+        with self.assertRaises(website.DeploymentError):
+            website.validate_response(path, Mock(status=204), {path: {'platforms': {'darwin-aarch64': {}}}})
+
     def test_health_rejects_stale_manifest_and_unavailable_stats(self):
         response = Mock(status=200)
         path = '/api/v1/releases'

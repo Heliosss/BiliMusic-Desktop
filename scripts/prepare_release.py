@@ -69,6 +69,8 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
         package['file'] = name
         for key in ids:
             platform = next(p for p in candidate['platforms'] if p['id'] == key)
+            if platform.get('status') == 'pending':
+                platform.pop('note', None)
             platform.update(version=version, file=name, size=package['bytes'], sha256=package['sha256'], status='available')
             platform['sourceCommit'] = package['source']
             if 'build' in package:

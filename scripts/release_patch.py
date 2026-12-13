@@ -97,6 +97,10 @@ def public_manifest(endpoint, fallback, allow_fallback):
         request = urllib.request.Request('https://bilimusic.cn' + endpoint, headers={'Cache-Control': 'no-cache', 'User-Agent': 'BiliMusic-release-patch'})
         with urllib.request.urlopen(request, timeout=20) as response:
             require(response.url == request.full_url, 'Unexpected release manifest redirect')
+            if response.status == 204 and fallback == 'updater.json':
+                paused = read_json(ROOT / 'website' / fallback)
+                require(paused.get('platforms') == {}, 'Live updater unexpectedly empty')
+                return paused
             result = json.load(response)
             require(isinstance(result, dict), 'Invalid public release manifest')
             return result

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {resolveDownload} from '../releases.mjs'
+import {resolveDownload, releases} from '../releases.mjs'
+import {fixture} from './download-fixture.mjs'
 const request = {platform: 'mac', source: 'github', consent: true, policyVersion: 'current'}
 test('only declared release files are returned after current consent', () => {
-  const result = resolveDownload(request, 'current')
+  const result = resolveDownload(request, 'current', fixture)
   assert.ok(result.url.endsWith('.dmg'))
   assert.match(result.sha256, /^[a-f0-9]{64}$/)
   for (const patch of [{consent: false}, {policyVersion: 'old'}, {source: 'https://example.com'}, {platform: 'unknown'}]) assert.throws(() => resolveDownload({...request, ...patch}, 'current'))
@@ -28,7 +29,7 @@ test('reject unavailable mirror and external redirect configuration', () => {
 test('all platforms provide both declared download channels', () => {
   for (const platform of ['mac', 'windows', 'android', 'ios', 'ohos'])
     for (const source of ['cnb', 'github']) {
-      const result = resolveDownload({...request, platform, source}, 'current')
+      const result = resolveDownload({...request, platform, source}, 'current', fixture)
       assert.ok(result.url.endsWith(result.file))
       assert.match(result.sha256, /^[a-f0-9]{64}$/)
       if (platform === 'android') assert.ok(result.file.endsWith('.apk'))
@@ -51,4 +52,11 @@ test('CNB only serves the advertised platform build from our mirror', () => {
   assert.equal(resolve().url, item.cnbUrl)
   item.version = '0.6.1'
   assert.throws(resolve)
+})
+
+test('pending entries never expose an installer through the public download API', () => {
+  const pending = {...fixture.platforms[0], status: 'pending'}
+  for (const item of [pending, ...releases.platforms.filter(p => p.status === 'pending')]) {
+    for (const source of ['cnb', 'github', 'gitee']) assert.throws(() => resolveDownload({...request, platform: item.id, source}, 'current', {platforms: [item]}), {status: 409})
+  }
 })

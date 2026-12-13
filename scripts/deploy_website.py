@@ -305,6 +305,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def validate_response(path, response, expected):
+    if path == '/api/v1/updater' and response.status == 204:
+        require(expected is not None and expected[path].get('platforms') == {}, 'Unexpected empty updater')
+        return
     require(response.status == 200, 'Expected HTTP 200')
     if path in {'/', '/plugins'}:
         require(response.headers.get_content_type() == 'text/html' and b'BiliMusic' in response.read(65536),
