@@ -21,6 +21,9 @@ pub(crate) mod audit;
 pub(crate) mod gateway;
 
 #[cfg_attr(not(test), expect(dead_code))]
+pub(crate) mod lifecycle;
+
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod policy;
 
 #[cfg_attr(not(test), expect(dead_code))]
