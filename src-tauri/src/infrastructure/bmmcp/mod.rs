@@ -23,5 +23,8 @@ pub(crate) mod gateway;
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod policy;
 
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) mod search;
+
 #[cfg(test)]
 pub(crate) mod test_support;

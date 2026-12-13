@@ -108,7 +108,7 @@ impl ServerHandler for ToolServer {
 
 /// Converts a registry descriptor to the MCP tool shape. Host policy fields
 /// (`risk`, `confirm`, `requiredPermissions`) stay host-side.
-fn mcp_tool(tool: &RegisteredTool) -> Tool {
+pub(crate) fn mcp_tool(tool: &RegisteredTool) -> Tool {
     let descriptor = tool.descriptor();
     let schema = descriptor
         .input_schema

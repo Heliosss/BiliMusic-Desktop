@@ -37,6 +37,23 @@ pub(crate) trait GrantLookup: Send + Sync + 'static {
     fn enabled(&self, plugin_id: &str) -> bool;
     /// Whether one permission is currently granted to the plugin.
     fn granted(&self, plugin_id: &str, permission: &str) -> bool;
+
+    /// Whether the caller may see and call this tool: built-ins always, plugin
+    /// tools only while the instance runs and every required permission is
+    /// still granted. `tools/list` and `bm.tool_search` share this rule.
+    fn visible(&self, tool: &RegisteredTool) -> bool {
+        match tool.owner() {
+            ToolOwner::Builtin => true,
+            ToolOwner::Plugin(plugin_id) => {
+                self.enabled(plugin_id)
+                    && tool
+                        .descriptor()
+                        .required_permissions
+                        .iter()
+                        .all(|permission| self.granted(plugin_id, permission))
+            }
+        }
+    }
 }
 
 /// Host confirmation bridge; the UI answers through the Tauri layer.
