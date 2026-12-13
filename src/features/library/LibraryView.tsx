@@ -64,13 +64,14 @@ export function MusicLibraryView({tab, onTabChange, fill, active = true}: {reado
         label="音乐库视图"
         className="library-tabs"
         fill={fill}
-        renderPanel={(pane, selected) => (pane === 'downloads' ? <DownloadsView active={active && selected} /> : <LibraryView recent={pane === 'recent'} active={active && selected} />)}
+        renderPanel={(pane, selected) => (pane === 'downloads' ? <DownloadsView active={active && selected} fill={fill} /> : <LibraryView fill={fill} recent={pane === 'recent'} active={active && selected} />)}
       />
     </div>
   )
 }
 
 export function LibraryView({
+  fill,
   recent = false,
   active = true,
   playlist,
@@ -79,6 +80,7 @@ export function LibraryView({
   onPreviewLyrics,
   lyricsPresent
 }: {
+  readonly fill?: boolean
   readonly recent?: boolean
   readonly active?: boolean
   readonly playlist?: Playlist
@@ -323,7 +325,7 @@ export function LibraryView({
           {organizer.error}
         </p>
       )}
-      <div>
+      <div data-virtual-scroll={fill || undefined}>
         {loadingTracks && <ListSkeleton label="正在读取歌曲" />}
         {tracks.isError && <LibraryEmpty title="资料库读取失败" detail={commandErrorMessage(tracks.error)} />}
         {trackRows?.length === 0 && (

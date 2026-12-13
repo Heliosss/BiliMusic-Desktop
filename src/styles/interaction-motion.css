@@ -283,7 +283,9 @@
 .swipe-pages-fill > .segmented-tabs { flex:none; }
 .swipe-pages-fill > .swipe-track { flex:1;min-height:0; }
 .swipe-pages-fill .swipe-pane { height:100%; }
-.swipe-pages-fill .swipe-pane-content { height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:none; }
+.swipe-pages-fill .swipe-pane-content { height:100%;overflow:auto; }
+.library-stage-pager .library-tab-content > [data-virtual-scroll],
+.swipe-pages-fill .swipe-pane-content { overscroll-behavior:contain;scrollbar-width:none; }
 /* The gesture already animates the indicator. Only taps should start a CSS transition. */
 .swipe-pages:not([data-animate-tab-tap]) .segmented-tab-indicator,
 .swipe-pages[data-navigation-drag] .segmented-tab-indicator { transition:none; }
@@ -335,3 +337,23 @@
     }
   }
 }
+
+/* Give the rows their own scrollport below the controls. WindowedRows observes
+   this element, even when the selection bar or search field changes height. */
+:root[data-layout="mobile"] .library-stage-pager .swipe-pages-fill .swipe-pane-content { padding-bottom: 0; }
+.library-stage-pager .swipe-pages-fill .swipe-pane-body { height: 100%; }
+.library-stage-pager .swipe-pages-fill .library-tab-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-bottom: 0;
+}
+.library-stage-pager .library-tab-content > * { flex: none; }
+.library-stage-pager .library-tab-content > [data-virtual-scroll] {
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+.library-stage-pager .library-tab-content > [data-virtual-scroll]::-webkit-scrollbar { display: none; }

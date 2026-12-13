@@ -49,7 +49,7 @@ function DownloadStateIcon({status, preparing}: {readonly status: DownloadRecord
   return <Download />
 }
 
-export function DownloadsView({active = true}: {active?: boolean} = {}) {
+export function DownloadsView({active = true, fill}: {active?: boolean; fill?: boolean} = {}) {
   const client = useQueryClient()
   const {batch, busy, queued, active: activeItem, pausedId, controlling} = useDownloadBatch()
   const [error, setError] = useState('')
@@ -353,7 +353,7 @@ export function DownloadsView({active = true}: {active?: boolean} = {}) {
       ) : loading ? (
         <ListSkeleton label="正在读取下载" />
       ) : visibleList.rows.length ? (
-        <div className="download-list" ref={list} data-selecting={showBulkActions || undefined}>
+        <div className="download-list" ref={list} data-virtual-scroll={fill || undefined} data-selecting={showBulkActions || undefined}>
           {atDirectory &&
             renderedGroups.rows.map(item => {
               const eligible = item.records.filter(canRemoveDownload)
