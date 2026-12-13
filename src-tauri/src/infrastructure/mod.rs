@@ -1,4 +1,5 @@
 pub(crate) mod audio_tags;
+pub(crate) mod bmmcp;
 pub mod database;
 pub mod diagnostics;
 pub mod feedback;
