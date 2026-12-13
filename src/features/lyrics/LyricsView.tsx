@@ -149,6 +149,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const bvid = current?.source.provider === 'bilibili' ? current.source.bvid : ''
   const cid = current?.source.cid || 0
   const videoDetail = useSourceTitleMetadata(current)
+  const commentAid = current?.source.aid || (bvid && videoDetail?.bvid === bvid ? videoDetail.aid : undefined)
   const season = videoDetail?.season || current?.sourceTitleContext?.season
   const coverUrl = current?.coverUrl || videoDetail?.coverUrl
   const [partsOpen, setPartsOpen] = useState(false)
@@ -905,7 +906,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
             {supplementControl}
             {!isIOS && !isOHOS && <FloatingLyricsToggle />}
             {(!isMobile || tablet) && <ChapterTrigger model={isMobile ? chapters : {...chapters, toggle: toggleDesktopChapters}} />}
-            <button type="button" className="lyrics-dock-comments" aria-label={commentsOpen ? '收起评论' : '查看评论'} title="评论" aria-pressed={commentsOpen} onClick={event => toggleDockComments(event.currentTarget)} disabled={!current.source.aid}>
+            <button type="button" className="lyrics-dock-comments" aria-label={commentsOpen ? '收起评论' : '查看评论'} title="评论" aria-pressed={commentsOpen} onClick={event => toggleDockComments(event.currentTarget)} disabled={!commentAid}>
               <MessageCircle size={18} />
             </button>
             {bvid && (
@@ -1188,7 +1189,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
                 </button>
               )}
               {!dockLyrics && (
-                <button aria-label="查看评论" disabled={!current.source.aid} onClick={openComments}>
+                <button aria-label="查看评论" disabled={!commentAid} onClick={openComments}>
                   <MessageCircle size={20} />
                 </button>
               )}
@@ -1383,12 +1384,12 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
       {open && rateOpen && <MobilePlaybackRate onClose={() => setRateOpen(false)} />}
       {open && seasonOpen && season && <SeasonBrowser locateCurrent summary={season} onClose={() => setSeasonOpen(false)} />}
       {open && partsOpen && videoDetail && <MobilePartsPage locateCurrent detail={videoDetail} onBack={() => setPartsOpen(false)} />}
-      {commentsPresent && current.source.aid && (
+      {commentsPresent && !!commentAid && (
         <CommentsPanel
           open={commentsOpen && open}
           key={current.id}
           trackId={current.id}
-          aid={current.source.aid}
+          aid={commentAid}
           bvid={videoDescriptionBvid(current.source)}
           onClose={closeComments}
           chapters={

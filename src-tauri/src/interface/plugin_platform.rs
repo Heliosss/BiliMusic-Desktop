@@ -876,6 +876,19 @@ impl Owner {
         diagnostic_event(app, operation, &self.id, &self.version, step, elapsed, None);
     }
 
+    pub(super) fn allows_service_read(&self, route: &str, provider: Option<&str>) -> bool {
+        let permits = |name: &str, field: &str, value: &str| {
+            self.grants
+                .iter()
+                .find(|grant| grant.name == name)
+                .and_then(|grant| grant.scope.as_ref())
+                .and_then(|scope| scope[field].as_array())
+                .is_some_and(|entries| entries.iter().any(|entry| entry.as_str() == Some(value)))
+        };
+        permits("accounts.request", "routes", route)
+            && provider.is_none_or(|id| permits("accounts.connect", "providers", id))
+    }
+
     pub(super) fn storage_identity(&self) -> (&str, &[Grant]) {
         (&self.digest, &self.grants)
     }
@@ -1335,6 +1348,62 @@ fn instance_event_allowed(event: &Value, grants: &[Grant]) -> bool {
         Some("storage.changed") => grants.iter().any(|grant| grant.name == "storage.blob"),
         _ => false,
     }
+}
+
+#[test]
+fn netease_account_routes_require_both_provider_and_exact_operation_grants() {
+    let routes: Value = serde_json::from_str(include_str!(
+        "../../../src/services/applicationServiceRoutes.json"
+    ))
+    .unwrap();
+    let mut owner = Owner {
+        id: "example.reader".into(),
+        version: "1.0.0".into(),
+        digest: String::new(),
+        instance: "run".into(),
+        account: "current".into(),
+        manifest: json!({}),
+        grants: vec![],
+        active: AtomicBool::new(true),
+        authority_expires_at: AtomicU64::new(u64::MAX),
+        authority_epoch: 1,
+    };
+    let mut checked = 0;
+    for (name, route) in routes.as_object().unwrap() {
+        if route["provider"] != "netease" || route["kind"] != "account" {
+            continue;
+        }
+        let grant = |key: &str, scope| Grant {
+            name: key.into(),
+            scope: Some(scope),
+        };
+        let connect = grant("accounts.connect", json!({"providers":["netease"]}));
+        let request = grant("accounts.request", json!({"routes":[name]}));
+        let denied = [
+            vec![],
+            vec![connect.clone()],
+            vec![request.clone()],
+            vec![
+                connect.clone(),
+                grant(
+                    "accounts.request",
+                    json!({"routes":["netease.legacy-daily"]}),
+                ),
+            ],
+            vec![
+                request.clone(),
+                grant("accounts.connect", json!({"providers":["bilibili"]})),
+            ],
+        ];
+        for grants in denied {
+            owner.grants = grants;
+            assert!(!owner.allows_service_read(name, Some("netease")), "{name}");
+        }
+        owner.grants = vec![connect, request];
+        assert!(owner.allows_service_read(name, Some("netease")), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 17);
 }
 
 #[cfg(test)]

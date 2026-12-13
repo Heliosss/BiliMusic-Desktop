@@ -22,6 +22,7 @@ import {commandErrorMessage, listPlaylists, listRecentTracks, saveLibraryTrack, 
 import {accountEpoch} from '../services/accountScope'
 import {hydrateVisibleTracks} from '../features/sync/librarySync'
 import {useSyncAttention} from '../services/syncAttention'
+import {unreadPluginUpdates, usePluginStore} from '../services/pluginRegistry'
 import {useFeedbackUpdates} from '../services/feedbackUpdates'
 import {startPlaybackOnLaunch, usePlayerStore} from '../features/player/playerStore'
 import {connectMediaSession} from '../features/player/mediaSession'
@@ -45,12 +46,13 @@ import {ExtensionTools} from '../features/plugins/Contributions'
 import {StandardOutlet} from '../features/plugins/StandardView'
 import {EmbeddedExtensionPage} from '../features/plugins/EmbeddedExtensionPage'
 import {PluginPermissionDialog} from '../features/plugins/PluginPermissionDialog'
-import {dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
+import {backEmbeddedView, dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
 
 type ReturnPoint = {route: Route; scroll: number; focus?: FocusBookmark}
 export function LargeScreenApp() {
   useVisibilityRules()
   const updateAvailable = useUpdateStore(s => s.result?.status === 'available')
+  const pluginUnread = usePluginStore(unreadPluginUpdates) > 0
   const feedbackUnread = useFeedbackUpdates(state => state.unreadIds.size > 0)
   const [filters, setFilters] = useState<Record<string, string>>({}),
     [searchKind, setSearchKind] = useState<'video' | 'creator'>('video')
@@ -104,7 +106,7 @@ export function LargeScreenApp() {
   )
   const back = useCallback(() => {
     if (useEmbeddedExtensionView.getState().current) {
-      dismissEmbeddedView()
+      backEmbeddedView()
       return true
     }
     if (route.kind === 'search' && query) {
@@ -282,7 +284,7 @@ export function LargeScreenApp() {
                 data-focus={`nav-${kind}`}
                 key={kind}
                 aria-current={active === kind ? 'page' : undefined}
-                aria-label={kind === 'settings' ? [title, attention && '同步需要处理', updateAvailable && '有新版本', feedbackUnread && '反馈有新进展'].filter(Boolean).join('，') : undefined}
+                aria-label={kind === 'settings' ? [title, attention && '同步需要处理', updateAvailable && '有新版本', feedbackUnread && '反馈有新进展', pluginUnread && '插件有更新'].filter(Boolean).join('，') : undefined}
                 onClick={() => {
                   if (kind === 'settings' && extensionsDetail) back()
                   else if (route.kind !== kind) navigate({kind})
@@ -291,7 +293,7 @@ export function LargeScreenApp() {
               >
                 <Icon />
                 <span>{title}</span>
-                {kind === 'settings' && (feedbackUnread || (updateAvailable && !attention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(attention) || undefined} aria-hidden="true" />}
+                {kind === 'settings' && (pluginUnread || feedbackUnread || (updateAvailable && !attention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(attention) || undefined} aria-hidden="true" />}
                 {kind === 'settings' && attention && <AlertCircle className="large-attention" aria-hidden="true" />}
               </button>
             ))}

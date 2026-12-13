@@ -1,5 +1,10 @@
 import { type Models } from './registry.mjs';
 export type { Models } from './registry.mjs';
+export type StandardAction<T = unknown> = {
+    action: string;
+    payload?: T;
+    navigation?: 'push';
+};
 export type View<T> = (page: string, initial: T) => Promise<(message: unknown) => Promise<unknown>>;
 type Lifecycle<T> = {
     update?: (value: T) => unknown;

@@ -280,8 +280,8 @@ const protocolChecks: Record<keyof ProtocolPayloads, Check> = {
   StandardReply: checkStandardReply
 }
 export const PROTOCOL_MIN_APP = '0.6.0'
-export const PROTOCOL_VERSIONS = Object.freeze({'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'player.queue-entries': 1} as const)
-export const PROTOCOL_LIMITS = Object.freeze({'pageEntries': 200, 'batchBytes': 65536, 'unacknowledged': 4, 'nodes': 4096, 'depth': 32, 'icons': 64} as const)
+export const PROTOCOL_VERSIONS = Object.freeze({'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'standard-navigation': 1, 'player.queue-entries': 1} as const)
+export const PROTOCOL_LIMITS = Object.freeze({'pageEntries': 200, 'batchBytes': 65536, 'unacknowledged': 4, 'nodes': 4096, 'depth': 32, 'icons': 64, 'navigationDepth': 8, 'navigationBytes': 131072} as const)
 export const STANDARD_COMPONENTS = Object.freeze({
   'Stack': {'events': [], 'children': true},
   'Grid': {'events': [], 'children': true},

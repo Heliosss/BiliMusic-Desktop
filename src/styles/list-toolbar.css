@@ -1,6 +1,7 @@
 /* Library controls share sizing and spacing across tabs and the desktop sidebar. */
 .playlist-sticky-toolbar { display:flow-root;min-width:0; }
-.playlist-sticky-toolbar,.downloads-toolbar { position:sticky;top:var(--playlist-toolbar-top,0px);z-index:var(--layer-toolbar);background:var(--playlist-toolbar-background,var(--base)); }
+/* Sticky offsets start inside the scroller’s top padding. Keep that space only before scrolling. */
+.playlist-sticky-toolbar,.downloads-toolbar { position:sticky;top:calc(var(--playlist-toolbar-top,0px) - var(--list-scroll-inset,0px));z-index:var(--layer-toolbar);background:var(--playlist-toolbar-background,var(--base)); }
 .library-toolbar-icons { --library-icon-target:36px;display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:none;min-width:0; }
 .library-toolbar-icons>.action-menu-trigger,
 .library-toolbar-icons>.locate-current-button,
@@ -16,11 +17,19 @@
 .linked-folder-tools .library-toolbar-icons { margin-inline-start:auto; }
 .linked-folder-tools [data-search-open] .library-toolbar-icons>.list-sort-control { display:none; }
 @media(max-width:960px) {
+  .library-list-toolbar { flex-wrap:nowrap; }
+  .library-list-toolbar > .collection-actions { flex-wrap:nowrap;gap:0; }
   .library-list-toolbar .library-toolbar-icons { --library-icon-target:var(--control-touch); }
+  .library-list-toolbar .organizer-controls > button,
+  .playlist-sticky-toolbar .list-sort-control > .action-menu-trigger {
+    width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);
+  }
+  .library-list-toolbar .collection-actions > button { min-height:var(--control-touch); }
   .library-list-toolbar[data-search-open]>.collection-actions { display:flex;flex:none; }
   .library-list-toolbar[data-search-open]>.collection-actions>:not(.library-select-action),
   .library-list-toolbar[data-search-open] .library-toolbar-icons>:not(.list-search) { display:none; }
-  .library-list-toolbar-compact .library-toolbar-icons>.list-search.open { flex:1;max-width:none; }
+  .library-list-toolbar .library-toolbar-icons>.list-search.open { flex:1;flex-wrap:nowrap;max-width:none; }
+  .library-list-toolbar .list-search.open .list-search-field { flex:1; }
 }
 
 [data-layout="mobile"] .playlist-sticky-toolbar button,
@@ -89,14 +98,27 @@
 
 .library-toolbar-icons > .locate-current-button > svg { width:18px;height:18px; }
 .library-toolbar-icons > button.locate-current-button:hover:not(:disabled) { color:var(--cyan);border-color:transparent;background:var(--panel-raised); }
-.library-list-toolbar-compact .library-toolbar-icons>button.ui-btn.locate-current-button { display:inline-flex; }
+.library-list-toolbar-compact:not([data-search-open]) .library-toolbar-icons>button.ui-btn.locate-current-button { display:inline-flex; }
+/* Keep the action row intact. Reserve a full touch target for every icon
+   before spending the available space on button labels. */
 @media(max-width:480px) {
-  .library-list-toolbar.library-list-toolbar-compact { flex-wrap:wrap; }
-  .library-list-toolbar-compact > .collection-actions { flex:1 0 auto; }
-  .library-list-toolbar-compact > .library-toolbar-icons { margin-left:auto; }
+  .library-list-toolbar.library-list-toolbar-compact,
+  .library-list-toolbar, .library-list-toolbar > .library-toolbar-icons,
+  .library-list-toolbar .organizer-controls { gap:0; }
+  .library-list-toolbar .collection-actions > .collection-primary { padding:0 8px;gap:4px; }
+  .library-list-toolbar .library-select-action { min-width:var(--control-touch); }
 }
-@media(max-width:380px) {
-  .library-list-toolbar-compact .library-select-action > span { display:none; }
+@media(max-width:420px) {
+  .library-list-toolbar .library-select-action > span { display:none; }
+}
+@media(max-width:374px) {
+  .library-list-toolbar .collection-primary > span { display:none; }
+  .library-list-toolbar .collection-actions > .collection-primary { width:var(--control-touch);padding:0; }
+}
+@media(max-width:335px) {
+  /* Reclaim 8px on each side from the 14px stage gutters for seven 44px controls. */
+  .stage-scroll .library-list-toolbar:not([data-search-open]),
+  .stage-scroll .collection-detail-toolbar.collection-unified-toolbar { margin-left:-8px;margin-right:-8px; }
 }
 
 .track-selection-toolbar,.track-selection-main,.track-selection-slot { position:relative;display:flow-root;min-width:0; }

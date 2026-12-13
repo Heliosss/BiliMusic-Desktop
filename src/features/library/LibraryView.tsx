@@ -103,6 +103,7 @@ export function LibraryView({
   const currentId = usePlayerStore(state => state.current?.id)
   const grid = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
+  const playLabel = filter.trim() ? '播放搜索结果' : '播放全部'
   const sortEntity = playlist ? playlistEntity(playlist) : 'view:saved'
   const listSort = useListSort(sortEntity)
   const isFavorites = playlist?.id === FAVORITES_PLAYLIST_ID
@@ -240,9 +241,9 @@ export function LibraryView({
         >
           <div className={`library-list-toolbar${compact ? ' library-list-toolbar-compact' : ''}`}>
             <div className="collection-actions">
-              <button className="collection-primary" disabled={!visibleTracks.some(track => !offlineUnavailable(track, offline))} onClick={() => void playAll(visibleTracks)}>
+              <button className="collection-primary" aria-label={playLabel} title={playLabel} disabled={!visibleTracks.some(track => !offlineUnavailable(track, offline))} onClick={() => void playAll(visibleTracks)}>
                 <Play size={16} />
-                {filter.trim() ? '播放搜索结果' : '播放全部'}
+                <span>{playLabel}</span>
               </button>
               <button type="button" className="collection-flat-button library-select-action" aria-label="多选" title="多选" data-focus="library-multiselect" disabled={organizer.editing || !visibleTracks.length} onClick={selection.enter}>
                 <ListChecks size={16} />
