@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "按 #101 合并后的实际告警数刷新 ESLint 警告预算，恢复 checks 工作流。",
+  "detail": "材质与标准页合并后部分规则的告警数变化：promise/always-return 84→83、react-hooks/refs 92→90、sonarjs/no-nested-conditional 476→471，react-refresh/only-export-components 30→31、sonarjs/cognitive-complexity 163→167。预算文件未同步，导致所有新 PR 的 checks 因「告警少于预算」失败；本次只更新基线，不改代码。"
+}
