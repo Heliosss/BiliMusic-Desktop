@@ -415,7 +415,7 @@ async function resumeDesktopPlayback(track: Track, valid: () => boolean, explici
     if (pendingDesktopResume === paused) pendingDesktopResume = undefined
     if (paused()) await element.play()
   } catch (error) {
-    if (current()) usePlayerStore.setState({status: 'error', error: playbackIssue('audio-control', error, '恢复播放失败')})
+    if (current() && usePlayerStore.getState().status !== 'error') usePlayerStore.setState({status: 'error', error: playbackIssue('audio-control', error, '恢复播放失败')})
   } finally {
     if (pendingDesktopResume === paused) pendingDesktopResume = undefined
   }
@@ -566,7 +566,7 @@ function bindAudioEvents(element: HTMLAudioElement) {
   on('pause', () => {
     const status = usePlayerStore.getState().status
     if (status === 'playing' || status === 'buffering') observeDesktopPosition(element)
-    if (status !== 'resolving') usePlayerStore.setState({status: 'paused'})
+    if (status !== 'resolving' && status !== 'error') usePlayerStore.setState({status: 'paused'})
   })
   on('timeupdate', () => {
     if (!loadedTrackId || initialPositionPending || element.seeking) return
@@ -804,6 +804,8 @@ export const usePlayerStore = create<PlayerState>()(
           await element.play()
         } catch (error) {
           if (request !== playRequest) return
+          // The media error event may already have reported the specific failure before play() rejected.
+          if (!isMobile && stage === 'audio-start' && get().status === 'error') return
           const issue = playbackIssue(stage, error, '暂时无法播放这首歌，请重试')
           if (recordingTrack) trace.emit('track-record', 'failed', {code: issue.code})
           if (isExpiredPlaybackSource(error) && !get().occurrences) {

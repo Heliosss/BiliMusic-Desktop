@@ -1,7 +1,7 @@
 use crate::{
     infrastructure::{
         database::Database,
-        plugins::{ApplicationRouteKind, application_service_route},
+        plugins::{ApplicationRouteKind, RouteError, application_service_route},
         providers::bilibili::BilibiliProvider,
     },
     plugin_runtime::PluginFailure,
@@ -448,9 +448,12 @@ fn mapped(error: super::error::CommandError) -> PluginFailure {
 
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
+#[allow(clippy::too_many_arguments)]
 pub async fn extension_service(
     window: WebviewWindow,
+    request: String,
     route: String,
+    params: Option<serde_json::Map<String, Value>>,
     page: Option<u32>,
     session: Option<String>,
     source_id: Option<String>,
@@ -460,27 +463,36 @@ pub async fn extension_service(
     let provider = window.state::<BilibiliProvider>();
     let recommendation = window.state::<super::recommendation::RecommendationState>();
     let database = window.state::<Database>();
-    let route = application_service_route(&route).ok_or_else(denied)?;
-    let path = route
-        .path
-        .as_deref()
-        .filter(|path| path.starts_with('/') && !path.contains(['?', '#']))
-        .ok_or_else(denied)?;
+    let host = window.state::<super::plugin_platform::PluginHost>();
+    let owner = host.pending_owner(&request, "accounts.request")?;
+    let operation = application_service_route(&route).ok_or_else(denied)?;
+    let account =
+        (operation.kind == ApplicationRouteKind::Account).then_some(operation.provider.as_str());
+    if !owner.allows_service_read(&route, account) || !owner.is_current(window.app_handle()).await?
+    {
+        return Err(denied());
+    }
+    let read = operation
+        .prepare(page, &params.unwrap_or_default())
+        .map_err(|error| match error {
+            RouteError::Denied => denied(),
+            RouteError::Invalid => invalid(),
+        })?;
     let check_account = || {
         let expected = session.as_deref().ok_or_else(denied)?;
         let connection = database.0.lock().map_err(|_| upstream())?;
         super::account::check_account_session(&connection, expected)
             .map_err(|_| problem("stale_context", "账号会话已变化"))
     };
-    let query = route.query(page);
-    let raw = match (route.provider.as_str(), route.kind) {
+    let raw = match (operation.provider.as_str(), operation.kind) {
         ("bilibili", kind @ (ApplicationRouteKind::Public | ApplicationRouteKind::Account)) => {
             let authenticated = kind == ApplicationRouteKind::Account;
             if authenticated {
                 check_account()?;
             }
+            let (path, query) = read.bind_account(None).ok_or_else(denied)?;
             let value = provider
-                .application_read(path, query, authenticated, route.signed_query)
+                .application_read(&path, query, authenticated, operation.signed_query)
                 .await
                 .map_err(super::error::CommandError::bilibili)
                 .map_err(mapped)?;
@@ -493,14 +505,14 @@ pub async fn extension_service(
             &recommendation,
             source_id.as_deref().ok_or_else(denied)?,
             credential.as_deref().ok_or_else(denied)?,
-            path,
-            query,
+            read,
         )
         .await
         .map_err(mapped)?,
         _ => return Err(denied()),
     };
-    Ok(json!({"status": 200, "data": route.filter_response(&raw).ok_or_else(upstream)?}))
+    host.pending_owner(&request, "accounts.request")?;
+    Ok(json!({"status": 200, "data": operation.filter_response(&raw).ok_or_else(upstream)?}))
 }
 
 #[tauri::command]

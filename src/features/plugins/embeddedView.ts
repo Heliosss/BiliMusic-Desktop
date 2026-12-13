@@ -17,9 +17,11 @@ export type EmbeddedExtensionView = Presentation & {
   pending?: boolean
   revealed?: boolean
   standard?: () => void
+  back?: () => boolean
 }
 
-export type AttachEmbeddedView = ((view: {view: string; instance: string; title: string; standard?: () => void}) => boolean) & {cancel: () => void}
+type Attachment = Pick<EmbeddedExtensionView, 'view' | 'instance' | 'title' | 'standard' | 'back'>
+export type AttachEmbeddedView = ((view: Attachment) => boolean) & {cancel: () => void}
 type EmbeddedViewHandle = Pick<EmbeddedExtensionView, 'instance' | 'view' | 'pending' | 'standard'>
 
 export const useEmbeddedExtensionView = create<{current?: EmbeddedExtensionView}>(() => ({}))
@@ -38,7 +40,7 @@ export function beginEmbeddedView(pending?: Presentation & {instance: string; ti
   if (pending && (!current || current.pending)) {
     useEmbeddedExtensionView.setState({current: {...presentation, view: pendingHandle(revision), instance: pending.instance, title: pending.title, decoration: pending.decoration, focusOrigin, pending: true}})
   }
-  const attach = (view: {view: string; instance: string; title: string; standard?: () => void}) => {
+  const attach = (view: Attachment) => {
     if (revision !== navigation) {
       closeNativeView(view)
       return false
@@ -95,6 +97,11 @@ function restoreFocus(view: EmbeddedExtensionView) {
       origin.focus({preventScroll: true})
     }
   })
+}
+
+// Explicit route changes and plugin shutdown bypass child navigation.
+export function backEmbeddedView(animate = false) {
+  if (!useEmbeddedExtensionView.getState().current?.back?.()) dismissEmbeddedView(true, animate)
 }
 
 export function dismissEmbeddedView(focus = true, animate = false) {

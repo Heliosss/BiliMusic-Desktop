@@ -240,16 +240,15 @@ class ReleasePatchTests(unittest.TestCase):
 
     def test_dry_run_uses_preflight_and_never_writes_feedback(self):
         args = release_patch.parse_args(['--dry-run', '--feedback', str(uuid.uuid4())])
-        capacity = {'releaseAttachmentBytes': 20, 'additionalBytes': 5, 'projectedBytes': 25}
         with patch('release_patch.deployment', return_value=('host.example.test', 'deploy', '/opt/site')), \
                 patch('release_patch.feedback_preview', return_value={'reply': 'preview'}), \
                 patch('release_patch.feedback_writeback') as feedback, \
-                patch('release_patch.publish_release.local_main', return_value=capacity) as publisher, \
+                patch('release_patch.publish_release.local_main', return_value={"binaries": 2}) as publisher, \
                 patch('release_patch.summarize'):
             release_patch.publish_patch(args, Path('bundle'))
         parsed = publisher.call_args.args[0]
         self.assertTrue(parsed.preflight_only)
-        self.assertFalse(parsed.prune_gitee_stale)
+        self.assertNotIn('prune_gitee_stale', vars(parsed))
         self.assertIsNone(parsed.ssh_host)
         feedback.assert_called_once_with('host.example.test', 'deploy', {'reply': 'preview'}, True)
 

@@ -1,7 +1,7 @@
 {
   "name": "bilimusic-desktop",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -12,6 +12,8 @@
     "build:storybook": "storybook build --quiet --output-dir artifacts/ui-plugin/storybook",
     "bench:plugin-ui": "node scripts/ui/bench-cli.mjs",
     "verify:ui-plugin": "node scripts/ui/verify-delivery.mjs",
+    "check:release": "npm run format:check && npm run check:ui -- --static-only && npm run check:css-compat && npm run build && npm run lint",
+    "check:release:car": "node scripts/android-large-screen.mjs --frontend-only",
     "check:ui": "node scripts/ui/check.mjs",
     "build": "npm run build:plugin-sdk && npm run build:plugin-ui && tsc --noEmit && vite build",
     "test": "npm run build:plugin-tools && node --test tests/*.test.mjs",
@@ -60,8 +62,8 @@
     "ohos:lint": "node scripts/ohos-lint.mjs",
     "ohos:init": "node scripts/ohos.mjs init",
     "ohos:build": "npm run build:plugin-sdk && node scripts/ohos.mjs build",
-    "dev:large-screen": "npm run build:plugin-sdk && vite --mode large-screen",
-    "build:large-screen": "npm run build:plugin-sdk && tsc --noEmit && vite build --mode large-screen",
+    "dev:large-screen": "npm run build:plugin-sdk && npm run build:plugin-ui && vite --mode large-screen",
+    "build:large-screen": "npm run build:plugin-sdk && npm run build:plugin-ui && tsc --noEmit && vite build --mode large-screen",
     "android:large-screen": "npm run build:plugin-sdk && node scripts/android-local.mjs large-screen",
     "build:updater": "node scripts/build-updater.mjs",
     "release:patch": "uv run scripts/release_patch.py",

@@ -3,6 +3,7 @@ import {bindings, limits, type Models} from './registry.mjs'
 import {transfer, type Change} from './transfer.mjs'
 
 export type {Models} from './registry.mjs'
+export type StandardAction<T = unknown> = {action: string; payload?: T; navigation?: 'push'}
 
 type Binding = {
   readonly events: readonly string[]

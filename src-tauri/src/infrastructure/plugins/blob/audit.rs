@@ -142,6 +142,7 @@ pub(super) fn error_code(error: &BlobError) -> &'static str {
         BlobError::Migrating => "storage_migrating",
         BlobError::InsufficientSpace { .. } => "storage_insufficient_space",
         BlobError::Unsupported => "storage_unsupported",
+        BlobError::IdentityMismatch => "permission_denied",
     }
 }
 

@@ -82,7 +82,7 @@ type PluginError = {
 
 宿主按允许列表输出错误和诊断字段。消息不携带原始服务响应、凭据、请求头、绝对路径及宿主内部堆栈。
 
-`host.getInfo().capabilities` 提供与调用同源的可用状态。`available` 表示设备具备能力，`granted` 表示插件也已取得授权。未向该平台开放时返回 `platform_excluded`，设备缺少实现时返回 `implementation_missing`。自定义页面的引擎未达到清单要求或无法识别时返回 `webview_incompatible`。已具备能力但尚无插件授权时返回 `permission_required`。依赖这些可选能力的操作可按状态显示。 [页面兼容性](PACKAGE.md#页面兼容性)
+`host.getInfo().capabilities` 提供与调用同源的可用状态。`available` 表示设备具备能力，`granted` 表示插件也已取得授权。未向该平台开放时返回 `platform_excluded`，设备缺少实现时返回 `implementation_missing`。自定义页面的引擎未达到清单要求或无法识别时返回 `webview_incompatible`。已具备能力但尚无插件授权时返回 `permission_required`。依赖这些可选能力的操作可按状态显示。`capabilities['network.serve']` 只表达宿主的监听策略：v0 仅监听回环，`lan` 与 `public` 为 `false`，`reserved` 列出保留档位；它不是 `PermissionName`，插件不需要也无法申请。 [页面兼容性](PACKAGE.md#页面兼容性)
 
 ## 2. 清单贡献
 
@@ -134,7 +134,7 @@ type RankedListModel = {
 
 | 接口 | 输入与结果 | 范围 |
 | --- | --- | --- |
-| `host.getInfo()` | 返回 `{platform, appVersion, hostApiVersion, locale, capabilities, limits, protocols?, components?, features?}`。能力状态含 `granted`、`available` 和可选 `reason`。`reason` 取 `platform_excluded`、`implementation_missing`、`permission_required`、`system_permission_required`、`device_missing` 或 `session_required` | 能力查询只覆盖本插件 |
+| `host.getInfo()` | 返回 `{platform, appVersion, hostApiVersion, locale, capabilities, limits, protocols?, components?, features?}`。能力状态含 `granted`、`available` 和可选 `reason`。`reason` 取 `platform_excluded`、`implementation_missing`、`permission_required`、`system_permission_required`、`device_missing` 或 `session_required`。`capabilities['network.serve']` 是保留的 post-v0 标记，返回 `{loopback: true, lan: false, public: false, reserved: ['lan']}`，不在清单声明 | 能力查询只覆盖本插件 |
 | `host.requestPermission(name)` | 由用户操作触发，请求清单中已声明的权限。返回 `granted \| denied` | 用户通过设置页撤销。已有权限范围改变后按新范围重新确认 |
 | `commands.bind(id, handler)` | 绑定本插件清单命令。处理函数接收 `(args: Json, context: CommandContext)` | 同一 ID 只有一个处理函数 |
 | `commands.execute(id, args?)` | 调用本插件的命令并返回 `Json` | 主程序导航通过 `workspace.open()`，跨插件调用通过 `extensions.call()` |
@@ -317,6 +317,44 @@ B 站关联收藏夹遵循远程视频级规则，按 BV 去重，在 `applied[]
 | `bilibili.hotsearch` | 支持访客。走共享限流，转发榜单原始词条字段及经允许的标签数据。 |
 | `bilibili.personalized-feed` | 需要 B 站账号连接。宿主完成签名、会话校验和限流，插件提供允许的分页参数，接收结构化的分页数据和视频字段。 |
 | `netease.daily-songs` | 需要网易云连接。宿主校验当前会话并附加凭据，转发允许的歌曲列表字段及安全的错误码。插件解析响应并负责日期、快照及匹配策略。 |
+
+### 网易云只读服务
+
+使用下表新增路由的插件需设置 `minAppVersion: "0.6.0"`。在 `accounts.connect` 中声明 `providers: ["netease"]`，在 `accounts.request` 的 `routes` 中逐项声明需要的路由。用户可单独核对相应的数据范围。调用时传入用户在插件内选择的连接 `ref`，宿主从登录态填入账号 UID。插件只需提交资源 ID 和表格内的参数。
+
+```js
+async function cloudPage(sdk, ref, offset = 0) {
+  const {data} = await sdk.accounts.request({
+    connection: ref,
+    route: 'netease.cloud-songs',
+    params: {limit: 50, offset}
+  })
+  return data
+}
+```
+
+| `route` | `params` | `data` 内的主要字段 |
+| --- | --- | --- |
+| `netease.account-profile` | 无 | `profile.userId / nickname / avatarUrl` |
+| `netease.cloud-songs` | 分页，默认 100 | `data[]` 的 `simpleSong` 或 `songId / songName / artist / album`，`count / hasMore` |
+| `netease.user-playlists` | 分页，默认 200 | `playlist[] / more` |
+| `netease.liked-songs` | 无 | `ids[]` |
+| `netease.recent-songs` | `type` 为 0 总榜（默认）或 1 周榜 | `allData[]` 或 `weekData[]` 的 `song / score / playCount` |
+| `netease.sub-artists`、`netease.sub-albums` | 分页，默认 50 | `data[] / count / hasMore` |
+| `netease.playlist-detail` | 歌单 `id` | `playlist.trackIds[].id`、`playlist.tracks[]`，请求前 200 条详情 |
+| `netease.song-detail` | `c` 为 1 至 200 项数组，如 `[{id: 42}]`，每项只含一个正安全整数 `id` | `songs[]` |
+| `netease.album-detail` | 专辑 `id` | `album / songs[]` |
+| `netease.artist-songs` | 歌手 `id`，`order` 为 `hot`（默认）或 `time`，分页默认 100 | `songs[] / total / more` |
+| `netease.daily-playlists` | 无 | `recommend[]` |
+| `netease.personal-fm` | 无 | `data[]` |
+| `netease.similar-songs` | `songid`，分页默认 20、最多 50 | `songs[]` |
+| `netease.toplist` | 无 | `list[]` |
+| `netease.search` | `s` 为 1 至 100 个字符的关键词，`type` 为 1 单曲、10 专辑、100 歌手或 1000 歌单，分页默认 30、最多 100 | `result` 中对应的歌曲、专辑、歌手或歌单及数量 |
+
+- 分页参数是 `limit`（1 至 200，表中另有限制的以表格为准）和 `offset`（0 至 100000，默认 0）。资源 `id` 和 `songid` 接受正安全整数或对应的十进制字符串。批查时直接传数组，由宿主编码。内置远端服务拒绝未声明的参数和请求体。原有 B 站推荐仍使用 `query.page`。
+- [路由清单](../../src/services/applicationServiceRoutes.json) 列出了每个接口允许返回的字段。网易云单次原始响应上限为 2 MiB，返回数组最多 2000 项。大歌单可用 `trackIds` 按当前视图分批查询 `song-detail`。遇到 `rate_limited` 请按 `retryAtMs` 等待，遇到 `auth_required` 或 `verification_required` 请提示用户重新连接或在服务端完成验证。
+- 有 `musicRecords` 的路由会在每个连接保留最近 500 条来源记录。`catalog.matchExternal` 的 `origin` 使用同一连接、`provider: 'netease'` 和字符串 `recordId`。云盘优先使用 `simpleSong.id`，缺少时使用 `songId`。内层文字空白或歌手列表没有可用名称时，按配置依次尝试外层的 `songName`、`artist`、`album`。请使用记录中的原始歌名和歌手进行匹配。执行补全仍需对应的元数据或歌词写权限。
+- 宿主维护者在 `paramParameters` 定义表单或查询参数，在 `pathParameters` 定义路径中的整段占位符。缺省值来自 `parameters`，没有缺省值的参数必填。`accountParameters` 中的 `providerUid` 仅由已验证的连接提供。新增路由须同步市场的 `scripts/plugins/lib/applicationServiceRoutes.json`。本地回归使用模拟账号和回环 HTTP 服务。网易云实测范围见[本机验证记录](LOCAL_VERIFICATION.md#网易云只读账号路由)。
 
 ## 7. 私有数据、任务和插件协作
 

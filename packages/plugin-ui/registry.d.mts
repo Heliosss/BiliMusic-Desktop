@@ -180,4 +180,6 @@ export declare const limits: {
     readonly nodes: 4096;
     readonly depth: 32;
     readonly icons: 64;
+    readonly navigationDepth: 8;
+    readonly navigationBytes: 131072;
 };

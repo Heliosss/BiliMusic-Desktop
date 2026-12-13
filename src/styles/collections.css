@@ -22,7 +22,7 @@
 .collections-sidebar .collection-entries{gap:2px}
 .collection-bookmark.saved{color:var(--brand-accent)}.collection-empty{padding:24px 4px;color:var(--muted);line-height:1.8;font-size:var(--text-13)}
 .collection-dialog-layer{z-index:260;padding:20px;background:#030c1466;backdrop-filter:blur(8px)}
-.collection-dialog{width:min(420px,100%);max-height:80dvh;overflow:auto;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--ink);box-shadow:0 16px 70px #0002}
+.collection-dialog{--list-scroll-inset:20px;width:min(420px,100%);max-height:80dvh;overflow:auto;padding:var(--list-scroll-inset) 20px 20px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--ink);box-shadow:0 16px 70px #0002}
 .collection-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.collection-dialog h3{margin:0;font-size:var(--text-17)}.collection-dialog p{color:var(--muted);overflow-wrap:anywhere;font-size:var(--text-13);line-height:1.7}
 .sync-track-repair-list { list-style:none; margin:12px 0 0; padding:0; max-height:40dvh; overflow:auto; overscroll-behavior:contain; }
 .sync-track-repair-list li { display:grid; gap:4px; padding:10px 2px; border-bottom:1px solid var(--line); font-size:var(--text-13); overflow-wrap:anywhere; }
@@ -426,4 +426,8 @@
   border:1px solid var(--ui-button-border,var(--line));
   background:var(--ui-button-surface,var(--panel));
   color:var(--ui-button-ink,var(--ink));
+}
+
+@media(max-width:960px) {
+ .collection-unified-toolbar .collection-list-actions .action-menu-trigger { flex:0 0 var(--control-touch);width:var(--control-touch);min-width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);padding:0; }
 }

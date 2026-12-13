@@ -54,7 +54,8 @@ pub use private_storage::{LegacyStorage, PrivateStorage, StoragePatch, StorageRo
 pub use schema::Platform;
 pub(crate) use schema::{stable_version as stable_plugin_version, valid_id as valid_plugin_id};
 pub use service::{
-    ApplicationRouteKind, ServiceAuth, ServiceDescriptor, application_service_route,
+    ApplicationRead, ApplicationRouteKind, RouteError, ServiceAuth, ServiceDescriptor,
+    application_service_route,
 };
 pub use settings::{Configuration, SettingsSnapshot, SettingsUpdate};
 pub use statistics::{MarketStats, Rated};
@@ -613,6 +614,18 @@ impl PluginRegistry {
             desktop_catalog,
             selected_icon_theme: self.icon_theme_selection(),
         }
+    }
+
+    /// Publisher identity of an installed executable plugin, read from the
+    /// signed catalog. Blob data recorded under a different publisher is not
+    /// mounted; see `blob::BlobStorage::mount`.
+    pub fn blob_identity(&self, id: &str) -> Option<blob::BlobIdentity> {
+        let catalog = self.cached_desktop_catalog()?;
+        let entry = catalog.plugins.iter().find(|entry| entry.id == id)?;
+        Some(blob::BlobIdentity {
+            publisher: entry.author.clone(),
+            key_id: catalog.signing_key_id().map(str::to_owned),
+        })
     }
 
     pub async fn market_display_index(&self) -> Option<serde_json::Value> {

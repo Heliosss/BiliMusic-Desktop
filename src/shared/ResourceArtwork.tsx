@@ -1,7 +1,8 @@
 import {useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {artworkQueue, type ArtworkSource} from './artworkQueue'
+import type {ReleaseArtwork} from './artworkCache'
 
-type Lease = {owner: string; release: () => void}
+type Lease = {owner: string; url: string; release: ReleaseArtwork}
 export function ResourceArtwork({source, fallback, className = '', onError}: {readonly source: ArtworkSource; readonly fallback?: ReactNode; readonly className?: string; readonly onError?: () => void}) {
   const ref = useRef<HTMLSpanElement>(null)
   const shown = useRef<Lease | undefined>(undefined)
@@ -30,7 +31,7 @@ export function ResourceArtwork({source, fallback, className = '', onError}: {re
     if (shown.current?.owner !== owner) clear()
     const item = {
       visible: false,
-      accept(next: string, release: () => void) {
+      accept(next: string, release: ReleaseArtwork) {
         if (disposed || source.signal.aborted) {
           release()
           return
@@ -39,12 +40,13 @@ export function ResourceArtwork({source, fallback, className = '', onError}: {re
         const previous = shown.current
         const lease = {
           owner,
-          release: () => {
+          url: next,
+          release: (discard?: boolean) => {
             source.signal.removeEventListener('abort', clear)
-            release()
+            release(discard)
           }
         }
-        previous?.release()
+        previous?.release(previous.url !== next)
         shown.current = lease
         source.signal.addEventListener('abort', clear, {once: true})
         setUrl(next)
@@ -74,6 +76,7 @@ export function ResourceArtwork({source, fallback, className = '', onError}: {re
       clear()
       return
     }
+    artworkQueue.reuse(source, item)
     const watchers: IntersectionObserver[] = []
     if (typeof IntersectionObserver === 'undefined') {
       visible = true
@@ -91,7 +94,8 @@ export function ResourceArtwork({source, fallback, className = '', onError}: {re
             near = entry.isIntersecting
             update()
           },
-          {rootMargin: '240px'}
+          // Expand around the clipping scroller, not just the outer viewport.
+          {root: element.closest('[data-virtual-scroll]'), rootMargin: '240px'}
         )
       )
       for (const watcher of watchers) watcher.observe(element)
@@ -105,7 +109,22 @@ export function ResourceArtwork({source, fallback, className = '', onError}: {re
   }, [source, onError])
   return (
     <span className={`artwork ${className}`} ref={ref}>
-      {url ? <img alt="" src={url} /> : fallback}
+      {url ? (
+        <img
+          key={url}
+          alt=""
+          src={url}
+          onError={() => {
+            if (shown.current?.url !== url) return
+            shown.current.release(true)
+            shown.current = undefined
+            setUrl(undefined)
+            onError?.()
+          }}
+        />
+      ) : (
+        fallback
+      )}
     </span>
   )
 }

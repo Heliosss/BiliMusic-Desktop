@@ -25,6 +25,7 @@ import {useOrganizer} from '../shared/useOrganizer'
 import {useListPreferences, playlistEntity} from '../services/listPreferences'
 import {rankList} from '../services/listOrdering'
 import {useSyncAttention, revealSync} from '../services/syncAttention'
+import {unreadPluginUpdates, usePluginStore} from '../services/pluginRegistry'
 import {useFeedbackUpdates} from '../services/feedbackUpdates'
 import {CreatorsView} from '../features/collections/CreatorsView'
 import {createLinkedPlaylist} from '../services/desktopApi'
@@ -60,7 +61,7 @@ import {ContributionIcon, ExtensionCommands, ExtensionTools, useHasExploreSlots}
 import {PluginPermissionDialog} from '../features/plugins/PluginPermissionDialog'
 import {StandardOutlet} from '../features/plugins/StandardView'
 import {EmbeddedExtensionPage} from '../features/plugins/EmbeddedExtensionPage'
-import {dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
+import {backEmbeddedView, dismissEmbeddedView, useEmbeddedExtensionView} from '../features/plugins/embeddedView'
 import {EXTENSION_NAVIGATION} from '../features/plugins/workspace'
 import {seasonCollection} from '../services/mediaSources'
 import type {SeasonSummary} from '../domain/bilibili'
@@ -131,8 +132,9 @@ export function App() {
   const compact = useCompactLayout()
   const updateAvailable = useUpdateStore(state => state.result?.status === 'available')
   const syncAttention = useSyncAttention(state => state.library || state.statistics)
+  const pluginUnread = usePluginStore(unreadPluginUpdates) > 0
   const feedbackUnread = useFeedbackUpdates(state => state.unreadIds.size > 0)
-  const myNavigationLabel = ['我的', syncAttention, updateAvailable && '有新版本', feedbackUnread && '反馈有新进展'].filter(Boolean).join('，')
+  const myNavigationLabel = ['我的', syncAttention, updateAvailable && '有新版本', feedbackUnread && '反馈有新进展', pluginUnread && '插件有更新'].filter(Boolean).join('，')
   const [playlistsExpanded, setPlaylistsExpanded] = useState(() => localStorage.getItem('playlists-expanded') !== 'false')
   const [sleepTimerOpen, setSleepTimerOpen] = useState(false)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -767,7 +769,7 @@ export function App() {
       }
       if (embeddedActive) {
         event.preventDefault()
-        dismissEmbeddedView(true, true)
+        backEmbeddedView(true)
         return
       }
       if (libraryDetail) {
@@ -1002,7 +1004,7 @@ export function App() {
                       !
                     </span>
                   )}
-                  {label === '我的' && (feedbackUnread || (updateAvailable && !syncAttention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(syncAttention) || undefined} aria-hidden="true" />}
+                  {label === '我的' && (pluginUnread || feedbackUnread || (updateAvailable && !syncAttention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(syncAttention) || undefined} aria-hidden="true" />}
                   <span className="mobile-nav-label">{label === '探索' ? searchLabel : label}</span>
                 </button>
               ))}
@@ -1098,7 +1100,7 @@ export function App() {
           <div ref={stageFrame} className="stage-route-frame" data-edge-track>
             {embeddedActive && embeddedView ? (
               <header className="topbar recommendation-topbar">
-                <button type="button" aria-label="返回上一页" onClick={() => dismissEmbeddedView(true, true)}>
+                <button type="button" aria-label="返回上一页" onClick={() => backEmbeddedView(true)}>
                   <ArrowLeft size={19} />
                 </button>
                 <h1 className="embedded-extension-heading">
@@ -1406,7 +1408,7 @@ export function App() {
             </div>
             {extensionsSelected && (
               <div className={pluginId ? 'stage-scroll plugin-detail-stage' : 'stage-scroll'} ref={pluginScroll} hidden={!extensionsActive}>
-                {activeNav === '插件设置' ? <PluginSettings compact={isMobile} /> : <ExtensionsSettings pluginId={pluginId} onOpenPlugin={openPlugin} />}
+                {activeNav === '插件设置' ? <PluginSettings compact={isMobile} /> : <ExtensionsSettings visible={extensionsActive} pluginId={pluginId} onOpenPlugin={openPlugin} />}
               </div>
             )}
           </div>
