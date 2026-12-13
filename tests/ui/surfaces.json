@@ -154,6 +154,7 @@
     ],
     "files": {
       "src/features/chapters/ChapterDirectory.tsx": "overlay",
+      "src/features/chapters/ChapterSongEditor.tsx": "overlay",
       "src/features/chapters/ChapterSeekRange.tsx": "component",
       "src/features/chapters/ChapterTrigger.tsx": "component",
       "src/features/chapters/chapters.css": "styles"

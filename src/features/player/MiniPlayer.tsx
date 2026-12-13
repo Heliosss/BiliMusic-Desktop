@@ -1,3 +1,4 @@
+import {usePlayingChapter} from '../chapters/playingChapter'
 import {EntryList} from './EntryList'
 import {accountQueryKey} from '../../services/queryKeys'
 import {useEffect, useMemo, useRef, useState} from 'react'
@@ -20,6 +21,7 @@ import {useVolumeWheel} from './useVolumeWheel'
 type Props = {readonly busy: boolean; readonly onRestore: (lyrics?: boolean, queue?: boolean) => void; readonly onFavorite: () => void; readonly favoritePending: boolean; readonly onError: (cause: unknown) => void}
 export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onError}: Props) {
   const current = usePlayerStore(state => state.current)
+  const chapter = usePlayingChapter()
   const status = usePlayerStore(state => state.status)
   const volume = usePlayerStore(state => state.volume)
   const volumeWheel = useVolumeWheel()
@@ -88,7 +90,7 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
         <Artwork src={current?.coverUrl} adaptAspect />
       </button>
       <div className="mini-player-info" data-tauri-drag-region>
-        <MarqueeText text={current?.title || 'BiliMusic'} title />
+        <MarqueeText text={chapter?.title || current?.title || 'BiliMusic'} title />
         <MiniLyric visible={lyricsVisible} />
       </div>
       <div className="mini-player-controls">
@@ -181,10 +183,12 @@ function MiniLyric({visible}: {readonly visible: boolean}) {
   }, [track?.id, client])
   const matched = useMemo(() => (stored.data ? parseLrc(stored.data.rawText) : []), [stored.data])
   const captions = subtitles.active ? subtitles.lines : undefined
-  const lines = captions ?? matched
-  const bias = captions ? 0 : (stored.data?.biasMs ?? 0)
+  const chapter = usePlayingChapter()
+  const lines = captions ?? chapter?.lines ?? matched
+  const bias = captions || chapter ? 0 : (stored.data?.biasMs ?? 0)
   const line = visible ? lines[lyricAt(lines, position * 1000 - bias)]?.text : undefined
-  return <MarqueeText text={line || (track ? track.artist || '歌手未知' : '选择歌曲，开始聆听')} />
+  const artist = chapter?.artist ?? track?.artist
+  return <MarqueeText text={line || artist || (track ? '歌手未知' : '选择歌曲，开始聆听')} />
 }
 function MarqueeText({text, title = false}: {readonly text: string; readonly title?: boolean}) {
   const element = useRef<HTMLDivElement>(null),

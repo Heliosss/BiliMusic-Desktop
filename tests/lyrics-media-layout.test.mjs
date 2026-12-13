@@ -11,7 +11,7 @@ const {QueryClient, QueryClientProvider} = createRequire(import.meta.url)('@tans
 
 const mocks = {
   platform: `export const isMobile=globalThis.mediaLayout.mobile,isIOS=false,isOHOS=false,isAndroid=isMobile,isLargeScreen=false;`,
-  ScrollingTrackTitle: `import {createElement} from 'react';export const ScrollingTrackTitle=({enabled})=>createElement('h1',{'data-marquee-enabled':enabled});`,
+  ScrollingTrackTitle: `import {createElement} from 'react';export const ScrollingTrackTitle=({enabled,text})=>createElement('h1',{'data-marquee-enabled':enabled},text);`,
   useCompactLayout: `export const useCompactLayout=()=>globalThis.mediaLayout.compact;export const useTabletWidth=()=>!globalThis.mediaLayout.compact;`,
   playerStore: `export const usePlayerStore=selector=>selector(globalThis.mediaLayout.state);usePlayerStore.getState=()=>globalThis.mediaLayout.state;export const logicalPlaybackIdentity=()=>globalThis.mediaLayout.session,playbackClock=()=>globalThis.mediaLayout.state.progressSeconds,playbackRates=[1],reloadCurrentAudioSource=()=>{};`,
   floatingLyrics: `export const useFloatingLyrics=selector=>selector({error:''});`,
@@ -201,9 +201,19 @@ test('iOS keeps the moving lyric row unfiltered and paints depth on original and
   assert.ok(css.includes('p.active .lyric-word { -webkit-text-fill-color:currentColor;text-shadow:none; }'))
 })
 
+test('chapter playback displays its own title, artist and lyrics while preserving the video', async () => {
+  const render = await renderer(false)
+  const model = {items: [{startMs: 0, title: '序幕'}], directoryOpen: false, duration: 240, origin: 'official'}
+  const markup = render(false, 'cover', false, {...model, song: {title: '遇见', artist: '孙燕姿', timed: true, lines: [{timeMs: 0, text: '听见冬天的离开'}]}})
+  for (const text of ['遇见', '孙燕姿', '听见冬天的离开']) assert.ok(markup.includes(text), text)
+  const restored = render(false, 'cover', false, model)
+  assert.ok(restored.includes('测试歌曲'))
+  assert.ok(!restored.includes('听见冬天的离开'))
+})
+
 test('desktop chapters float beside the original lyrics and media regions in all modes', async () => {
   const render = await renderer(false)
-  const chapters = {items: [{startMs: 0, title: '序幕'}], directoryOpen: true, duration: 240, origin: 'official'}
+  const chapters = {items: [{startMs: 0, title: '序幕'}], directoryOpen: true, duration: 240, origin: 'official', songLibrary: {query: {}}}
   for (const [compact, mode, fullscreen] of [
     [false, 'cover', false],
     [true, 'cover', false],
