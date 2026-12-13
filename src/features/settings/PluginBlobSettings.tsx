@@ -5,15 +5,7 @@ import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
 import {Copy, FolderInput, FolderOpen, HardDrive, LoaderCircle, Trash2} from '../../shared/icons'
 import {Select} from '../../shared/Select'
 import {copyText} from '../../shared/copyText'
-import type {
-  BlobDiagnostics_Serialize as BlobDiagnostics,
-  BlobLocation_Serialize as BlobLocation,
-  BlobMigrationReport,
-  BlobMigrationTarget,
-  BlobOverview as PluginBlobUsage,
-  BlobSettingsOverview,
-  BlobUsage
-} from '../../services/bindings.gen'
+import type {BlobDiagnostics_Serialize as BlobDiagnostics, BlobLocation_Serialize as BlobLocation, BlobMigrationReport, BlobMigrationTarget, BlobOverview as PluginBlobUsage, BlobSettingsOverview, BlobUsage} from '../../services/bindings.gen'
 import {commandErrorMessage, inDesktopShell} from '../../services/desktopApi'
 import {notifyPluginBlobChanged} from '../plugins/host'
 import {usePluginStore} from '../../services/pluginRegistry'
