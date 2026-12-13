@@ -12,6 +12,7 @@
 //! plugin runtime arrive with MCP-08/MCP-09); this module owns the policy and
 //! is exercised with fakes until then. Audit records land with MCP-06b.
 
+use super::audit::{AuditDecision, AuditEntry, AuditLog};
 use super::registry::{RegisteredTool, ToolConfirm, ToolDescriptor, ToolOwner, ToolRisk};
 use super::transport::ToolInvoker;
 use rmcp::{
@@ -19,7 +20,12 @@ use rmcp::{
     model::{CallToolResponse, CallToolResult, ContentBlock},
 };
 use serde_json::{Map, Value};
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio_util::sync::CancellationToken;
 
 /// How long the host waits for the user before refusing the call.
@@ -64,6 +70,7 @@ pub(crate) struct PolicyInvoker {
     grants: Arc<dyn GrantLookup>,
     confirmer: Arc<dyn Confirmer>,
     executor: Arc<dyn ToolExecutor>,
+    audit: Arc<AuditLog>,
     confirm_timeout: Duration,
 }
 
@@ -77,8 +84,15 @@ impl PolicyInvoker {
             grants,
             confirmer,
             executor,
+            audit: Arc::new(AuditLog::new()),
             confirm_timeout: DEFAULT_CONFIRM_TIMEOUT,
         }
+    }
+
+    /// Shares the host audit log; without it the invoker keeps a private one.
+    pub(crate) fn with_audit(mut self, audit: Arc<AuditLog>) -> Self {
+        self.audit = audit;
+        self
     }
 
     pub(crate) fn with_confirm_timeout(mut self, timeout: Duration) -> Self {
@@ -92,16 +106,45 @@ impl PolicyInvoker {
         arguments: Option<Map<String, Value>>,
         cancellation: CancellationToken,
     ) -> Result<CallToolResponse, McpError> {
+        let started = Instant::now();
+        let tool_name = tool.name().to_owned();
+        let owner = owner_label(tool.owner());
+        let risk = tool.descriptor().risk;
+        let (result, decision) = self.evaluate(tool, arguments, cancellation).await;
+        self.audit.record(AuditEntry {
+            at_ms: 0,
+            tool: tool_name,
+            owner,
+            risk,
+            decision,
+            error: result.as_ref().err().map(|error| error.code.0),
+            duration_ms: started.elapsed().as_millis() as u64,
+        });
+        result
+    }
+
+    async fn evaluate(
+        &self,
+        tool: RegisteredTool,
+        arguments: Option<Map<String, Value>>,
+        cancellation: CancellationToken,
+    ) -> (Result<CallToolResponse, McpError>, AuditDecision) {
         if let ToolOwner::Plugin(plugin_id) = tool.owner() {
             if !self.grants.enabled(plugin_id) {
-                return Ok(denied("permission_denied", "插件未启用"));
+                return (
+                    Ok(denied("permission_denied", "插件未启用")),
+                    AuditDecision::PermissionDenied,
+                );
             }
             for permission in &tool.descriptor().required_permissions {
                 if !self.grants.granted(plugin_id, permission) {
-                    return Ok(denied(
-                        "permission_denied",
-                        &format!("缺少权限 {permission}"),
-                    ));
+                    return (
+                        Ok(denied(
+                            "permission_denied",
+                            &format!("缺少权限 {permission}"),
+                        )),
+                        AuditDecision::PermissionDenied,
+                    );
                 }
             }
         }
@@ -119,19 +162,42 @@ impl PolicyInvoker {
             match tokio::time::timeout(self.confirm_timeout, self.confirmer.confirm(request)).await
             {
                 Ok(true) => {}
-                Ok(false) => return Ok(denied("confirmation_denied", "用户拒绝调用")),
-                Err(_) => return Ok(denied("confirmation_timeout", "确认超时，已拒绝调用")),
+                Ok(false) => {
+                    return (
+                        Ok(denied("confirmation_denied", "用户拒绝调用")),
+                        AuditDecision::ConfirmationDenied,
+                    );
+                }
+                Err(_) => {
+                    return (
+                        Ok(denied("confirmation_timeout", "确认超时，已拒绝调用")),
+                        AuditDecision::ConfirmationTimeout,
+                    );
+                }
             }
         }
 
         // A cancelled call returns immediately; the executor's pending result
         // is dropped instead of being sent late.
-        tokio::select! {
-            _ = cancellation.cancelled() => Ok(denied("cancelled", "调用已取消")),
+        let result = tokio::select! {
+            _ = cancellation.cancelled() => {
+                return (
+                    Ok(denied("cancelled", "调用已取消")),
+                    AuditDecision::Cancelled,
+                );
+            }
             result = self
                 .executor
                 .execute(tool, arguments, cancellation.clone()) => result,
-        }
+        };
+        (result, AuditDecision::Allowed)
+    }
+}
+
+fn owner_label(owner: &ToolOwner) -> String {
+    match owner {
+        ToolOwner::Builtin => "builtin".to_owned(),
+        ToolOwner::Plugin(plugin_id) => plugin_id.clone(),
     }
 }
 
@@ -360,6 +426,7 @@ mod tests {
             approved: false,
             seen: Mutex::new(Vec::new()),
         });
+        let audit = Arc::new(AuditLog::new());
         let invoker = PolicyInvoker::new(
             Arc::new(Grants {
                 enabled: true,
@@ -367,7 +434,8 @@ mod tests {
             }),
             confirmer.clone(),
             executor.clone(),
-        );
+        )
+        .with_audit(audit.clone());
 
         let response = invoker
             .run(tool(&tools, "bm.tool_wipe"), None, CancellationToken::new())
@@ -431,6 +499,7 @@ mod tests {
             calls: AtomicUsize::new(0),
             delay: Some(Duration::from_secs(30)),
         });
+        let audit = Arc::new(AuditLog::new());
         let invoker = PolicyInvoker::new(
             Arc::new(Grants {
                 enabled: true,
@@ -439,6 +508,7 @@ mod tests {
             Arc::new(SilentConfirmer),
             executor.clone(),
         )
+        .with_audit(audit.clone())
         .with_confirm_timeout(Duration::from_millis(10));
         let response = invoker
             .run(
@@ -462,5 +532,57 @@ mod tests {
         assert!(text(&response).starts_with("cancelled"));
         // The executor may be polled once before the cancelled branch wins.
         assert!(executor.calls.load(Ordering::SeqCst) <= 1);
+        let decisions: Vec<AuditDecision> =
+            audit.entries().iter().map(|entry| entry.decision).collect();
+        assert_eq!(
+            decisions,
+            [AuditDecision::ConfirmationTimeout, AuditDecision::Cancelled]
+        );
+    }
+
+    #[tokio::test]
+    async fn audit_records_decisions_without_arguments_or_results() {
+        let tools = ToolRegistry::new();
+        let mut write = descriptor("bm.tool_write");
+        write.risk = ToolRisk::Write;
+        write.confirm = ToolConfirm::Always;
+        tools.register_builtin(write).unwrap();
+        let audit = Arc::new(AuditLog::new());
+        let invoker = PolicyInvoker::new(
+            Arc::new(Grants {
+                enabled: true,
+                granted: Vec::new(),
+            }),
+            Arc::new(FixedConfirmer {
+                approved: true,
+                seen: Mutex::new(Vec::new()),
+            }),
+            Arc::new(Recorder {
+                calls: AtomicUsize::new(0),
+                delay: None,
+            }),
+        )
+        .with_audit(audit.clone());
+
+        let arguments = Map::from_iter([("secret".to_owned(), Value::from("token-xyz"))]);
+        invoker
+            .run(
+                tool(&tools, "bm.tool_write"),
+                Some(arguments),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        let entries = audit.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].tool, "bm.tool_write");
+        assert_eq!(entries[0].owner, "builtin");
+        assert_eq!(entries[0].risk, ToolRisk::Write);
+        assert_eq!(entries[0].decision, AuditDecision::Allowed);
+        assert!(entries[0].error.is_none());
+        let serialized = serde_json::to_string(&entries).unwrap();
+        assert!(!serialized.contains("secret"));
+        assert!(!serialized.contains("token-xyz"));
     }
 }
