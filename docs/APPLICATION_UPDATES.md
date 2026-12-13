@@ -46,7 +46,7 @@ npm run build:updater
 
 官网沿用 `/api/v1/releases` 和 `/api/v1/updater`。新版请求附带 platform、version 和 build，不含账号与设备标识。官网只返回匹配平台的清单和下载路径。官网页面和发布工具使用已有的 `/api/releases`、`/api/updater` 获取完整清单。
 
-未携带客户端信息的旧版请求保留 0.6.1 构建 1。旧客户端通过 GitHub 或 Gitee 升级，0.6.0.2 还可以使用 cnbUrl。首次发布 0.6.1 需提供 GITEE_TOKEN，此后停止发布到 Gitee。再次更新前，官网自动保存 legacy-v1.json，GitHub 保留 website 下原有两份清单，后续清单写入 website/current/。保留桥接版本的附件和签名。
+未携带客户端信息的旧版请求保留 0.6.1 构建 1。旧客户端通过 GitHub 或 Gitee 升级，0.6.0.2 还可以使用 cnbUrl。安装包仅发布至 GitHub 和 CNB，发布任务无需 Gitee 凭据。再次更新前，官网自动保存 legacy-v1.json，GitHub 保留 website 下原有两份清单，后续清单写入 website/current/。保留桥接版本的附件和签名。
 
 发布前运行 `uv run scripts/publish_release.py --bundle <发布目录> --preflight-only` 核验本地包和两张候选清单。正式发布需要 GitHub 写权限、CNB_RELEASE_TOKEN 和官网 SSH 配置。
 
