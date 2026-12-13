@@ -123,6 +123,7 @@ import './features/settings/diagnostics.css'
 // Reserve the desktop window controls' space after applying the page layouts.
 import './styles/desktop-titlebar.css'
 import './styles/extension-theme.css'
+import './styles/theme-material.css'
 
 import {ViewportProvider} from './shared/ViewportProvider'
 import './shared/viewport.css'

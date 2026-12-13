@@ -41,7 +41,7 @@ export type SlotModel = {
 }
 
 export type InstalledExtension = Pick<import('../../shared/icons').IconOwner, 'digest' | 'iconDocuments'> & {manifest: PluginManifest; grants: Grant[]}
-export const useDesktopExtensions = create<{extensions: InstalledExtension[]; slots: Record<string, SlotModel | undefined>; errors: Record<string, string | undefined>; selectedTheme?: {plugin: string; id: string}}>(() => ({extensions: [], slots: {}, errors: {}}))
+export const useDesktopExtensions = create<{extensions: InstalledExtension[]; slots: Record<string, SlotModel | undefined>; errors: Record<string, string | undefined>; themeBackdrop?: 'app' | 'nowPlaying'; selectedTheme?: {plugin: string; id: string}}>(() => ({extensions: [], slots: {}, errors: {}}))
 export const hasExtensionHost = inDesktopShell && (isAndroid || isIOS || isOHOS || !isMobile)
 export const slotKey = (plugin: string, slot: string) => `${plugin}:${slot}`
 
@@ -370,8 +370,8 @@ export function installExtensionHost() {
       const snapshot = usePluginStore.getState().snapshot
       return Boolean(snapshot && !snapshot.installed.some(row => row.package.id === plugin && row.enabled))
     },
-    changed(selectedTheme) {
-      useDesktopExtensions.setState({selectedTheme})
+    changed(selectedTheme, themeBackdrop) {
+      useDesktopExtensions.setState({selectedTheme, themeBackdrop})
       const value = appearance()
       pluginEvent('workspace.appearanceChanged', () => value)
       void invoke('extension_view_appearance', {appearance: value}).catch(() => undefined)
@@ -549,6 +549,7 @@ export function installExtensionHost() {
     stopIconUpdates()
     icons.refresh()
     themes.stop()
+    useDesktopExtensions.setState({themeBackdrop: undefined})
     permissionListeners.clear()
     downloadEvents.stop()
     refreshDownloadEvents = () => {}

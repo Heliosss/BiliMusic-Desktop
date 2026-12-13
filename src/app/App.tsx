@@ -80,6 +80,7 @@ import {usePlaylistImport} from '../services/playlistImport'
 import {ActionMenu} from '../shared/ActionMenu'
 import type {Playlist} from '../domain/library'
 import {PlayingMark} from '../shared/PlayingMark'
+import {ThemeBackdrop} from '../features/plugins/ThemeBackdrop'
 import {Artwork} from '../shared/Artwork'
 import {useThemeStore, systemThemeSupported} from '../services/theme'
 import {themeActionLabel, themePreferenceLabel} from '../domain/theme'
@@ -956,6 +957,7 @@ export function App() {
       <ExtensionTools />
       <PluginPermissionDialog />
       <div hidden={miniMode} className={`app-shell ${queueOpen ? 'queue-visible' : ''} ${desktopLyrics ? 'desktop-lyrics-present' : immersivePresent && !compactPlayer ? 'lyrics-immersive frame-browser' : ''}`}>
+        <ThemeBackdrop cover={current?.coverUrl} />
         {isMobile && immersivePresent && !compactPlayer && <LyricsBackdrop cover={current?.coverUrl} className="immersive-backdrop" open={lyricsOpen} />}
         <aside inert={browseInert || (queueSheet && queueOpen)} className="rail" aria-label="主导航">
           <button
