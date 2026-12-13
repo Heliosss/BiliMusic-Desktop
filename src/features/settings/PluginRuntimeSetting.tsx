@@ -15,7 +15,7 @@ const settings = {
     icon: ShieldCheck,
     description: (enabled?: boolean) => (enabled ? '插件已暂停运行。关闭后，之前启用的插件会恢复运行。' : '遇到卡顿或闪退时，可暂停运行插件。关闭后恢复原状态。'),
     read: () => invoke<boolean>('extension_safe_mode'),
-    async save(enabled: boolean) {
+    save: async (enabled: boolean) => {
       await invoke('extension_set_safe_mode', {enabled})
       window.dispatchEvent(new Event('bilimusic-plugin-safe-mode-changed'))
       return enabled

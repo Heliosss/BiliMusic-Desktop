@@ -40,7 +40,7 @@ PRESETS = {
     'all': tuple(TARGETS),
 }
 ALIASES = {'windows-x64': 'windows', 'mac-arm64': 'mac', 'harmony': 'ohos'}
-DESKTOP_RUNNERS = {'mac': ('macos-15', 'dmg'), 'mac-intel': ('macos-15-intel', 'dmg'),
+DESKTOP_RUNNERS = {'mac': ('macos-15', 'dmg'), 'mac-intel': ('macos-15', 'dmg'),
                    'windows': ('windows-latest', 'nsis'), 'windows-arm64': ('windows-11-arm', 'nsis'),
                    'linux-x64': ('ubuntu-22.04', 'appimage,deb')}
 

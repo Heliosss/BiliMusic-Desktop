@@ -33,6 +33,8 @@ async function setup(t, dispatch, navigation = 'push') {
     return {update}
   })
   let worker
+  // Initialize the lazy Remote DOM before the host captures the focus origin.
+  element('Stack', {})
   globalThis.requestAnimationFrame = () => 0
   globalThis.send = async ({page, message}) => {
     if (message.kind === 'open') worker = await create(page, message.value)

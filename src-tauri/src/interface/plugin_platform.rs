@@ -1358,6 +1358,7 @@ fn netease_account_routes_require_both_provider_and_exact_operation_grants() {
     .unwrap();
     let mut owner = Owner {
         id: "example.reader".into(),
+        blob_identity: None,
         version: "1.0.0".into(),
         digest: String::new(),
         instance: "run".into(),
