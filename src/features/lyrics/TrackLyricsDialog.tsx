@@ -53,7 +53,8 @@ export function TrackLyricsDialog({
     retry: false
   })
   const stored = currentSelection !== undefined ? currentSelection : (snapshot.data ?? null)
-  const warning = searchWarning || (stored && !stored.rawText && !lyricsWereCleared(stored) ? (stored.provider === 'local' ? '请在本机重新导入歌词正文。' : '暂未获取到歌词正文，可重新匹配。') : '')
+  const missingLyrics = stored?.provider === 'local' ? '请在本机重新导入歌词正文。' : '暂未获取到歌词正文，可重新匹配。'
+  const warning = searchWarning || (stored && !stored.rawText && !lyricsWereCleared(stored) ? missingLyrics : '')
   const valid = () => alive.current && epoch === accountEpoch()
   const search = async () => {
     const operation = ++request.current

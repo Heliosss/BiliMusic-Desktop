@@ -64,9 +64,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
   const directory = useRef<HTMLElement>(null)
   const {query, save} = model.songLibrary
   const [song, setSong] = useState<{index: number; base: SongSnapshot; model: PlaybackChapters}>()
-  useLayoutEffect(() => {
-    if (song && (!open || !song.model.isCurrent() || song.model.origin !== model.origin)) setSong(undefined)
-  }, [song, open, model])
+  if (song && (!open || !song.model.isCurrent() || song.model.origin !== model.origin)) setSong(undefined)
 
   const [editor, setEditor] = useState<{rows: NonNullable<PlaybackChapters['existingChapters']>; save: PlaybackChapters['save']}>()
   const [removing, setRemoving] = useState(false)
@@ -105,7 +103,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
       duration={model.duration}
       snapshot={query.data}
       official={model.origin === 'official'}
-      onSong={model.duration > 0 && query.data ? index => setSong({index, base: query.data!, model}) : undefined}
+      onSong={model.duration > 0 && query.data ? index => setSong({index, base: query.data, model}) : undefined}
       onSeek={seconds => {
         model.seek(seconds)
         if (mobile || fullscreen || window.matchMedia('(max-width: 960px)').matches) model.close()

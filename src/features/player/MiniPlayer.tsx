@@ -187,7 +187,8 @@ function MiniLyric({visible}: {readonly visible: boolean}) {
   const lines = captions ?? chapter?.lines ?? matched
   const bias = captions || chapter ? 0 : (stored.data?.biasMs ?? 0)
   const line = visible ? lines[lyricAt(lines, position * 1000 - bias)]?.text : undefined
-  return <MarqueeText text={line || (chapter ? chapter.artist || '歌手未知' : track ? track.artist || '歌手未知' : '选择歌曲，开始聆听')} />
+  const artist = chapter?.artist ?? track?.artist
+  return <MarqueeText text={line || artist || (track ? '歌手未知' : '选择歌曲，开始聆听')} />
 }
 function MarqueeText({text, title = false}: {readonly text: string; readonly title?: boolean}) {
   const element = useRef<HTMLDivElement>(null),

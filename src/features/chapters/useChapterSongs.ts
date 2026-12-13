@@ -17,7 +17,7 @@ export function useChapterSongs(enabled: boolean) {
   const query = useQuery({queryKey: key, queryFn: () => commands.getChapterSongs(bvid, cid), enabled: enabled && isTauri() && !!bvid && cid > 0, networkMode: 'always', retry: false, staleTime: 30000})
   useEffect(() => {
     if (!enabled) return
-    const refresh = () => void client.invalidateQueries({queryKey: key})
+    const refresh = () => void client.invalidateQueries({queryKey: accountKeyAt(epoch, 'chapter-songs', bvid, cid)})
     window.addEventListener('bilimusic-library-synced', refresh)
     return () => window.removeEventListener('bilimusic-library-synced', refresh)
   }, [epoch, enabled, bvid, cid, client])

@@ -164,9 +164,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const editLyrics = () => (chapter ? setChapterEditor(chapters) : setChooserOpen(true))
   const displayTitle = chapter?.title ?? current?.title ?? ''
   const displayArtist = chapter?.artist ?? (current ? knownArtist(current) : '')
-  useEffect(() => {
-    if (!open || !chapterEditor?.isCurrent()) setChapterEditor(undefined)
-  }, [open, chapterEditor, titlePlayback, titleEpoch])
+  if (chapterEditor && (!open || !chapterEditor.isCurrent() || chapterEditor.origin !== chapters.origin)) setChapterEditor(undefined)
   const [loading, setLoading] = useState(false)
   const subtitles = useBiliSubtitles()
   const [error, setError] = useState('')
@@ -573,9 +571,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
       return !value
     })
 
-  useEffect(() => {
-    if (chapter) setBiasOpen(false)
-  }, [chapter])
+  if (chapter && biasOpen) setBiasOpen(false)
   const syncedLyrics = useMemo(() => chapter?.timed ?? hasTimedLyrics(stored?.rawText), [stored?.rawText, chapter])
   const autoAlignment = useAutoLyricAlignment({
     track: current,
