@@ -4,6 +4,7 @@ import type {ViewDeclaration, StandardNode, IconReference} from '../../../packag
 import type {IconOwner} from '../../shared/icons'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {beginEmbeddedView, forgetEmbeddedView, useEmbeddedExtensionView} from './embeddedView'
+import {PluginError} from '../../../packages/plugin-sdk/contract.mjs'
 import {failure, type PluginSession} from './context'
 import type {createContentRegistry} from './contentProviders'
 import {StandardSession} from './standardSession'
@@ -34,6 +35,7 @@ export class StandardPage {
   private initial: unknown
   private version = 0
   private latest: unknown
+  private undeclared = new Set<string>()
   constructor(
     readonly session: PluginSession,
     readonly declaration: Declaration,
@@ -85,10 +87,23 @@ export class StandardPage {
   get canSelect() {
     return this.session.grants.some(grant => grant.name === 'catalog.search')
   }
+  private reportUndeclared(component: string) {
+    if (this.undeclared.has(component)) return
+    this.undeclared.add(component)
+    console.warn('BiliMusic: plugin.standard.undeclared_component', {
+      plugin: this.session.manifest.id,
+      version: this.session.manifest.version,
+      viewId: this.declaration.id,
+      component
+    })
+  }
   private allowed(node: StandardNode) {
     this.check()
     const {components} = this.declaration
-    if (components && !components.includes(node.component)) return false
+    if (components && !components.includes(node.component)) {
+      this.reportUndeclared(node.component)
+      throw new PluginError('invalid_argument', `组件 ${node.component} 未在 manifest.components 中声明（视图 ${this.declaration.id}）`)
+    }
     switch (node.component) {
       case 'VideoPicker':
         return this.canSelect && !this.source.signal.aborted

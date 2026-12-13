@@ -1,0 +1,8 @@
+{
+  "kind": "changed",
+  "platforms": [
+    "all"
+  ],
+  "summary": "标准页使用未声明组件时给出组件名和视图 ID。",
+  "detail": "宿主按 manifest.components 校验节点；未声明组件现在拒绝更新并返回包含组件名、视图 ID 的 invalid_argument，同时以 plugin.standard.undeclared_component 输出一次控制台记录，附带插件 ID、版本和组件名。原先只显示笼统的页面更新失败。"
+}

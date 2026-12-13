@@ -15,6 +15,8 @@ export default preactView(({state}) => h(Stack, {gap: 'small'},
 
 其他框架通过 `defineView((root, initial) => ({update, close}))` 挂载。`element('Text', {value: '标题'})` 创建节点，更新 `element.model` 修改数据。组合组件在插件侧展开，每次调用结束后只发送最终属性和结构变化。节点与事件定义由 `npm run plugins:contracts` 从组件表生成。
 
+视图声明里的 `components` 是组件白名单。宿主逐个校验节点，使用未声明的组件会拒绝整次更新，页面显示“页面更新失败”，插件侧收到 `invalid_argument`，消息包含组件名与视图 ID。宿主还会在控制台以 `plugin.standard.undeclared_component` 记录一次，附带插件 ID、版本、视图 ID 和组件名。构建期自动推断组件清单时，这条记录可以直接定位漏报。省略 `components` 时不校验白名单。
+
 ## 打开页面和读取目录
 
 标准页需要 `views.open` 的 `scope.renderers` 包含 `standard`。清单中的 `registration` 对应逻辑入口 `sdk.views.handle` 的注册名。用户点击后，UI 函数可以返回动作名，或者返回 `{action, payload}`。宿主把动作交给这个注册名下的业务处理函数，将其非空结果作为新的 UI 状态。滚动范围通知不能触发要求用户手势的调用。

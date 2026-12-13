@@ -33,7 +33,7 @@ export class StandardSession {
     let result = response?.result
     while (response?.batch) {
       const reply = this.tree.receive(response as Packet)
-      if (this.tree.failed) throw new PluginError('invalid_argument', '页面更新失败，请重试')
+      if (this.tree.failed) throw this.tree.failure ?? new PluginError('invalid_argument', '页面更新失败，请重试')
       if (reply.kind === 'resync') result = undefined
       response = await this.send(reply)
       this.current()
