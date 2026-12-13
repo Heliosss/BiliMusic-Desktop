@@ -100,9 +100,13 @@ impl<'js> Pages<'js> {
             .call::<_, Promise>((data,))
             .and_then(|p| p.finish::<rquickjs::Value>())
             .map_err(|_| budget.failure(ctx))?;
-        while ctx.execute_pending_job() {
-            if budget.interrupted() {
-                return Err(budget.failure(ctx));
+        loop {
+            match ctx.drain_jobs() {
+                Ok(()) => break,
+                Err(_) if budget.interrupted() => return Err(budget.failure(ctx)),
+                // 失败任务的异常由 rquickjs 保留；被 await 的 Promise 仍会
+                // 通过 result 上报，所以继续 drain。
+                Err(_) => {}
             }
         }
         let json = ctx
