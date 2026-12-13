@@ -67,6 +67,20 @@ pub enum BlobError {
     /// unsupported instead of offering a switch that cannot work.
     #[error("当前平台不支持 Blob 根迁移")]
     Unsupported,
+    /// Retained data belongs to another publisher. It stays on disk for the
+    /// settings page to clear, but this instance must not read or overwrite it.
+    #[error("Blob 数据属于其他发布者")]
+    IdentityMismatch,
+}
+
+/// The publisher half of the installation identity. `key_id` is recorded with
+/// each object for diagnostics but does not participate in the mount check:
+/// the catalog signing key rotates as a whole, and treating rotation as a new
+/// publisher would orphan every plugin's data at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlobIdentity {
+    pub publisher: String,
+    pub key_id: Option<String>,
 }
 
 /// Keep the support entry after cleanup without exposing empty quota rows
