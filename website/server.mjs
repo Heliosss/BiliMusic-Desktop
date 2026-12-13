@@ -10,7 +10,7 @@ import {admitFeedbackRequest, initializeFeedbackSubmissions, readFeedbackLookup,
 import {createFeedbackAdmin, initializeFeedbackAdmin} from './feedback-admin.mjs'
 import {admitFeedbackFollowUp, admitFeedbackLookup, admitFeedbackResolution, admitFeedbackUpdateLookup, confirmFeedbackResolution, initializeFeedbackTracking, lookupFeedback, lookupFeedbackUpdates, readFeedbackFollowUp, removeExpiredFeedback, saveFeedbackFollowUp} from './feedback-tracking.mjs'
 import {updaterManifest, clientUpdatePath, updateRoute, validateUpdateDownload} from './updater.mjs'
-import {releases, resolveDownload} from './releases.mjs'
+import {releases, websiteDownloads, resolveDownload} from './releases.mjs'
 import {createContributorsService, isGitHubLogin} from './contributors.mjs'
 import {apkDownloadPath, apkDownloadPrefix, serveApk} from './apk-downloads.mjs'
 import {initializeDownloadStats, recordDownload, getDownloadStats} from './downloads.mjs'
@@ -173,6 +173,7 @@ const server = http.createServer(async (req, res) => {
       }
       return json(200, {recorded})
     }
+    if (req.method === 'GET' && path === '/api/downloads') return json(200, websiteDownloads)
     if (req.method === 'GET' && path === '/api/releases') return json(200, releases)
     if (req.method === 'GET' && path === '/api/contributors') return json(200, contributors.getList(), 'public, max-age=300')
     const avatarLogin = /^\/api\/contributors\/([^/]+)\/avatar$/.exec(path)?.[1]
@@ -242,7 +243,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         throw new HttpError(400, '请求格式不正确。')
       }
-      const download = resolveDownload(body, policy.version)
+      const download = resolveDownload(body, policy.version, websiteDownloads)
       let downloadStats
       // Stats are best-effort; a database outage must not prevent installation.
       if (pool) {

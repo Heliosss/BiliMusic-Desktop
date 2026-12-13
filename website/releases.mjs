@@ -2,6 +2,21 @@ import {readFile} from 'node:fs/promises'
 import {HttpError} from './validation.mjs'
 import {apkDownloadPath} from './apk-downloads.mjs'
 export const releases = JSON.parse(await readFile(new URL('./releases.json', import.meta.url), 'utf8'))
+// A temporary manual download must refer to the exact suspended build.
+export function manualCatalog(live, manual) {
+  if (!manual || live.version !== manual.version || !live.platforms.every(p => p.status === 'pending')) return live
+  if (manual.platforms.length !== live.platforms.length || !live.platforms.every(row => manual.platforms.some(item => ['id', 'version', 'build', 'file', 'size', 'sha256'].every(key => item[key] === row[key])))) return live
+  return manual
+}
+export const websiteDownloads = manualCatalog(
+  releases,
+  await readFile('/runtime/manual-downloads.json', 'utf8')
+    .then(JSON.parse)
+    .catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+)
 export function resolveDownload(input, policyVersion, manifest = releases) {
   if (!input || input.consent !== true || input.policyVersion !== policyVersion) throw new HttpError(400, '请阅读并确认最新使用声明后下载。')
   const platform = manifest.platforms.find(item => item.id === input.platform)

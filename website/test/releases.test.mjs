@@ -60,3 +60,13 @@ test('pending entries never expose an installer through the public download API'
     for (const source of ['cnb', 'github', 'gitee']) assert.throws(() => resolveDownload({...request, platform: item.id, source}, 'current', {platforms: [item]}), {status: 409})
   }
 })
+
+import {manualCatalog} from '../releases.mjs'
+test('manual downloads are limited to the exact paused files and expire on activation', () => {
+  const paused = {...fixture, platforms: fixture.platforms.map(p => ({...p, status: 'pending', channels: []}))}
+  assert.equal(manualCatalog(paused, fixture), fixture)
+  assert.equal(manualCatalog(paused, null), paused)
+  assert.equal(manualCatalog({...paused, version: '0.6.1'}, fixture).version, '0.6.1')
+  assert.equal(manualCatalog(paused, {...fixture, platforms: fixture.platforms.map(p => ({...p, build: 4}))}), paused)
+  assert.equal(manualCatalog(fixture, paused), fixture)
+})

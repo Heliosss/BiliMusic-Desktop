@@ -219,7 +219,7 @@ function renderDownloadPanel(group, item, panel) {
 async function loadDownloads() {
   const target = $('#download-platforms')
   try {
-    const response = await fetch('/api/releases', {signal: AbortSignal.timeout(10000)})
+    const response = await fetch('/api/downloads', {signal: AbortSignal.timeout(10000)})
     if (!response.ok) throw new Error('发布信息加载失败')
     releaseManifest = await response.json()
     for (const item of releaseManifest.platforms) {
