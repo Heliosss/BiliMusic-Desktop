@@ -2,7 +2,7 @@ use crate::{
     infrastructure::{
         database::{Database, account_session},
         diagnostics::Step,
-        plugins::{ExecutablePlugin, Grant, PluginRegistry, providers},
+        plugins::{ExecutablePlugin, Grant, PluginRegistry, blob::BlobIdentity, providers},
     },
     plugin_runtime::{
         HostCallback, PageStage, PluginCall, PluginFailure, PluginRuntime, RuntimeObserver,
@@ -247,6 +247,7 @@ pub(super) struct Owner {
     account: String,
     manifest: Value,
     grants: Vec<Grant>,
+    blob_identity: Option<BlobIdentity>,
     pub(super) active: AtomicBool,
     authority_expires_at: AtomicU64,
     authority_epoch: u64,
@@ -648,6 +649,7 @@ impl PluginHost {
         let manifest = serde_json::to_value(&plugin.manifest).map_err(|_| internal())?;
         let grants = plugin.grants.clone();
         let registry = app.state::<PluginRegistry>();
+        let blob_identity = registry.blob_identity(&id);
         let authority_epoch = registry.executable_epoch_stamp();
         let authority_expires_at = registry
             .executable_catalog_expires_at()
@@ -690,6 +692,7 @@ impl PluginHost {
             account: account.to_owned(),
             manifest,
             grants,
+            blob_identity,
             active: AtomicBool::new(true),
             authority_expires_at: AtomicU64::new(authority_expires_at),
             authority_epoch,
@@ -875,6 +878,12 @@ impl Owner {
 
     pub(super) fn storage_identity(&self) -> (&str, &[Grant]) {
         (&self.digest, &self.grants)
+    }
+
+    /// Publisher identity captured when this instance started. Blob data
+    /// recorded under a different publisher is not mounted.
+    pub(super) fn blob_identity(&self) -> Option<&BlobIdentity> {
+        self.blob_identity.as_ref()
     }
 
     pub(super) fn account(&self) -> &str {
