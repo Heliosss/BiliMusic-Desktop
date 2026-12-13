@@ -59,6 +59,8 @@ function timeMarks(line: string): TimeMark[] {
     if (startMs === undefined) continue
     let start = ordinal ? offset - ordinal[1].length : offset
     let end = offset + match[0].length
+    // Video editors export HH:MM:SS;FF. Without a frame rate, keep second precision.
+    if (/^\d+:\d\d:\d\d$/u.test(match[0]) && /^[;；][0-5]\d(?:\t+\S|\s+\d{1,3}[.．、)])/u.test(text.slice(end))) end += 3
     const close = timeBrackets[line[start - 1]]
     if (close && line[end] === close) {
       start--
@@ -81,13 +83,14 @@ function trimChapterEdges(text: string) {
 }
 
 function cleanChapterTitle(raw: string, timeAtEnd: boolean) {
-  const trimmed = raw.trim()
-  const text = trimmed.replace(listPrefix, '')
-  return trimChapterEdges(timeAtEnd && text === trimmed ? stripSpacedNumberPrefix(text) : text)
-    .replace(/^《([^《》]+)》$/u, '$1')
+  const trimmed = raw
+    .trim()
     .replace(/&#(?:0*39|x0*27);|&apos;/giu, "'")
     .replace(/&quot;/gu, '"')
     .replace(/&amp;/gu, '&')
+  const text = trimmed.replace(listPrefix, '')
+  return trimChapterEdges(timeAtEnd && text === trimmed ? stripSpacedNumberPrefix(text) : text)
+    .replace(/^《([^《》]+)》$/u, '$1')
     .trim()
 }
 
@@ -108,11 +111,29 @@ function titlesBeforeNumberedTimes(line: string, marks: readonly TimeMark[]) {
   return titles
 }
 
+// A numbered tracklist may omit only the first timestamp. Suggest 0:00 in
+// the editable draft only when the following two entries confirm the pattern.
+function openingTrack(lines: string[], rows: CommentChapter[]) {
+  if (rows.length < 2 || rows[0].startMs <= 0 || rows[1].startMs <= rows[0].startMs) return
+  const index = lines.findIndex(line => /^\s*0{0,2}1[.．、)]/u.test(line))
+  if (index < 0 || index + 2 >= lines.length) return
+  const first = lines[index].trim()
+  if (/https?:\/\/|\d\s*[:：]\s*\d/iu.test(normalizeTime(first))) return
+  for (const offset of [1, 2]) {
+    const line = lines[index + offset].trim()
+    const number = /^(\d{1,3})[.．、)]/u.exec(line)
+    if (!number || Number(number[1]) !== offset + 1) return
+    const marks = timeMarks(line)
+    if (marks.length !== 1 || marks[0].startMs !== rows[offset - 1].startMs || marks[0].end !== line.length) return
+  }
+  return cleanChapterTitle(first, true)
+}
+
 export function parseCommentChapters(message: string, durationSeconds: number): CommentChapter[] {
   if (!(durationSeconds > 0 && Number.isFinite(durationSeconds))) return []
   const rows: CommentChapter[] = []
-  const body = stripReplyMention(message)
-  for (const rawLine of body.split(/\r?\n/u)) {
+  const lines = stripReplyMention(message).split(/\r?\n/u)
+  for (const rawLine of lines) {
     const line = rawLine.trim().replace(timelineHeading, '').trimStart()
     if (/https?:\/\//iu.test(line)) continue
     const marks = timeMarks(line)
@@ -129,6 +150,8 @@ export function parseCommentChapters(message: string, durationSeconds: number): 
       if (title) rows.push({startMs, title: Array.from(title).slice(0, MAX_COMMENT_CHAPTER_TITLE).join('')})
     })
   }
+  const opening = openingTrack(lines, rows)
+  if (opening) rows.unshift({startMs: 0, title: Array.from(opening).slice(0, MAX_COMMENT_CHAPTER_TITLE).join('')})
   return rows.length === 1 && personalBookmark.test(rows[0].title) ? [] : rows
 }
 

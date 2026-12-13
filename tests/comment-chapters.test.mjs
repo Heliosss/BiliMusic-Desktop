@@ -176,3 +176,27 @@ test('numbered prefixes, dash separators and reply mentions strip the same spans
   assert.deepEqual(rows('回复 楼主：0:01 标题'), [])
   assert.deepEqual(rows('@' + 'a'.repeat(100000) + '：0:01 标题'), [{startMs: 1000, title: '标题'}])
 })
+
+test('editor frame numbers and trailing HTML entities stay out of chapter titles', () => {
+  assert.deepEqual(parseCommentChapters('00:00:00;00\t1.Opening\n00:04:48;15\t2.&#39;Song&#39;\n00:04:58;50 Feet', 500), [
+    {startMs: 0, title: 'Opening'},
+    {startMs: 288000, title: "'Song'"},
+    {startMs: 298000, title: '50 Feet'}
+  ])
+})
+
+test('a missing first timestamp requires consecutive numbered entries with trailing times', () => {
+  const tracklist = '1、开场\n2、夏日 04:33\n3、尾声 08:42'
+  assert.equal(isCommentChapterList(tracklist, 600), true)
+  assert.deepEqual(parseCommentChapters(tracklist, 600), [
+    {startMs: 0, title: '开场'},
+    {startMs: 273000, title: '夏日'},
+    {startMs: 522000, title: '尾声'}
+  ])
+  for (const first of ['开场', '1、开场 00:80', '1、https://example.org', '1、开场 12:00', '1、']) {
+    assert.equal(isCommentChapterList(tracklist.replace('1、开场', first), 600), false)
+  }
+  assert.equal(isCommentChapterList(tracklist.replace('3、', '4、'), 600), false)
+  assert.equal(isCommentChapterList(tracklist.replace('04:33', '00:00'), 600), false)
+  assert.equal(isCommentChapterList(tracklist, 500), false)
+})
