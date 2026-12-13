@@ -88,7 +88,9 @@ const requests = {
   'tasks.cancel': ['task'],
   'extensions.provide': [{contract: 'catalog.lyrics-search', version: 1}, () => ({items: []})],
   'extensions.list': ['catalog.lyrics-search'],
-  'extensions.call': [{provider: 'author.lyrics', contract: 'catalog.lyrics-search', version: 1, method: 'search', input: null}]
+  'extensions.call': [{provider: 'author.lyrics', contract: 'catalog.lyrics-search', version: 1, method: 'search', input: null}],
+  'mcp.registerTool': [{name: 'demo.echo', description: 'Echo the input back', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}],
+  'mcp.unregisterTool': ['demo.echo']
 }
 
 test('documents and exposes every public method exactly once', async () => {

@@ -436,7 +436,14 @@ async function cloudPage(sdk, ref, offset = 0) {
 
 ## 9. MCP 工具注册
 
-工具只在运行时注册（D-22）：清单不声明工具，宿主也不自动发现。插件用 `sdk.mcp.registerTool(descriptor)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主同样会清掉该插件的全部工具。
+工具只在运行时注册（D-22）：清单不声明工具，宿主也不自动发现。
+
+| 方法 | 说明 | 权限 |
+| --- | --- | --- |
+| `mcp.registerTool(descriptor)` | 为当前实例登记一个工具，返回 `{name}`；描述符不合格、名称越界或与已有工具重名时拒绝 | `mcp.serve` |
+| `mcp.unregisterTool(name)` | 注销本实例登记的工具；工具不存在时同样返回成功 | `mcp.serve` |
+
+插件用 `sdk.mcp.registerTool(descriptor)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主同样会清掉该插件的全部工具。
 
 描述符采用 MCP 的工具形状，另加宿主策略字段：
 
