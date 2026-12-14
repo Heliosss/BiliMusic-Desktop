@@ -166,6 +166,7 @@ mod tests {
             &'a self,
             _tool: RegisteredTool,
             _arguments: Option<Map<String, Value>>,
+            _cancellation: CancellationToken,
         ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
             Box::pin(async move {
                 let _guard = self.dropped.clone().drop_guard();
