@@ -182,7 +182,9 @@ function renderDownloadPanel(group, item, panel) {
     const count = element('span', '累计下载 —', 'platform-download-count')
     count.dataset.downloadCount = item.id
     if (item.id === 'android-large' && item.architecture === 'ARM64 / ARMv7') count.dataset.downloadCountAlias = 'android-large-armv7'
-    version.append(element('strong', `v${item.version || releaseManifest.version}`), element('span', `${(item.size / 1048576).toFixed(1)} MB`), count)
+    const baseVersion = item.version || releaseManifest.version
+    const versionText = Number.isInteger(item.build) && item.build > 0 ? `v${baseVersion} build ${item.build}` : `v${baseVersion}`
+    version.append(element('strong', versionText), element('span', `${(item.size / 1048576).toFixed(1)} MB`), count)
     body.append(version)
     article.append(body)
     const channels = element('div', null, 'channel-buttons')
