@@ -430,6 +430,34 @@ async function cloudPage(sdk, ref, offset = 0) {
 | 用户资源 | `files.read`、`files.write`、`clipboard.read`、`clipboard.write`、`audio.capture`、`audio.current`、`audio.decode` | 按声明的文件或内容类型、音源和最长样本限制，加上本次用户授权 |
 | 服务 | `http.request`、`accounts.connect`、`accounts.request` | 分别为 `{allow:[{origin, pathPrefix, methods}]}`、`{providers: string[]}`、`{routes: string[]}` |
 | 后台与协作 | `tasks.background`、`extensions.provide`、`extensions.call` | 后台任务声明允许的本地命令；协作声明允许的契约及调用目标 |
-| 宿主服务 | `mcp.serve` | 预留给宿主 MCP 注册表，当前没有可调用方法。服务尚未实现时，能力查询返回 `implementation_missing` |
+| 宿主服务 | `mcp.serve` | 声明后可用 `sdk.mcp.registerTool` 把工具登记到宿主的 MCP 注册表。服务默认关闭，监听、鉴权、确认与审计由宿主完成。服务尚未实现时，能力查询返回 `implementation_missing` |
 
 每项调用由权限、授权范围、平台能力、实例状态和本次上下文共同决定。权限新增或范围扩大时重新确认，原签名权限声明和用户的实际授予分别存放。仓库内部绑定层统一使用上述字段，与页面桥接共享输入校验、会话校验和调用统计。
+
+## 9. MCP 工具注册
+
+工具只在运行时注册（D-22）：清单不声明工具，宿主也不自动发现。
+
+| 方法 | 说明 | 权限 |
+| --- | --- | --- |
+| `mcp.registerTool(descriptor, handler)` | 为当前实例登记一个工具和它的处理函数，返回 `{name}`；描述符不合格、名称越界或与已有工具重名时拒绝 | `mcp.serve` |
+| `mcp.unregisterTool(name)` | 注销本实例登记的工具及其处理函数；工具不存在时同样返回成功 | `mcp.serve` |
+
+插件用 `sdk.mcp.registerTool(descriptor, handler)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主清掉该实例登记的工具。注册和注销都绑定发起请求的实例：实例停止后迟到的请求以 `cancelled` 拒绝，也不会移除替代实例登记的同名工具。
+
+处理函数在插件进程内运行：`handler(input, context)`，`input` 是外部客户端提交的参数（缺省为 `null`），`context.name` 是工具名。返回任意可编码为 JSON 的值，宿主把它作为 `tools/call` 的结构化结果。宿主只在确认和权限检查通过后才调用处理函数；取消或超时后迟到的结果会被丢弃，但处理函数无法被单独打断，需要长时间工作时用 `tasks.schedule` 或自行检查业务取消信号。宿主把调用路由到插件后，处理函数不存在（例如宿主与插件状态不一致）会以 `not_found` 失败。
+
+描述符采用 MCP 的工具形状，另加宿主策略字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `name` | `<pluginId>.<tool>`，每段 1–48 字符，小写字母或数字开头，可含 `_`、`-`；`bm.` 前缀保留给宿主内置工具 |
+| `title` | 可选显示名 |
+| `description` | 必填，模型据此决定是否调用 |
+| `inputSchema` | 必填 JSON Schema 对象；不接受远程 `$ref` |
+| `outputSchema` | 可选 JSON Schema 对象 |
+| `risk` | `read`、`write`、`destructive`、`external` |
+| `confirm` | `never`、`always`、`risk`（宿主可按策略提高，插件不能降低） |
+| `requiredPermissions` | 可选，必须是本插件已获授权权限的子集 |
+
+错误码：工具重名或与其它插件冲突返回 `tool_conflict`；`requiredPermissions` 超出授权或缺少 `mcp.serve` 返回 `permission_denied`；描述符或名称不合格返回 `invalid_argument`。注册结果只对当前实例有效，实例停止后工具随之消失。

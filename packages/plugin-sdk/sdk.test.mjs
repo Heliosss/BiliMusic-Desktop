@@ -1,7 +1,7 @@
 import {deepStrictEqual, doesNotThrow, equal, rejects, throws} from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {FILE_CHUNK_BYTES, METHODS, PERMISSIONS, validateArgs, validateManifest} from './contract.mjs'
+import {FILE_CHUNK_BYTES, METHODS, PERMISSIONS, validateArgs, validateManifest, validateRequest} from './contract.mjs'
 import {createSdk, decodeSdkValue, encodeSdkValue, PluginError} from './sdk.mjs'
 import {createArtworkObserver, createViewClient} from './view.mjs'
 
@@ -88,7 +88,9 @@ const requests = {
   'tasks.cancel': ['task'],
   'extensions.provide': [{contract: 'catalog.lyrics-search', version: 1}, () => ({items: []})],
   'extensions.list': ['catalog.lyrics-search'],
-  'extensions.call': [{provider: 'author.lyrics', contract: 'catalog.lyrics-search', version: 1, method: 'search', input: null}]
+  'extensions.call': [{provider: 'author.lyrics', contract: 'catalog.lyrics-search', version: 1, method: 'search', input: null}],
+  'mcp.registerTool': [{name: 'demo.echo', description: 'Echo the input back', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}],
+  'mcp.unregisterTool': ['demo.echo']
 }
 
 test('documents and exposes every public method exactly once', async () => {
@@ -108,11 +110,17 @@ test('documents and exposes every public method exactly once', async () => {
     }
   })
   for (const [method, args] of Object.entries(requests)) {
-    validateArgs(method, args)
     const [namespace, action] = method.split('.')
+    if (method === 'mcp.registerTool') {
+      // The handler stays in the worker; only the descriptor crosses the bridge.
+      equal(await sdk[namespace][action](...args, input => input), true)
+      deepStrictEqual(calls.at(-1), {method, args: encodeSdkValue(args)})
+      continue
+    }
+    validateArgs(method, args)
     if (method === 'commands.execute') {
       equal(await sdk[namespace][action](...args), null)
-    } else if (METHODS[method].local) {
+    } else if (METHODS[method].local && method !== 'mcp.unregisterTool') {
       equal(typeof sdk[namespace][action](...args), 'function')
     } else {
       equal(await sdk[namespace][action](...args), true)
@@ -179,6 +187,44 @@ test('dispatches commands, views, subscriptions and extension providers per inst
   dispose()
   await rejects(dispatch('command', {id: 'edit'}), {code: 'not_found'})
   deepStrictEqual(released, ['player.trackChanged', 'extension/author.service@1'])
+})
+
+test('routes host tool calls to the handler registered with the descriptor', async () => {
+  const sent = []
+  const {sdk, dispatch, dispose} = createSdk({
+    request: (method, args) => {
+      sent.push({method, args})
+      return {name: args[0].name}
+    }
+  })
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  deepStrictEqual(await sdk.mcp.registerTool(descriptor, async (input, context) => [context.name, input]), {name: 'author.tool.search'})
+  deepStrictEqual(sent, [{method: 'mcp.registerTool', args: [descriptor]}])
+  deepStrictEqual(await dispatch('tool', {name: 'author.tool.search', input: {query: 'x'}}), ['author.tool.search', {query: 'x'}])
+  await rejects(dispatch('tool', {name: 'author.tool.other', input: null}), {code: 'not_found'})
+  await sdk.mcp.unregisterTool('author.tool.search')
+  await rejects(dispatch('tool', {name: 'author.tool.search', input: null}), {code: 'not_found'})
+  dispose()
+})
+
+test('the registration request the SDK emits passes host validation', async () => {
+  const sent = []
+  const {sdk} = createSdk({
+    request: (method, args) => {
+      // The host validates what crossed the bridge, not the plugin signature.
+      validateRequest(method, args)
+      sent.push({method, args})
+      return {name: args[0].name}
+    }
+  })
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  deepStrictEqual(await sdk.mcp.registerTool(descriptor, () => null), {name: 'author.tool.search'})
+  throws(() => sdk.mcp.registerTool(descriptor), {code: 'invalid_argument'})
+  await sdk.mcp.unregisterTool('author.tool.search')
+  deepStrictEqual(sent, [
+    {method: 'mcp.registerTool', args: [descriptor]},
+    {method: 'mcp.unregisterTool', args: ['author.tool.search']}
+  ])
 })
 
 test('subscribes blob usage changes through storage.changed', async () => {

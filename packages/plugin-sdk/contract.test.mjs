@@ -1,10 +1,16 @@
 import {deepEqual, doesNotThrow, ok, throws} from 'node:assert/strict'
 import test from 'node:test'
-import {EVENTS, HOST_CONTRACTS, validateArgs, validateManifest} from './contract.mjs'
+import {EVENTS, HOST_CONTRACTS, validateArgs, validateManifest, validateRequest} from './contract.mjs'
 
 const manifest = overrides => ({
-  format: 'bmplugin/1', hostApiVersion: 1, id: 'author.tool', version: '1.0.0',
-  minAppVersion: '1.0.0', entry: 'code/main.js', platforms: ['macos'], permissions: [],
+  format: 'bmplugin/1',
+  hostApiVersion: 1,
+  id: 'author.tool',
+  version: '1.0.0',
+  minAppVersion: '1.0.0',
+  entry: 'code/main.js',
+  platforms: ['macos'],
+  permissions: [],
   ...overrides
 })
 const withVersion = value => manifest({version: value})
@@ -17,13 +23,16 @@ test('blob usage events stay behind the storage.blob permission', () => {
 })
 
 test('host contracts pin the standard provider contracts at version 1', () => {
-  deepEqual({...HOST_CONTRACTS}, {
-    'catalog.video-search': 1,
-    'catalog.recording-search': 1,
-    'catalog.lyrics-search': 1,
-    'bilimusic.content.browse': 1,
-    'bilimusic.content.resolve': 1
-  })
+  deepEqual(
+    {...HOST_CONTRACTS},
+    {
+      'catalog.video-search': 1,
+      'catalog.recording-search': 1,
+      'catalog.lyrics-search': 1,
+      'bilimusic.content.browse': 1,
+      'bilimusic.content.resolve': 1
+    }
+  )
   ok(Object.isFrozen(HOST_CONTRACTS))
 })
 
@@ -57,16 +66,25 @@ test('versions stay strict three-component semver shapes', () => {
 })
 
 test('origins accept the same host and port shapes as the previous anchored pattern', () => {
-  const accepted = [
-    'https://example.com', 'https://localhost', 'https://a-b.c.d', 'https://example.com:443',
-    'https://example.com:99999', 'https://.:1', 'https://-:80', `https://${'a'.repeat(100_000)}`,
-    `https://${'a'.repeat(100_000)}:1`
-  ]
+  const accepted = ['https://example.com', 'https://localhost', 'https://a-b.c.d', 'https://example.com:443', 'https://example.com:99999', 'https://.:1', 'https://-:80', `https://${'a'.repeat(100_000)}`, `https://${'a'.repeat(100_000)}:1`]
   doesNotThrow(() => validateManifest(withOrigins(accepted)))
-  for (const value of ['http://example.com', 'HTTPS://example.com', 'ftp://example.com', 'https://', 'https://:80',
-    'https://example.com:', 'https://example.com:0', 'https://example.com:0443', 'https://example.com:100000',
-    'https://example.com:80:90', 'https://example.com/path', 'https://exa mple.com', 'https://example.com?x',
-    'https://example.com\n', 42]) {
+  for (const value of [
+    'http://example.com',
+    'HTTPS://example.com',
+    'ftp://example.com',
+    'https://',
+    'https://:80',
+    'https://example.com:',
+    'https://example.com:0',
+    'https://example.com:0443',
+    'https://example.com:100000',
+    'https://example.com:80:90',
+    'https://example.com/path',
+    'https://exa mple.com',
+    'https://example.com?x',
+    'https://example.com\n',
+    42
+  ]) {
     throws(() => validateManifest(withOrigins([value])), {code: 'invalid_argument'})
   }
   throws(() => validateManifest(withOrigins([`https://${'a'.repeat(100_000)}\n`])), {code: 'invalid_argument'})
@@ -89,4 +107,42 @@ test('blob keys and prefixes are bounded in UTF-8 bytes, matching the host', () 
 test('blob.list accepts an omitted filter and validates supplied filters', () => {
   doesNotThrow(() => validateArgs('blob.list', []))
   throws(() => validateArgs('blob.list', [{limit: 0}]), {code: 'invalid_argument'})
+})
+
+test('mcp tool descriptors follow the MCP shape and require host policy fields', () => {
+  const descriptor = overrides => ({name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never', ...overrides})
+  const register = value => () => validateArgs('mcp.registerTool', [value, () => null])
+  doesNotThrow(register(descriptor({})))
+  doesNotThrow(register(descriptor({title: '搜索', outputSchema: {type: 'object'}, requiredPermissions: ['library.read']})))
+  throws(() => validateArgs('mcp.registerTool', [descriptor({}), 'not-a-function']), {code: 'invalid_argument'})
+  for (const value of [
+    descriptor({name: 'Author.Tool'}),
+    descriptor({name: 'a'.repeat(129)}),
+    descriptor({name: 'a..b'}),
+    descriptor({description: ''}),
+    descriptor({inputSchema: []}),
+    descriptor({inputSchema: null}),
+    descriptor({risk: 'admin'}),
+    descriptor({confirm: 'sometimes'}),
+    descriptor({requiredPermissions: ['x'.repeat(65)]}),
+    {...descriptor({}), extra: true}
+  ])
+    throws(register(value), {code: 'invalid_argument'})
+  doesNotThrow(() => validateArgs('mcp.unregisterTool', ['author.tool.search']))
+  throws(() => validateArgs('mcp.unregisterTool', ['Author.Tool']), {code: 'invalid_argument'})
+})
+
+test('the forwarded registration request keeps its own shape and validation', () => {
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  // The plugin-facing call takes the handler; the request that crosses the
+  // bridge is the descriptor alone, which is what the host validates.
+  doesNotThrow(() => validateArgs('mcp.registerTool', [descriptor, () => null]))
+  throws(() => validateArgs('mcp.registerTool', [descriptor]), {code: 'invalid_argument'})
+  doesNotThrow(() => validateRequest('mcp.registerTool', [descriptor]))
+  throws(() => validateRequest('mcp.registerTool', [descriptor, () => null]), {code: 'invalid_argument'})
+  throws(() => validateRequest('mcp.registerTool', [{...descriptor, name: 'Author.Tool'}]), {code: 'invalid_argument'})
+  throws(() => validateRequest('mcp.registerTool', []), {code: 'invalid_argument'})
+  doesNotThrow(() => validateRequest('mcp.unregisterTool', ['author.tool.search']))
+  throws(() => validateRequest('mcp.unregisterTool', [7]), {code: 'invalid_argument'})
+  throws(() => validateRequest('not.a.method', []), {code: 'unsupported'})
 })

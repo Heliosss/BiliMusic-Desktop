@@ -123,6 +123,12 @@ const json = (value, depth = 0) => {
         return byteMarker(value);
     return Object.keys(value).length <= 2_048 && Object.values(value).every(item => json(item, depth + 1));
 };
+// MCP tool registration (D-22). Names use the same segment rules as the host
+// registry; ownership (`<pluginId>.<tool>`) is enforced there, not here.
+const toolSegment = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(value);
+const toolName = (value) => typeof value === 'string' && value.length <= 128 && value.split('.').every(toolSegment);
+const toolSchema = value => plain(value) && json(value);
+const toolDescriptor = object({ name: toolName, description: text(4_096, 1), inputSchema: toolSchema, risk: one('read', 'write', 'destructive', 'external'), confirm: one('never', 'always', 'risk') }, { title: text(128, 1), outputSchema: toolSchema, requiredPermissions: array(text(64), 64, 0) });
 const htmlPath = (value) => isPackagePath(value) && /^views\/.+\.html$/.test(value);
 const uiPath = (value) => isPackagePath(value) && /^code\/.+\.js$/.test(value);
 const vectorPath = (value) => isPackagePath(value) && /^icons\/.+\.json$/.test(value);
@@ -432,6 +438,8 @@ export const METHODS = Object.freeze({
     'blob.list': define('storage.blob', [], [object({}, { prefix: blobPrefix, cursor: handle, limit: integer(1, 1_000) })]),
     'blob.delete': define('storage.blob', [object({ key: blobKey }, { expected: any(handle, one(null)) })]),
     'blob.usage': define('storage.blob'),
+    'mcp.registerTool': define('mcp.serve', [toolDescriptor, value => typeof value === 'function'], [], true),
+    'mcp.unregisterTool': define('mcp.serve', [toolName], [], true),
     'tasks.schedule': define('tasks.background', [object({ id: localId, command: localId, atMs: timestamp }, { args: json, repeatMs: integer(1_000) })]),
     'tasks.list': define('tasks.background'),
     'tasks.cancel': define('tasks.background', [localId]),
@@ -540,6 +548,26 @@ export function validateArgs(method, args) {
         throw new PluginError('invalid_argument', 'Invalid number of SDK arguments');
     }
     const invalidIndex = args.findIndex((arg, index) => (index < count ? !definition.required[index](arg) : arg !== null && arg !== undefined && !definition.optional[index - count](arg)));
+    if (invalidIndex >= 0)
+        throw new PluginError('invalid_argument', 'Invalid SDK argument', { field: String(invalidIndex) });
+}
+// Local methods keep part of their arguments in the plugin worker, so the
+// request that crosses the bridge is not the public signature: the MCP tool
+// handler never leaves the plugin, and only the descriptor is forwarded. The
+// SDK validates the plugin-facing call with `validateArgs`, the host validates
+// the forwarded request with `validateRequest`.
+const REQUEST_ARGS = Object.freeze({
+    'mcp.registerTool': Object.freeze([toolDescriptor])
+});
+export function validateRequest(method, args) {
+    const forwarded = own(REQUEST_ARGS, method) ? REQUEST_ARGS[method] : undefined;
+    if (!forwarded) {
+        validateArgs(method, args);
+        return;
+    }
+    if (!Array.isArray(args) || args.length !== forwarded.length)
+        throw new PluginError('invalid_argument', 'Invalid number of SDK arguments');
+    const invalidIndex = args.findIndex((arg, index) => !forwarded[index](arg));
     if (invalidIndex >= 0)
         throw new PluginError('invalid_argument', 'Invalid SDK argument', { field: String(invalidIndex) });
 }
