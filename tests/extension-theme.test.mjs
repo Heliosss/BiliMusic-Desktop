@@ -772,6 +772,7 @@ test('recipe replacement is atomic and reset removes all role and trusted tokens
   theme.apply(selected, false, 'android')
   assert.equal(properties.get('--bm-surface-radius'), '20px')
   assert.equal(properties.get('--trusted-accent'), themePalette({}, 'light').accent)
+  assert.equal(properties.get('--trusted-accent'), '#07778a')
   assert.match(root.dataset.themePaint, /row-selected/)
   const invalid = {...candidate, version: '7.0.0', theme: {...candidate.theme, document: {bindings: {row: {position: 'fixed'}}}}}
   assert.equal(theme.apply(invalid, false, 'standard'), false)

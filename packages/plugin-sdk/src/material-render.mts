@@ -117,7 +117,7 @@ export function legible(color: string, surfaces: string[], monochrome: string, r
 }
 
 export const defaults = {
-  light: {background: '#f2f5fa', surface: '#ffffff', surfaceRaised: '#edf2f8', textPrimary: '#233346', textMuted: '#5d7084', accent: '#087d91', danger: '#ba4334', warning: '#825d1e', success: '#29734f'},
+  light: {background: '#f2f5fa', surface: '#ffffff', surfaceRaised: '#edf2f8', textPrimary: '#233346', textMuted: '#5d7084', accent: '#07778a', danger: '#ba4334', warning: '#825d1e', success: '#29734f'},
   dark: {background: '#071019', surface: '#0b1721', surfaceRaised: '#10202c', textPrimary: '#e9f0f5', textMuted: '#a1afba', accent: '#51dbea', danger: '#ff7358', warning: '#e5b761', success: '#83d6a7'}
 } as const
 

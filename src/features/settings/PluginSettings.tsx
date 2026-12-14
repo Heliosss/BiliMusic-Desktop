@@ -44,7 +44,7 @@ export function PluginSettings({compact = false}: Readonly<{compact?: boolean}>)
       {hasExtensionHost && (
         <section className="settings-group" aria-labelledby="plugin-settings-general">
           <h3 id="plugin-settings-general">通用</h3>
-          <div className="settings-group-body">
+          <div className="settings-group-body" data-material-role="surface" data-surface="group">
             <PluginRuntimeSetting setting="acceleration" />
             <PluginRuntimeSetting setting="safe-mode" />
           </div>
