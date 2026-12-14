@@ -163,7 +163,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const [chooserOpen, setChooserOpen] = useState(false)
   const [chapterEditor, setChapterEditor] = useState<{model: PlaybackChapters; index: number}>()
   const chapter = chapters.song
-  const activeChapterIndex = chapters.duration > 0 && chapters.songLibrary.query.data && chapters.activeIndex >= 0 ? chapters.activeIndex : -1
+  const activeChapterIndex = chapters.duration > 0 && chapters.songLibrary?.query?.data && chapters.activeIndex >= 0 ? chapters.activeIndex : -1
   const editLyrics = () => (activeChapterIndex >= 0 ? setChapterEditor({model: chapters, index: activeChapterIndex}) : setChooserOpen(true))
   const displayTitle = chapter?.title ?? current?.title ?? ''
   const displayArtist = chapter?.artist ?? (current ? knownArtist(current) : '')
