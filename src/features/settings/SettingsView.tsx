@@ -2,6 +2,7 @@ import {SongRecognitionSettings} from './SongRecognitionSettings'
 import {ThemeSettings} from './ThemeSettings'
 import {TextSizeSettings} from './TextSizeSettings'
 import {WidgetSettings} from './WidgetSettings'
+import {ListDividerSettings} from './ListDividerSettings'
 import {PluginThemeSetting} from './PluginThemeSetting'
 import {PluginIconThemeSetting} from './PluginIconThemeSetting'
 import {LocalDataSettings} from './LocalDataSettings'
@@ -73,6 +74,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
           <ThemeSettings />
           <TextSizeSettings />
           {isAndroid && <WidgetSettings />}
+          <ListDividerSettings />
           <PluginThemeSetting />
           <PluginIconThemeSetting />
         </div>

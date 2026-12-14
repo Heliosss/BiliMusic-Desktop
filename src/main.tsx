@@ -9,6 +9,7 @@ import {SubtitleController} from './features/lyrics/useBiliSubtitles'
 import {FloatingLyricsWindow} from './features/lyrics/FloatingLyricsWindow'
 import {installAuxiliaryIconTheme} from './services/extensionIconTheme'
 import {installTextScale} from './services/textScale'
+import {installListDivider} from './services/listDivider'
 import {installMainWindowRuntime} from './app/mainWindowRuntime'
 import {StrictMode, useEffect} from 'react'
 import {installStartupDiagnostics} from './services/diagnostics'
@@ -32,6 +33,7 @@ import './features/video/video-description.css'
 document.documentElement.dataset.platform = isOHOS ? 'ohos' : isIOS ? 'ios' : isAndroid ? 'android' : 'desktop'
 document.documentElement.dataset.layout = isMobile ? 'mobile' : 'desktop'
 installMobileGestures()
+installListDivider()
 installMobileKeyboard()
 installOverlayBack()
 const windowLayoutReady = isOHOS ? installOHOSWindowInsets() : undefined
