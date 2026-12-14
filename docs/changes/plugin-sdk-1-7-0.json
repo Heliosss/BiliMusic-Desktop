@@ -1,0 +1,7 @@
+{
+  "pr": 195,
+  "kind": "changed",
+  "platforms": ["all"],
+  "summary": "插件 SDK 1.7.0，新增 mcp.registerTool 与 mcp.unregisterTool。",
+  "detail": "插件可以在运行中向宿主 MCP 注册表登记工具及其处理函数，重复注册按名称幂等覆盖，注销后不再出现在工具列表；工具描述符与权限子集在注册时校验。宿主服务与设置页在后续版本接线。"
+}
