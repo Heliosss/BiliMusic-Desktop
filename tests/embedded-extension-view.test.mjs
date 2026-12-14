@@ -210,8 +210,12 @@ test('timeouts invalidate late handles and retry rechecks the plugin session', a
   assert.equal(operations[0].command, 'extension_close_view')
   const session = new PluginSession(first.instance, {contributes: {views: [{id: 'home', title: first.title, presentation: 'page', skeleton: 'grid'}]}}, [])
   let count = 0
+  const openings = []
   globalThis.embeddedViewFixture = async (command, payload) => {
-    if (command === 'extension_open_view') return String(++count)
+    if (command === 'extension_open_view') {
+      openings.push(payload)
+      return String(++count)
+    }
     operations.push({command, payload})
   }
   const open = createApplicationHandlers({})['views.open']
@@ -227,6 +231,9 @@ test('timeouts invalidate late handles and retry rechecks the plugin session', a
   session.stop()
   await assert.rejects(active().retry(), {code: 'cancelled'})
   assert.equal(count, 2)
+  // The skeleton is shown before the native view exists, so every embedded open
+  // carries the click timestamp the host uses as the page timing origin.
+  for (const payload of openings) assert.ok(Number.isFinite(payload.pendingAt) && payload.pendingAt > 0)
 })
 
 test('native layout requests advance the revision through resize, hide and re-entry', async t => {

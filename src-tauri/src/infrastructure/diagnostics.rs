@@ -63,6 +63,7 @@ pub enum Step {
     PluginCapability,
     PluginRender,
     PluginPackageCheck,
+    PluginPageSkeleton,
     PluginPageCreated,
     PluginPageLoaded,
     PluginPagePainted,
@@ -255,6 +256,7 @@ impl Input {
                 | Step::PluginCapability
                 | Step::PluginRender
                 | Step::PluginPackageCheck
+                | Step::PluginPageSkeleton
                 | Step::PluginPageCreated
                 | Step::PluginPageLoaded
                 | Step::PluginPagePainted
@@ -1073,6 +1075,7 @@ mod tests {
     fn plugin_page_stage_steps_reach_the_journal() {
         for step in [
             Step::PluginPackageCheck,
+            Step::PluginPageSkeleton,
             Step::PluginPageCreated,
             Step::PluginPageLoaded,
             Step::PluginPagePainted,

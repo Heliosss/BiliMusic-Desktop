@@ -857,6 +857,18 @@ impl Owner {
         );
     }
 
+    pub(super) fn report_page_skeleton(&self, app: &AppHandle, operation: &str, elapsed: Duration) {
+        diagnostic_event(
+            app,
+            operation,
+            &self.id,
+            &self.version,
+            Step::PluginPageSkeleton,
+            elapsed,
+            None,
+        );
+    }
+
     pub(super) fn report_page_stage(
         &self,
         app: &AppHandle,

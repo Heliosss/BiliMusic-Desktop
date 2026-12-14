@@ -214,7 +214,7 @@ export const commands = {
 	extensionTheme: (pluginId: string, version: string, themeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ThemeView>("extension_theme", { pluginId, version, themeId }, options),
 	extensionCloseView: (instance: string, view: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_close_view", { instance, view }, options),
 	extensionLayoutView: (instance: string, view: string, layout: ViewLayout_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_layout_view", { instance, view, layout }, options),
-	extensionOpenView: (instance: string, id: string, initialState: Value | null, appearance: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_open_view", { instance, id, initialState, appearance }, options),
+	extensionOpenView: (instance: string, id: string, initialState: Value | null, appearance: Value | null, pendingAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_open_view", { instance, id, initialState, appearance, pendingAt }, options),
 	extensionPostView: (instance: string, view: string, event: string, payload: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_post_view", { instance, view, event, payload }, options),
 	extensionViewAppearance: (appearance: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_view_appearance", { appearance }, options),
 	extensionClipboard: (request: string, action: ClipboardAction, kind: ClipboardKind, value: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_clipboard", { request, action, kind, value }, options),
@@ -3019,7 +3019,7 @@ export type SourceTitleContext_Serialize = {
 	chapterContext: boolean,
 };
 
-export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";
+export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-skeleton" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";
 
 export type StorageOperation = StorageOperation_Serialize | StorageOperation_Deserialize;
 

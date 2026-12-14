@@ -449,10 +449,13 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
         const retry = async () => {
           await open(true)
         }
+        // The skeleton is painted before the native view exists; let the host time the
+        // page from the click so skeleton-to-first-frame stays measurable.
+        const pendingAt = embedded ? Date.now() : undefined
         const attach = embedded ? beginEmbeddedView({instance, title: declaration.title, decoration, skeleton: declaration.skeleton, retry}) : undefined
         let view: string
         try {
-          view = await invoke<string>('extension_open_view', {instance, id, initialState, appearance: appearance()})
+          view = await invoke<string>('extension_open_view', {instance, id, initialState, appearance: appearance(), pendingAt})
         } catch (error) {
           attach?.cancel()
           throw error

@@ -1,6 +1,9 @@
 use super::plugin_platform::{Instance, PluginHost, current_account, main_window};
 use crate::{
-    infrastructure::plugins::{ExecutablePlugin, PluginRegistry},
+    infrastructure::{
+        diagnostics::now_ms,
+        plugins::{ExecutablePlugin, PluginRegistry},
+    },
     plugin_runtime::{
         PageAssets, PageBounds, PageCallback, PageHooks, PageMotion, PageRequest, PageStage,
         PageStageCallback, PluginCall, PluginFailure, PluginPage,
@@ -23,6 +26,7 @@ const MAX_PAGES_PER_PLUGIN: usize = 4;
 const MAX_PAGES: usize = 16;
 const MODEL_BYTES: usize = 128 * 1024;
 const APPEARANCE_EVENT: &str = "appearanceChanged";
+const PENDING_MAX_AGE_MS: f64 = 60_000.0;
 
 #[derive(Default)]
 pub(super) struct PluginPages {
@@ -81,6 +85,23 @@ struct PageScope {
 struct PageTiming {
     requested: Instant,
     marks: Mutex<HashMap<PageStage, Instant>>,
+}
+
+/// Converts the frontend's click timestamp (Unix ms) into the page timing origin.
+///
+/// A pending skeleton is shown before `extension_open_view` is invoked, so pages with
+/// one measure every stage from the click instead of from command entry. Missing,
+/// invalid, future, or stale values fall back to command entry.
+fn pending_origin(pending_at: Option<f64>, epoch_ms: f64, now: Instant) -> Option<Instant> {
+    let pending = pending_at?;
+    if !pending.is_finite() || pending <= 0.0 {
+        return None;
+    }
+    let age = epoch_ms - pending;
+    if !(0.0..=PENDING_MAX_AGE_MS).contains(&age) {
+        return None;
+    }
+    Some(now - Duration::from_secs_f64(age / 1000.0))
 }
 
 impl PageTiming {
@@ -667,12 +688,20 @@ pub async fn extension_open_view(
     id: String,
     initial_state: Option<Value>,
     appearance: Option<Value>,
+    pending_at: Option<f64>,
 ) -> Result<String> {
     main_window(&window)?;
     let requested = Instant::now();
+    let pending = pending_origin(pending_at, now_ms() as f64, requested);
+    let origin = pending.unwrap_or(requested);
     let handle = uuid::Uuid::new_v4().to_string();
     let app = window.app_handle();
     let instance = host.page_owner(&instance).await?;
+    if let Some(origin) = pending {
+        instance
+            .owner
+            .report_page_skeleton(app, &handle, origin.elapsed());
+    }
     let checked = Instant::now();
     let plugin = check_instance(app, &instance).await?;
     instance
@@ -756,7 +785,7 @@ pub async fn extension_open_view(
         context: Mutex::new(context),
         page: Mutex::new(None),
         closed: watch::channel(false).0,
-        timing: PageTiming::new(requested),
+        timing: PageTiming::new(origin),
     });
     host.pages.insert(scope.clone())?;
     let captured_app = app.clone();
@@ -1014,6 +1043,18 @@ mod tests {
         assert!(!saved.matches("a", "other", &json!(3)));
         saved.saved -= RESUME_TTL;
         assert!(!saved.matches("a", "browse", &json!(3)));
+    }
+
+    #[test]
+    fn pending_origin_measures_from_the_click_and_ignores_stale_values() {
+        let now = Instant::now();
+        let origin = pending_origin(Some(1_000.0), 1_250.0, now).unwrap();
+        assert_eq!(now - origin, Duration::from_millis(250));
+        assert!(pending_origin(None, 1_250.0, now).is_none());
+        assert!(pending_origin(Some(f64::NAN), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(1_500.0), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(-5.0), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(1_000.0), 1_000.0 + PENDING_MAX_AGE_MS + 1.0, now).is_none());
     }
 
     #[test]

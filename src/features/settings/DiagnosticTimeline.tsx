@@ -35,6 +35,7 @@ const steps: Record<DiagnosticStep, string> = {
   'plugin-capability': '调用宿主接口',
   'plugin-render': '打开插件页面',
   'plugin-package-check': '校验插件包',
+  'plugin-page-skeleton': '页面骨架',
   'plugin-page-created': '创建页面视图',
   'plugin-page-loaded': '页面加载完成',
   'plugin-page-painted': '页面首帧',
