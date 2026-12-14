@@ -1,0 +1,7 @@
+{
+  "pr": 190,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "MCP 本地服务增加访问边界：Bearer 令牌、轮换与撤销、限流和来源校验。",
+  "detail": "每个服务一份随机访问令牌，客户端在 Authorization: Bearer 中携带；缺失或无效返回 401 与 WWW-Authenticate: Bearer realm=\"bmmcp\"。换发令牌立即作废旧令牌，撤销后再次换发前拒绝全部请求。请求按固定窗口限流，默认 60 次/分，超限返回 429 与向上取整的 Retry-After；未通过认证的请求不消耗额度。传输层只接受回环 Host，并拒绝携带 Origin 的浏览器请求。服务绑定与状态机仍归后续条目。"
+}

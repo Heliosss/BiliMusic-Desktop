@@ -39,6 +39,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "i
 tokio-util = { version = "0.7", features = ["io"] }
 url = "2"
 axum = "0.8"
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 uuid = { version = "1", features = ["v4"] }
 quick-xml = "0.42"
 futures-util = "0.3"
