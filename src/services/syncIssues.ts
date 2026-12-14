@@ -8,8 +8,11 @@ export function describeSyncIssue(error: unknown): SyncIssue {
   if (/请(?:先)?登录.*(?:B站|账号)|登录已失效|请重新登录|账号会话已变更/.test(raw)) {
     return issue('account', '请在「我的」中登录用于同步的 B 站账号，然后重试。')
   }
-  if (status === '401' || /凭据|授权失效|授权失败|重新连接|尚未连接同步/.test(raw)) {
-    return issue('connection', '请在连接设置中重新填写坚果云账号和应用密码。')
+  if (status === '401' || /认证失败|授权失效|授权失败/.test(raw)) {
+    return issue('connection', '坚果云认证失败：请勿填写登录密码，需在坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」生成专用「应用密码」，并在连接设置中重新填写。')
+  }
+  if (/凭据|重新连接|尚未连接同步/.test(raw)) {
+    return issue('connection', '请在连接设置中重新填写坚果云账号和应用密码（非登录密码）。')
   }
   if (status === '403' || status === '404' || status === '405' || status?.startsWith('3') || /服务器地址|证书/.test(raw)) {
     return issue('connection', '请检查 WebDAV 地址、访问权限和网络设置，然后重试。')

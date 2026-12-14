@@ -499,6 +499,7 @@ async fn run_download(
     trace.event.cid = u64::try_from(cid).ok();
     trace.event.requested_quality = audio_id;
     let mut stage = Step::Destination;
+    let mut transfer_code: Option<String> = None;
     trace.emit(stage, Outcome::Started, None);
     let operation = async {
         if !valid_bvid(&bvid) || cid <= 0 || track_id != format!("bilibili:{bvid}:{cid}") {
@@ -631,14 +632,14 @@ async fn run_download(
                 .await
                 .map_err(CommandError::provider)?
                 .map_err(CommandError::bilibili)?;
-            let format = download_media_format(&source, requested_audio, export_format)?;
-            let loudness = job
+            let mut format = download_media_format(&source, requested_audio, export_format)?;
+            let mut loudness = job
                 .interrupt(provider.cached_loudness(&bvid, cid))
                 .await
                 .map_err(CommandError::provider)?;
             trace.event.actual_quality = Some(source.quality_id);
             trace.event.codec = Some(source.codecs.clone());
-            let target = directory.join(download_filename(
+            let mut target = directory.join(download_filename(
                 &title,
                 &bvid,
                 cid,
@@ -649,20 +650,65 @@ async fn run_download(
             trace.emit(stage, Outcome::Succeeded, None);
             stage = Step::Transfer;
             trace.emit(stage, Outcome::Started, None);
-            let transfer: Result<i64, Box<dyn std::error::Error + Send + Sync>> = async {
+            let transfer: Result<i64, TransferFailure> = async {
                 let client = reqwest::Client::builder()
+                    .connect_timeout(std::time::Duration::from_secs(10))
                     .timeout(std::time::Duration::from_secs(600))
                     .user_agent("Mozilla/5.0 Resonance/0.1")
-                    .build()?;
+                    .build()
+                    .map_err(|_| TransferFailure {
+                        diagnostic_code: "connection".into(),
+                        http_status: None,
+                        message: "无法初始化下载连接，请重试".into(),
+                    })?;
                 let urls = std::iter::once(source.audio_url)
                     .chain(source.backup_urls)
                     .collect::<Vec<_>>();
-                let (mut response, _) = job
-                    .interrupt(crate::infrastructure::media_proxy::fetch_upstream(
-                        &client, &urls, None,
-                    ))
-                    .await?
-                    .map_err(std::io::Error::other)?;
+                let mut response = match fetch_download_response(&client, &urls, &mut job).await {
+                    Ok(response) => response,
+                    Err(initial_error) if *job.signal.borrow() == DownloadControl::Run => {
+                        provider.invalidate_playback(&bvid, cid).await;
+                        let refreshed = job
+                            .interrupt(provider.playback_source_with_quality(
+                                &bvid,
+                                cid,
+                                requested_audio,
+                            ))
+                            .await
+                            .ok()
+                            .and_then(Result::ok);
+                        if let Some(fresh_source) = refreshed {
+                            if let Ok(fresh_format) =
+                                download_media_format(&fresh_source, requested_audio, export_format)
+                            {
+                                format = fresh_format;
+                                target = directory.join(download_filename(
+                                    &title,
+                                    &bvid,
+                                    cid,
+                                    &format.quality_tag,
+                                    format.extension,
+                                ));
+                                trace.event.actual_quality = Some(fresh_source.quality_id);
+                                trace.event.codec = Some(fresh_source.codecs.clone());
+                                if let Ok(fresh_loudness) =
+                                    job.interrupt(provider.cached_loudness(&bvid, cid)).await
+                                {
+                                    loudness = fresh_loudness;
+                                }
+                                let fresh_urls = std::iter::once(fresh_source.audio_url)
+                                    .chain(fresh_source.backup_urls)
+                                    .collect::<Vec<_>>();
+                                fetch_download_response(&client, &fresh_urls, &mut job).await?
+                            } else {
+                                return Err(initial_error);
+                            }
+                        } else {
+                            return Err(initial_error);
+                        }
+                    }
+                    Err(error) => return Err(error),
+                };
                 trace.event.http = Some(response.status().as_u16());
                 let total = response.content_length().map(|value| value as i64);
                 if let Ok(connection) = database.0.lock()
@@ -671,37 +717,58 @@ async fn run_download(
                 {
                     let _ = DownloadRepository::progress(&connection, &download_id, 0, total);
                 }
-                let mut file = tokio::fs::File::create(&temporary).await?;
+                let mut file = tokio::fs::File::create(&temporary)
+                    .await
+                    .map_err(|error| TransferFailure::from_io(&error))?;
                 let mut received = 0_i64;
                 let mut last_reported = 0_i64;
                 while let Some(chunk) = job
                     .interrupt(response.chunk())
-                    .await?
-                    .map_err(reqwest::Error::without_url)?
+                    .await
+                    .map_err(|_| TransferFailure::interrupted())?
+                    .map_err(|error| TransferFailure::from_stream(&error))?
                 {
-                    file.write_all(&chunk).await?;
+                    file.write_all(&chunk)
+                        .await
+                        .map_err(|error| TransferFailure::from_io(&error))?;
                     received += chunk.len() as i64;
                     if received - last_reported >= 512 * 1024 {
-                        let connection = database
-                            .0
-                            .lock()
-                            .map_err(|_| std::io::Error::other("数据库正忙"))?;
+                        let connection = database.0.lock().map_err(|_| TransferFailure {
+                            diagnostic_code: "database_error".into(),
+                            http_status: None,
+                            message: "数据库正忙，请稍后重试".into(),
+                        })?;
                         if super::account::check_account_session(
                             &connection,
                             &expected_account_session,
                         )
                         .is_err()
                         {
-                            return Err(std::io::Error::other("账号已变更").into());
+                            return Err(TransferFailure {
+                                diagnostic_code: "account_changed".into(),
+                                http_status: None,
+                                message: "账号已变更".into(),
+                            });
                         }
-                        DownloadRepository::progress(&connection, &download_id, received, total)?;
+                        DownloadRepository::progress(&connection, &download_id, received, total)
+                            .map_err(|_| TransferFailure {
+                                diagnostic_code: "database_error".into(),
+                                http_status: None,
+                                message: "保存下载进度失败，请重试".into(),
+                            })?;
                         last_reported = received;
                     }
                 }
                 if received == 0 || total.is_some_and(|total| received != total) {
-                    return Err(std::io::Error::other("音频下载不完整，请重新下载").into());
+                    return Err(TransferFailure {
+                        diagnostic_code: "invalid_length".into(),
+                        http_status: None,
+                        message: "音频下载不完整，请重新下载".into(),
+                    });
                 }
-                file.flush().await?;
+                file.flush()
+                    .await
+                    .map_err(|error| TransferFailure::from_io(&error))?;
                 drop(file);
                 trace.event.bytes = Some(received as u64);
                 if format.extract_flac {
@@ -713,7 +780,17 @@ async fn run_download(
                     received = tokio::task::spawn_blocking(move || {
                         crate::infrastructure::flac_export::export(&input, &output)
                     })
-                    .await?? as i64;
+                    .await
+                    .map_err(|_| TransferFailure {
+                        diagnostic_code: "convert_failed".into(),
+                        http_status: None,
+                        message: "音频格式转换失败，请重试".into(),
+                    })?
+                    .map_err(|_| TransferFailure {
+                        diagnostic_code: "convert_failed".into(),
+                        http_status: None,
+                        message: "音频格式转换失败，请重试".into(),
+                    })? as i64;
                     write_download_tags(&converted, &format, &track, &title, &bvid, cid).await;
                 } else {
                     write_download_tags(&temporary, &format, &track, &title, &bvid, cid).await;
@@ -722,8 +799,16 @@ async fn run_download(
                 Ok(received)
             }
             .await;
-            let received =
-                transfer.map_err(|error| CommandError::provider(format!("下载失败: {error}")))?;
+            let received = match transfer {
+                Ok(received) => received,
+                Err(failure) => {
+                    if let Some(status) = failure.http_status {
+                        trace.event.http = Some(status);
+                    }
+                    transfer_code = Some(failure.diagnostic_code);
+                    return Err(CommandError::provider(failure.message));
+                }
+            };
             let output = if format.extract_flac {
                 &converted
             } else {
@@ -843,12 +928,127 @@ async fn run_download(
                 (Step::Destination, "invalid_input") => "permission_denied",
                 (Step::Convert, _) => "convert_failed",
                 (Step::Export, _) => "export_failed",
-                (Step::Transfer, _) => "transfer_failed",
+                (Step::Transfer, _) => transfer_code.as_deref().unwrap_or("transfer_failed"),
                 (_, code) => code,
             }),
         ),
     }
     operation
+}
+
+#[derive(Debug)]
+struct TransferFailure {
+    diagnostic_code: String,
+    http_status: Option<u16>,
+    message: String,
+}
+
+impl TransferFailure {
+    fn interrupted() -> Self {
+        Self {
+            diagnostic_code: "transfer_failed".into(),
+            http_status: None,
+            message: "下载已中断".into(),
+        }
+    }
+
+    fn from_upstream(error: &crate::infrastructure::media_proxy::UpstreamError) -> Self {
+        if let Some(code) = error.status {
+            let message = match code {
+                403 | 410 => format!("音频链接已失效或被服务器拒绝（{code}），请重试"),
+                404 => "未找到音频资源（404），视频可能已下架".into(),
+                412 | 429 => format!("音频请求过于频繁（{code}），请稍后重试"),
+                500..=599 => format!("音频服务器暂时不可用（{code}），请稍后重试"),
+                _ => format!("音频服务器返回异常（{code}），请重试"),
+            };
+            return Self {
+                diagnostic_code: format!("http:{code}"),
+                http_status: Some(code),
+                message,
+            };
+        }
+        if error.timed_out {
+            Self {
+                diagnostic_code: "source_timeout".into(),
+                http_status: None,
+                message: "下载连接超时，请检查网络后重试".into(),
+            }
+        } else {
+            Self {
+                diagnostic_code: "connection".into(),
+                http_status: None,
+                message: "无法连接音频服务器，请检查网络后重试".into(),
+            }
+        }
+    }
+
+    fn from_io(error: &std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::StorageFull => Self {
+                diagnostic_code: "storage_full".into(),
+                http_status: None,
+                message: "设备存储空间不足，请清理后重试".into(),
+            },
+            std::io::ErrorKind::PermissionDenied => Self {
+                diagnostic_code: "permission_denied".into(),
+                http_status: None,
+                message: "没有写入下载目录的权限，请重新选择目录".into(),
+            },
+            _ => Self {
+                diagnostic_code: "write_failed".into(),
+                http_status: None,
+                message: "保存下载文件失败，请检查存储空间后重试".into(),
+            },
+        }
+    }
+
+    fn from_stream(error: &reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self {
+                diagnostic_code: "source_timeout".into(),
+                http_status: None,
+                message: "下载连接超时，请检查网络后重试".into(),
+            }
+        } else {
+            Self {
+                diagnostic_code: "transfer_failed".into(),
+                http_status: None,
+                message: "音频传输中断，请检查网络后重试".into(),
+            }
+        }
+    }
+}
+
+async fn fetch_download_response(
+    client: &reqwest::Client,
+    urls: &[String],
+    job: &mut ActiveDownload<'_>,
+) -> Result<reqwest::Response, TransferFailure> {
+    let first = job
+        .interrupt(crate::infrastructure::media_proxy::fetch_upstream_detailed(
+            client, urls, None,
+        ))
+        .await
+        .map_err(|_| TransferFailure::interrupted())?;
+    match first {
+        Ok((response, _)) => Ok(response),
+        Err(error) if matches!(error.status, Some(403 | 416)) => {
+            let full_range = reqwest::header::HeaderValue::from_static("bytes=0-");
+            let ranged = job
+                .interrupt(crate::infrastructure::media_proxy::fetch_upstream_detailed(
+                    client,
+                    urls,
+                    Some(&full_range),
+                ))
+                .await
+                .map_err(|_| TransferFailure::interrupted())?;
+            match ranged {
+                Ok((response, _)) => Ok(response),
+                Err(ranged_error) => Err(TransferFailure::from_upstream(&ranged_error)),
+            }
+        }
+        Err(error) => Err(TransferFailure::from_upstream(&error)),
+    }
 }
 
 fn remove_unfinished(connection: &rusqlite::Connection, id: &str) -> Result<(), CommandError> {
@@ -1294,6 +1494,86 @@ mod tests {
             download_media_format(&source(30280, "audio/mp4", "mp4a.40.2"), 30280, "auto").unwrap();
         assert_eq!(aac.extension, "m4a");
         assert!(!aac.embedded_flac);
+    }
+
+    #[test]
+    fn transfer_failures_preserve_http_status_and_readable_messages() {
+        use super::TransferFailure;
+        use crate::infrastructure::media_proxy::UpstreamError;
+
+        let forbidden = TransferFailure::from_upstream(&UpstreamError {
+            status: Some(403),
+            timed_out: false,
+            message: "媒体服务器返回 403".into(),
+        });
+        assert_eq!(forbidden.diagnostic_code, "http:403");
+        assert_eq!(forbidden.http_status, Some(403));
+        assert!(forbidden.message.contains("403"));
+        assert!(!forbidden.message.starts_with("下载失败:"));
+
+        let timeout = TransferFailure::from_upstream(&UpstreamError {
+            status: None,
+            timed_out: true,
+            message: "媒体服务器连接超时".into(),
+        });
+        assert_eq!(timeout.diagnostic_code, "source_timeout");
+        assert_eq!(timeout.http_status, None);
+        assert!(timeout.message.contains("超时"));
+
+        let connect = TransferFailure::from_upstream(&UpstreamError {
+            status: None,
+            timed_out: false,
+            message: "媒体服务器连接失败".into(),
+        });
+        assert_eq!(connect.diagnostic_code, "connection");
+        assert_eq!(connect.http_status, None);
+        assert!(connect.message.contains("无法连接"));
+    }
+
+    #[tokio::test]
+    async fn fetch_download_response_falls_back_to_range_and_reports_http_status() {
+        use axum::{Router, http::HeaderMap, http::StatusCode, routing::get};
+        use tokio::net::TcpListener;
+
+        let app = Router::new()
+            .route(
+                "/range-only",
+                get(|headers: HeaderMap| async move {
+                    if headers.contains_key(axum::http::header::RANGE) {
+                        (StatusCode::PARTIAL_CONTENT, "audio-bytes")
+                    } else {
+                        (StatusCode::FORBIDDEN, "")
+                    }
+                }),
+            )
+            .route("/forbidden", get(|| async { StatusCode::FORBIDDEN }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let active = super::ActiveDownloads::default();
+        let (_sender, signal) = tokio::sync::watch::channel(super::DownloadControl::Run);
+        let mut job = super::ActiveDownload {
+            active: &active,
+            key: ("test".into(), "1".into()),
+            signal,
+        };
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        let ranged =
+            super::fetch_download_response(&client, &[format!("{base}/range-only")], &mut job)
+                .await
+                .unwrap();
+        assert_eq!(ranged.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+        assert_eq!(ranged.bytes().await.unwrap().as_ref(), b"audio-bytes");
+
+        let err = super::fetch_download_response(&client, &[format!("{base}/forbidden")], &mut job)
+            .await
+            .unwrap_err();
+        assert_eq!(err.http_status, Some(403));
+        assert_eq!(err.diagnostic_code, "http:403");
+        assert!(err.message.contains("403"));
+        server.abort();
     }
 }
 

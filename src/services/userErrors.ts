@@ -36,7 +36,7 @@ export function syncErrorMessage(error: unknown): string {
     return operation && !reason.startsWith(`${operation}失败：`) ? `${operation}失败：${reason}` : reason
   }
   const reasons: Record<string, string> = {
-    '401': '授权失败，请使用坚果云应用密码重新连接',
+    '401': '坚果云认证失败：请勿填写登录密码，请在坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」中生成专用「应用密码」，并核对坚果云账号后重新连接',
     '403': '坚果云拒绝访问，请检查目录权限、账户状态及流量限制',
     '404': '找不到同步位置，请检查服务器地址及云端目录',
     '405': '服务器不允许此同步操作，请检查 WebDAV 地址与代理设置',

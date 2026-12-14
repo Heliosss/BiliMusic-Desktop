@@ -7,7 +7,9 @@ pub(super) const MAX_OBJECT_BYTES: usize = 12 * 1024 * 1024;
 
 fn status_error(status: reqwest::StatusCode, operation: &str) -> String {
     let reason = match status.as_u16() {
-        401 => "同步授权失效（HTTP 401），请使用坚果云应用密码重新连接（已停止自动重试）",
+        401 => {
+            "坚果云认证失败（HTTP 401）：请勿填写坚果云登录密码，请在坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」中生成专用「应用密码」后重新连接（已停止自动重试）"
+        }
         403 => "坚果云拒绝访问（HTTP 403），请检查账号权限、服务器目录及服务限制",
         409 => "坚果云目录冲突（HTTP 409），请检查服务器地址是否指向已存在的文件夹",
         429 => "坚果云请求过于频繁（HTTP 429），请稍后重试",
