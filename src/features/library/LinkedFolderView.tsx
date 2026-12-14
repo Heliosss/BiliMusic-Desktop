@@ -281,8 +281,9 @@ function LinkedVideoRow({
   const canExpand = !unavailable && (multiple || (selecting && (!pages || expanded)))
   const playVideo = async () => {
     if (unavailable) return
+    const linkedSource = {kind: 'season' as const, title, origin: 'linked-favorite' as const, playlistKey: `linkedFolder:${folderId}`}
     if (offline.offline) {
-      await usePlayerStore.getState().playFromList(queue, entry.id, {kind: 'season', title, origin: 'linked-favorite'})
+      await usePlayerStore.getState().playFromList(queue, entry.id, linkedSource)
       return
     }
     const detail = await getVideoParts(video.bvid)
@@ -290,7 +291,7 @@ function LinkedVideoRow({
       const track = toTrack(detail, part)
       return applyLinkedTrackOverrides(track, partOverrides.get(track.id))
     })
-    if (tracks[0]) await usePlayerStore.getState().playFromList(seasonPlaybackQueue(queue, tracks[0], tracks), tracks[0].id, {kind: 'season', title, origin: 'linked-favorite'})
+    if (tracks[0]) await usePlayerStore.getState().playFromList(seasonPlaybackQueue(queue, tracks[0], tracks), tracks[0].id, linkedSource)
   }
   const [playError, setPlayError] = useState('')
   const play = () => void playVideo().catch(error => setPlayError(commandErrorMessage(error)))
@@ -382,5 +383,5 @@ function LinkedVideoParts({folderId, bvid, partOverrides, queue, title}: {readon
     const track = toTrack(video, part)
     return applyLinkedTrackOverrides(track, partOverrides.get(track.id))
   })
-  return <VideoPartsList savedContainer locateCurrent linkedFolderId={folderId} queueSource={{kind: 'season', title, origin: 'linked-favorite'}} playbackTracks={seasonPlaybackQueue(queue, tracks[0], tracks)} tracks={tracks} />
+  return <VideoPartsList savedContainer locateCurrent linkedFolderId={folderId} queueSource={{kind: 'season', title, origin: 'linked-favorite', playlistKey: `linkedFolder:${folderId}`}} playbackTracks={seasonPlaybackQueue(queue, tracks[0], tracks)} tracks={tracks} />
 }

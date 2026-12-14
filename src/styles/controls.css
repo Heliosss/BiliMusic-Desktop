@@ -745,6 +745,93 @@
 .sleep-timer-settings .sleep-timer-cancel:hover:not(:disabled) {
   background: color-mix(in srgb, var(--brand-accent) 18%, transparent);
 }
+.track-trim-dialog .track-trim-subtitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 2px 0 14px;
+  color: var(--muted);
+  font-size: var(--text-13);
+}
+.track-trim-dialog .track-trim-subtitle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.track-trim-dialog .track-trim-subtitle > small {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.track-trim-preview {
+  margin-bottom: 16px;
+}
+.track-trim-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.track-trim-active {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--cyan);
+}
+.track-trim-range {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+}
+.track-trim-row {
+  margin-bottom: 14px;
+}
+.track-trim-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.track-trim-dialog .track-trim-row-head label {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-14);
+  font-weight: 500;
+}
+.track-trim-dialog .track-trim-capture {
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--cyan);
+  font-size: var(--text-12);
+  font-weight: 500;
+}
+.track-trim-dialog .track-trim-capture:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.track-trim-row-control {
+  display: flex;
+  align-items: center;
+}
+.track-trim-unit {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: var(--text-13);
+}
+.track-trim-dialog .track-trim-footer {
+  margin-top: 16px;
+}
+.track-trim-dialog .track-trim-footer > button + button {
+  margin-left: 8px;
+}
 
 :root[data-theme="light"] .collection-primary {
   color: var(--extension-accent-foreground, var(--on-accent));

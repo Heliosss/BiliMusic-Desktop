@@ -193,13 +193,14 @@ test('playlist row playback keeps the full sorted queue during search', t => {
   fireEvent.keyDown(copy, {key: 'Enter'})
   fireEvent.doubleClick(row)
   const sorted = [tracks[2], tracks[1], tracks[0]]
+  const expectedSource = {kind: 'playlist', title: playlist.name, playlistKey: `playlist:${playlist.id}`}
   assert.deepEqual(
     playFromList.mock.calls.map(call => call.arguments),
-    Array.from({length: 4}, () => [sorted, tracks[1].id])
+    Array.from({length: 4}, () => [sorted, tracks[1].id, expectedSource])
   )
 
   fireEvent.contextMenu(row)
   assert.deepEqual(useTrackActions.getState().menu.tracks, sorted)
   fireEvent.click(view.getByRole('button', {name: '播放搜索结果'}))
-  assert.deepEqual(playAll.mock.calls[0].arguments, [[tracks[1]]])
+  assert.deepEqual(playAll.mock.calls[0].arguments, [[tracks[1]], expectedSource])
 })

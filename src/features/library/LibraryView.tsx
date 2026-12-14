@@ -16,6 +16,7 @@ import {createPortal} from 'react-dom'
 import type {Playlist} from '../../domain/library'
 import {playlistTrackTitle, sortPlaylistTracks, sortTracks} from '../../services/listOrdering'
 import {playlistEntity} from '../../services/listPreferences'
+import {resolvePlaylistResume, usePlaylistProgress} from '../../services/playlistProgress'
 import {hydrateSourceTitles} from '../player/sourceTitles'
 import {hydrateVisibleTracks} from '../sync/librarySync'
 import {ActionMenu} from '../../shared/ActionMenu'
@@ -105,8 +106,10 @@ export function LibraryView({
   const currentId = usePlayerStore(state => state.current?.id)
   const grid = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
-  const playLabel = filter.trim() ? '播放搜索结果' : '播放全部'
-  const sortEntity = playlist ? playlistEntity(playlist) : 'view:saved'
+  const playlistKey = playlist ? playlistEntity(playlist) : undefined
+  const sortEntity = playlistKey ?? 'view:saved'
+  const playlistSource = useMemo(() => (playlist && playlistKey ? {kind: 'playlist' as const, title: playlist.name, playlistKey} : undefined), [playlist, playlistKey])
+  const savedProgress = usePlaylistProgress(state => (playlistKey ? state.entries[playlistKey] : undefined))
   const listSort = useListSort(sortEntity)
   const isFavorites = playlist?.id === FAVORITES_PLAYLIST_ID
   const editable = canEditPlaylistTracks(playlist)
@@ -121,6 +124,15 @@ export function LibraryView({
       return matchesTrackSearch(track, filter) || Boolean(song && `${song.title} ${song.artists.join(' ')} ${song.album || ''}`.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
     })
   }, [sortedTracks, imported.byTrack, filter])
+  const resumeTrack = useMemo(() => {
+    if (filter.trim() || !playlist) return undefined
+    return resolvePlaylistResume(visibleTracks, savedProgress, track => !offlineUnavailable(track, offline))
+  }, [filter, playlist, visibleTracks, savedProgress, offline])
+  let playLabel = '播放全部'
+  if (filter.trim()) playLabel = '播放搜索结果'
+  else if (resumeTrack) playLabel = '继续播放'
+  const playTitle = resumeTrack ? `继续播放 · ${resumeTrack.title}` : playLabel
+  const playVisible = () => (resumeTrack ? play(visibleTracks, resumeTrack.id, playlistSource) : playAll(visibleTracks, playlistSource))
   useListReveal(grid, loadingTracks, visibleTracks.length > 0, active)
   const selection = useTrackSelection(visibleTracks)
   useEffect(() => {
@@ -243,7 +255,7 @@ export function LibraryView({
         >
           <div className={`library-list-toolbar${compact ? ' library-list-toolbar-compact' : ''}`}>
             <div className="collection-actions">
-              <button className="collection-primary" aria-label={playLabel} title={playLabel} disabled={!visibleTracks.some(track => !offlineUnavailable(track, offline))} onClick={() => void playAll(visibleTracks)}>
+              <button className="collection-primary" aria-label={playTitle} title={playTitle} disabled={!visibleTracks.some(track => !offlineUnavailable(track, offline))} onClick={() => void playVisible()}>
                 <Play size={16} />
                 <span>{playLabel}</span>
               </button>
@@ -274,8 +286,9 @@ export function LibraryView({
                   listActions={
                     compact
                       ? {
+                          playLabel,
                           play: () => {
-                            void playAll(visibleTracks)
+                            void playVisible()
                           },
                           playNext: () => playNext(visibleTracks),
                           disabled: !visibleTracks.length
@@ -359,7 +372,7 @@ export function LibraryView({
                     if (selection.selecting || unavailable || (event.target as Element).closest('button, a, input, label, [role="button"]')) {
                       return
                     }
-                    void play(sortedTracks, track.id)
+                    void play(sortedTracks, track.id, playlistSource)
                   }}
                   onContextMenu={event => {
                     if (!selection.selecting && !organizer.editing) showTrackMenu(event, track, playlist?.id, sortedTracks, rowActions)
@@ -368,7 +381,7 @@ export function LibraryView({
                   <button
                     className="library-art"
                     disabled={unavailable && !selection.selecting}
-                    onClick={() => (selection.selecting ? selection.toggle(track.id) : void play(sortedTracks, track.id))}
+                    onClick={() => (selection.selecting ? selection.toggle(track.id) : void play(sortedTracks, track.id, playlistSource))}
                     aria-label={`${selection.selecting ? '选择' : '播放'} ${track.title}`}
                     aria-pressed={selection.selecting ? selection.ids.has(track.id) : undefined}
                   >
@@ -387,12 +400,12 @@ export function LibraryView({
                     tabIndex={selection.selecting || unavailable ? undefined : 0}
                     onClick={() => {
                       if (selection.selecting) selection.toggle(track.id)
-                      else if (!unavailable) void play(sortedTracks, track.id)
+                      else if (!unavailable) void play(sortedTracks, track.id, playlistSource)
                     }}
                     onKeyDown={event => {
                       if (!unavailable && !selection.selecting && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()
-                        void play(sortedTracks, track.id)
+                        void play(sortedTracks, track.id, playlistSource)
                       }
                     }}
                   >

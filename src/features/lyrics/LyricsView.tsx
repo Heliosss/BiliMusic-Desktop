@@ -25,6 +25,7 @@ import {touchDirection, type TouchDirection} from '../../shared/touchDirection'
 import {listen} from '@tauri-apps/api/event'
 import {useCompactLayout, useTabletWidth} from '../../shared/useCompactLayout'
 import {SleepTimerEntry} from '../player/SleepTimer'
+import {TrackTrimDialog, TrackTrimEntry} from '../player/TrackTrimDialog'
 import {SeasonBrowser} from '../collections/SeasonBrowser'
 import {seasonCollection} from '../../services/mediaSources'
 import type {Collection} from '../../services/collections'
@@ -161,6 +162,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
     return saved === 'translation' || saved === 'romanization' ? saved : 'off'
   })
   const [chooserOpen, setChooserOpen] = useState(false)
+  const [trimOpen, setTrimOpen] = useState(false)
   const [chapterEditor, setChapterEditor] = useState<{model: PlaybackChapters; index: number}>()
   const chapter = chapters.song
   const activeChapterIndex = chapters.duration > 0 && chapters.songLibrary?.query?.data && chapters.activeIndex >= 0 ? chapters.activeIndex : -1
@@ -1022,6 +1024,13 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
                       onOpenSleepTimer()
                     }}
                   />
+                  <TrackTrimEntry
+                    track={current}
+                    onOpen={() => {
+                      close()
+                      setTrimOpen(true)
+                    }}
+                  />
                   {compact && isMobile && !dockLyrics && bvid && (
                     <button className="lyrics-subtitle-menu-item" type="button" role="switch" aria-checked={subtitles.active} onClick={toggleSubtitles}>
                       <AiSubtitleIcon active={subtitles.active} busy={subtitles.busy} manual={!subtitles.choice?.ai} />
@@ -1439,6 +1448,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
           onClose={() => setChapterEditor(undefined)}
         />
       )}
+      {open && trimOpen && <TrackTrimDialog key={current.id} track={current} onClose={() => setTrimOpen(false)} />}
       {open && chooserOpen && <TrackLyricsDialog key={current.id} track={current} stored={stored} onClose={() => setChooserOpen(false)} onSaved={subtitles.clearOverride} />}
       {open && rateOpen && <MobilePlaybackRate onClose={() => setRateOpen(false)} />}
       {open && seasonOpen && season && <SeasonBrowser locateCurrent summary={season} onClose={() => setSeasonOpen(false)} />}

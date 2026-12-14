@@ -31,6 +31,7 @@ import {ArrowLeft, Check, ChevronRight, Folder, Heart, History, Link2, ListCheck
 import type {Track} from '../domain/track'
 import {DownloadListButton, type LinkedTrackActions} from './TrackActions'
 import {playlistContext, collectionContext} from './playbackContext'
+import {resolvePlaylistResume, usePlaylistProgress} from '../services/playlistProgress'
 import {Artwork} from '../shared/Artwork'
 import {CreatorFolderArtwork} from '../features/collections/CreatorFolderArtwork'
 import {CreatorFolderStyleEditor, creatorFolderStyleTitle} from '../features/collections/CreatorFolderStyleEditor'
@@ -571,7 +572,11 @@ export function LargePlaylist({
     organizer.cancel()
     setReplaceTrack(undefined)
   }, [playlist.id])
-  const source = playlistContext(playlist.name, Boolean(linked))
+  const source = playlistContext(playlist.name, Boolean(linked), entity)
+  const savedProgress = usePlaylistProgress(state => state.entries[entity])
+  const canPlayTrack = (track: Track) => !offlineUnavailable(track, offline) && (offline.offline || !track.sourceExpired)
+  const resumeTrack = filter.trim() ? undefined : resolvePlaylistResume(tracks, savedProgress, canPlayTrack, Boolean(linked))
+  const primaryPlayLabel = resumeTrack ? '继续播放' : '播放全部'
   const selection = useTrackSelection(tracks)
   const actions = useListSelectionFocus(selection.selecting, 'playlist-multiselect')
   const current = usePlayerStore(state => state.current)
@@ -643,9 +648,16 @@ export function LargePlaylist({
                 </button>
               )}
               <DownloadListButton tracks={tracks} />
-              <button className="large-primary" disabled={!tracks.some(track => !offlineUnavailable(track, offline) && (offline.offline || !track.sourceExpired))} onClick={() => void usePlayerStore.getState().playFromList(tracks, tracks[0].id, source)}>
+              <button
+                className="large-primary"
+                disabled={!tracks.some(canPlayTrack)}
+                onClick={() => {
+                  const target = resumeTrack ?? tracks.find(canPlayTrack) ?? tracks[0]
+                  if (target) void usePlayerStore.getState().playFromList(tracks, target.id, source)
+                }}
+              >
                 <Play />
-                播放全部
+                {primaryPlayLabel}
               </button>
             </>
           )}

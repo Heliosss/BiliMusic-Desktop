@@ -5,6 +5,8 @@ import {accountEpoch} from '../../services/accountScope'
 import {commandErrorMessage, deletePlaylist, listPlaylistTracks, renamePlaylist, unlinkBiliFolder} from '../../services/desktopApi'
 import type {Playlist} from '../../domain/library'
 import {linkedFolderKey, reloadLinkedFolder} from '../../services/linkedFolders'
+import {playlistEntity} from '../../services/listPreferences'
+import {clearPlaylistProgress, resolvePlaylistResume, usePlaylistProgress} from '../../services/playlistProgress'
 import {ActionMenu} from '../../shared/ActionMenu'
 import {CollectionDialog} from '../../shared/CollectionDialog'
 import type {MenuPosition} from '../../shared/useRowContextMenu'
@@ -25,7 +27,7 @@ export function PlaylistMenu({
   disabled
 }: {
   readonly playlist: Playlist
-  readonly listActions?: {play: () => void; playNext: () => void; disabled: boolean}
+  readonly listActions?: {playLabel?: string; play: () => void; playNext: () => void; disabled: boolean}
   readonly onOpen?: () => void
   readonly onRemoved?: () => void
   readonly onRefresh?: () => Promise<unknown>
@@ -41,6 +43,8 @@ export function PlaylistMenu({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const folderId = playlist.biliFolderId
+  const playlistKey = playlistEntity(playlist)
+  const savedProgress = usePlaylistProgress(state => state.entries[playlistKey])
   const label = '歌单'
   const title = action === 'rename' ? '重命名歌单' : action === 'unlink' ? '解除关联' : '删除歌单'
   const prepare = (next: typeof action) => {
@@ -65,8 +69,14 @@ export function PlaylistMenu({
       const tracks = await listPlaylistTracks(playlist.id)
       if (epoch !== accountEpoch()) return
       const player = usePlayerStore.getState()
-      if (queueNext) player.playNext(tracks)
-      else await player.playAll(tracks)
+      if (queueNext) {
+        player.playNext(tracks)
+        return
+      }
+      const source = {kind: 'playlist' as const, title: playlist.name, playlistKey}
+      const resumeTrack = resolvePlaylistResume(tracks, savedProgress)
+      if (resumeTrack) await player.playFromList(tracks, resumeTrack.id, source)
+      else await player.playAll(tracks, source)
     })
   return (
     <>
@@ -123,7 +133,7 @@ export function PlaylistMenu({
                   }}
                 >
                   <Play size={16} />
-                  播放全部
+                  {listActions?.playLabel ?? '播放全部'}
                 </button>
                 <button
                   role="menuitem"
@@ -219,7 +229,10 @@ export function PlaylistMenu({
                 if (epoch !== accountEpoch()) return
                 if (folderId) client.setQueryData(linkedFolderKey(folderId), null)
                 setAction(undefined)
-                if (action !== 'rename') onRemoved?.()
+                if (action !== 'rename') {
+                  clearPlaylistProgress(playlistKey)
+                  onRemoved?.()
+                }
                 await Promise.all(['playlists', 'library', 'home-recent'].map(key => client.invalidateQueries({queryKey: [key]})))
               })
             }}
