@@ -14,9 +14,11 @@ const {StandardView} = await loadComponent('src/features/plugins/StandardView.ts
   './standardPages': {useStandardPages: () => [], isDetailHeader: () => false},
   './ContentList': {ContentList: () => null},
   '../../shared/ActionMenu': {ActionMenu: () => null},
+  '../../shared/ListBackToTop': {ListBackToTop: () => null},
   '../../shared/ListSkeleton': {ListSkeleton: () => null},
   '../../shared/Artwork': {Artwork: () => null},
   '../../shared/icons': {ResourceIcon: () => null},
+  '../../shared/useStickyState': {useStickyState: () => false},
   './standard.module.css': {__esModule: true, default: new Proxy({}, {get: (_, name) => String(name)})}
 })
 

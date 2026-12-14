@@ -1,11 +1,102 @@
-import {Activity, memo, useCallback, useSyncExternalStore, useRef, useLayoutEffect, type CSSProperties} from 'react'
+import {Activity, memo, useCallback, useSyncExternalStore, useRef, useLayoutEffect, useState, type CSSProperties} from 'react'
 import {ActionMenu} from '../../shared/ActionMenu'
+import {ListBackToTop} from '../../shared/ListBackToTop'
 import {ListSkeleton} from '../../shared/ListSkeleton'
 import {Artwork} from '../../shared/Artwork'
 import {ResourceIcon} from '../../shared/icons'
+import {useStickyState} from '../../shared/useStickyState'
 import {isDetailHeader, useStandardPages, type StandardPage} from './standardPages'
 import {ContentList} from './ContentList'
 import css from './standard.module.css'
+
+function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: string; lines?: number}>) {
+  const textRef = useRef<HTMLSpanElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [overflow, setOverflow] = useState(false)
+  const [prevValue, setPrevValue] = useState(value)
+  if (prevValue !== value) {
+    setPrevValue(value)
+    setExpanded(false)
+  }
+  const collapsible = typeof lines === 'number' && lines >= 2
+  useLayoutEffect(() => {
+    const node = textRef.current
+    if (!collapsible || !node) {
+      setOverflow(false)
+      return
+    }
+    const measure = () => {
+      if (expanded) return
+      setOverflow(node.scrollHeight > node.clientHeight + 2)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [collapsible, expanded, lines, value])
+  if (!collapsible) {
+    return (
+      <span className={css.text} data-tone={tone} style={{'--standard-lines': lines} as CSSProperties}>
+        {value}
+      </span>
+    )
+  }
+  return (
+    <span className={css.expandable}>
+      <span ref={textRef} className={css.text} data-tone={tone} data-expanded={expanded || undefined} style={{'--standard-lines': expanded ? 'unset' : lines} as CSSProperties}>
+        {value}
+      </span>
+      {(overflow || expanded) && (
+        <button type="button" className={css.expandToggle} aria-expanded={expanded} onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(current => !current)}>
+          {expanded ? '收起' : '展开'}
+        </button>
+      )}
+    </span>
+  )
+}
+
+function StandardInput({page, id, focus, props}: Readonly<{page: StandardPage; id: number; focus: string; props: {label: string; value: string; placeholder?: string; disabled?: boolean; labelPosition?: 'hidden' | 'above'}}>) {
+  const key = page.inputKey(id, props.label)
+  const above = props.labelPosition === 'above'
+  const inputRef = useRef<HTMLInputElement>(null)
+  const lastProp = useRef(props.value)
+  useLayoutEffect(() => {
+    if (lastProp.current === props.value) return
+    lastProp.current = props.value
+    if (inputRef.current && inputRef.current.value !== props.value) {
+      inputRef.current.value = props.value
+    }
+    page.memory.input.set(key, props.value)
+  }, [key, page.memory.input, props.value])
+  const emit = (event: string, data?: unknown) => void page.event(id, event, data)
+  const input = (
+    <input
+      ref={inputRef}
+      className={css.input}
+      data-material-role="control"
+      aria-label={above ? undefined : props.label}
+      data-focus={focus}
+      disabled={props.disabled}
+      placeholder={props.placeholder}
+      defaultValue={page.memory.input.get(key) ?? props.value}
+      onChange={event => {
+        page.memory.input.set(key, event.target.value)
+        emit('input', event.target.value)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) emit('submit', event.currentTarget.value)
+      }}
+    />
+  )
+  if (!above) return input
+  return (
+    <label className={css.field}>
+      <span className={css.fieldLabel}>{props.label}</span>
+      {input}
+    </label>
+  )
+}
 
 type Target = {page: StandardPage; id: number}
 function Frame({page, id}: Readonly<Target>) {
@@ -39,11 +130,7 @@ function Frame({page, id}: Readonly<Target>) {
       )
     }
     case 'Text':
-      return (
-        <span className={css.text} data-tone={value.props.tone} style={{'--standard-lines': value.props.lines} as CSSProperties}>
-          {value.props.value}
-        </span>
-      )
+      return <ExpandableText value={value.props.value} tone={value.props.tone} lines={value.props.lines} />
     case 'Button':
       return (
         <button type="button" data-material-role={value.props.tone === 'secondary' ? 'control' : undefined} className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>
@@ -51,35 +138,8 @@ function Frame({page, id}: Readonly<Target>) {
           {value.props.label}
         </button>
       )
-    case 'Input': {
-      const key = page.inputKey(id, value.props.label)
-      const above = value.props.labelPosition === 'above'
-      const input = (
-        <input
-          className={css.input}
-          data-material-role="control"
-          aria-label={above ? undefined : value.props.label}
-          data-focus={focus}
-          disabled={value.props.disabled}
-          placeholder={value.props.placeholder}
-          defaultValue={page.memory.input.get(key) ?? value.props.value}
-          onChange={event => {
-            page.memory.input.set(key, event.target.value)
-            emit('input', event.target.value)
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) emit('submit', event.currentTarget.value)
-          }}
-        />
-      )
-      if (!above) return input
-      return (
-        <label className={css.field}>
-          <span className={css.fieldLabel}>{value.props.label}</span>
-          {input}
-        </label>
-      )
-    }
+    case 'Input':
+      return <StandardInput page={page} id={id} focus={focus} props={value.props} />
     case 'Tabs':
       return (
         <div role="group" className={css.tabs} data-material-role="surface" data-surface="group" data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>
@@ -156,10 +216,32 @@ function Skeleton({variant, rows}: Readonly<{variant?: string; rows?: number}>) 
   )
 }
 
-export function StandardView({page}: Readonly<{page: StandardPage}>) {
+function stickyLeadCount(tree: StandardPage['runtime']['tree'], roots: readonly number[], detail: boolean): number {
+  if (detail || roots.length < 2) return 0
+  let count = 0
+  let hasTabs = false
+  while (count < roots.length) {
+    const model = tree.model(roots[count])
+    if (!model) break
+    if (model.component === 'Tabs') {
+      hasTabs = true
+      count++
+      continue
+    }
+    if (model.component === 'Input' || (model.component === 'Stack' && model.props.direction === 'row')) {
+      count++
+      continue
+    }
+    break
+  }
+  return hasTabs && count < roots.length ? count : 0
+}
+
+export function StandardView({page, active = true}: Readonly<{page: StandardPage; active?: boolean}>) {
   const tree = page.runtime.tree
   const {loading, error, route} = page.status()
   const host = useRef<HTMLDivElement>(null)
+  const stickyRef = useRef<HTMLDivElement>(null)
   const roots = useSyncExternalStore(
     useCallback(fn => tree.subscribe(0, fn), [tree]),
     () => tree.roots
@@ -170,6 +252,10 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
     useCallback(fn => (nested ? tree.subscribe('commit', fn) : () => {}), [tree, nested]),
     () => isDetailHeader(tree, nested)
   )
+  const stickyCount = stickyLeadCount(tree, roots, detail)
+  useStickyState(stickyRef, active && stickyCount > 0)
+  const stickyRoots = stickyCount > 0 ? roots.slice(0, stickyCount) : []
+  const bodyRoots = stickyCount > 0 ? roots.slice(stickyCount) : roots
   useLayoutEffect(() => {
     const target = host.current
     if (!target) return
@@ -205,9 +291,17 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
         </div>
       )}
       {'directory' in page.declaration && <ContentList page={page} id={0} model={{component: 'TrackList', props: {snapshot: page.declaration.directory, ranked: page.declaration.ranked}}} />}
-      {roots.map(id => (
+      {stickyRoots.length > 0 && (
+        <div ref={stickyRef} className={'standard-sticky-header ' + css.stickyHeader}>
+          {stickyRoots.map(id => (
+            <NodeView key={route + '-' + id} page={page} id={id} />
+          ))}
+        </div>
+      )}
+      {bodyRoots.map(id => (
         <NodeView key={route + '-' + id} page={page} id={id} />
       ))}
+      {active && !loading && (roots.length > 0 || 'directory' in page.declaration) && <ListBackToTop />}
     </div>
   )
 }
@@ -215,7 +309,7 @@ export function StandardOutlet({current}: Readonly<{current?: string}>) {
   const pages = useStandardPages(state => state.pages)
   return pages.map(page => (
     <Activity key={page.id} mode={page.id === current ? 'visible' : 'hidden'}>
-      <StandardView page={page} />
+      <StandardView page={page} active={page.id === current} />
     </Activity>
   ))
 }
