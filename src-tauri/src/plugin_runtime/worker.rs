@@ -7,7 +7,7 @@ use rquickjs::context::MultiWith;
 use rquickjs::{
     Context, Ctx, Error, Function, Module, Promise, Runtime, Value as JsValue,
     function::Func,
-    loader::{Loader, Resolver},
+    loader::{ImportAttributes, Loader, Resolver},
     module::Declared,
 };
 use serde_json::Value;
@@ -44,6 +44,7 @@ impl Resolver for BuiltinModules {
         _ctx: &Ctx<'js>,
         base: &str,
         name: &str,
+        _attributes: Option<ImportAttributes<'js>>,
     ) -> rquickjs::Result<String> {
         match (base, name) {
             (BOOT | ENTRY, "@bilimusic/plugin-sdk") => Ok(SDK.to_owned()),
@@ -60,7 +61,12 @@ impl Resolver for BuiltinModules {
 }
 
 impl Loader for BuiltinModules {
-    fn load<'js>(&mut self, ctx: &Ctx<'js>, name: &str) -> rquickjs::Result<Module<'js, Declared>> {
+    fn load<'js>(
+        &mut self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        _attributes: Option<ImportAttributes<'js>>,
+    ) -> rquickjs::Result<Module<'js, Declared>> {
         let code = match name {
             PREACT => PREACT_SOURCE,
             SDK => SDK_SOURCE,
@@ -219,9 +225,13 @@ fn finish<'js>(
     output: &mut impl Write,
 ) -> Result<Value, PluginFailure> {
     loop {
-        while ctx.execute_pending_job() {
-            if budget.interrupted() {
-                return Err(budget.failure(ctx));
+        loop {
+            match ctx.drain_jobs() {
+                Ok(()) => break,
+                Err(_) if budget.interrupted() => return Err(budget.failure(ctx)),
+                // 失败任务的异常由 rquickjs 保留；被 await 的 Promise 仍会
+                // 通过 result 上报，所以继续 drain。
+                Err(_) => {}
             }
         }
         outbox
@@ -543,16 +553,20 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         Context::full(&runtime).unwrap().with(|ctx| {
             let mut modules = BuiltinModules;
-            assert!(modules.resolve(&ctx, ENTRY, "preact").is_err());
-            assert!(modules.resolve(&ctx, "code/ui.js", SDK).is_err());
+            assert!(modules.resolve(&ctx, ENTRY, "preact", None).is_err());
+            assert!(modules.resolve(&ctx, "code/ui.js", SDK, None).is_err());
             assert!(
                 modules
-                    .resolve(&ctx, "code/ui.js", "@bilimusic/plugin-sdk")
+                    .resolve(&ctx, "code/ui.js", "@bilimusic/plugin-sdk", None)
                     .is_err()
             );
-            assert!(modules.resolve(&ctx, "code/ui.js", "preact/hooks").is_err());
+            assert!(
+                modules
+                    .resolve(&ctx, "code/ui.js", "preact/hooks", None)
+                    .is_err()
+            );
             assert_eq!(
-                modules.resolve(&ctx, "code/ui.js", "preact").unwrap(),
+                modules.resolve(&ctx, "code/ui.js", "preact", None).unwrap(),
                 PREACT
             );
         });
@@ -730,5 +744,34 @@ mod tests {
             &no_migration[..],
             [WorkerFrame::Ready { outcome: Ok(value), .. }] if value.is_null()
         ));
+    }
+
+    #[test]
+    fn rejected_activation_surfaces_as_failure_after_draining_jobs() {
+        // 0.15 的 drain_jobs 会把失败任务暂存为 JobError；被 await 的 Promise
+        // 仍要把异常上报为 Ready::Err，不能被 drain 循环吞掉。
+        let frames = execute(
+            "export async function activate() { await Promise.resolve(); throw new Error('activation failed') }",
+            &[],
+        );
+        assert!(matches!(
+            &frames[..],
+            [WorkerFrame::Ready {
+                outcome: Err(_),
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn handled_rejections_do_not_fail_the_run() {
+        // 先拒绝、后 catch 的 Promise 是正常流程，升级后也不应中断激活。
+        let frames = execute(
+            "export async function activate() { const pending = Promise.reject(new Error('handled')); pending.catch(() => {}); return 'ok' }",
+            &[],
+        );
+        assert!(
+            matches!(&frames[..], [WorkerFrame::Ready { outcome: Ok(value), .. }] if value == &json!("ok"))
+        );
     }
 }
