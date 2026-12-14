@@ -1,6 +1,9 @@
 import {useLayoutEffect, useRef, type ReactNode} from 'react'
+import {useStickyState} from '../../shared/useStickyState'
 
 export function TrackSelectionToolbar({selecting, children, actions, sticky, search}: {readonly selecting: boolean; readonly children: ReactNode; readonly actions: ReactNode; readonly sticky?: boolean; readonly search?: ReactNode}) {
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  useStickyState(toolbarRef, Boolean(sticky))
   const controls = (
     <>
       <div className="track-selection-normal" inert={selecting}>
@@ -10,7 +13,7 @@ export function TrackSelectionToolbar({selecting, children, actions, sticky, sea
     </>
   )
   return (
-    <div className={sticky ? 'track-selection-toolbar playlist-sticky-toolbar' : 'track-selection-toolbar'}>
+    <div ref={toolbarRef} className={sticky ? 'track-selection-toolbar playlist-sticky-toolbar' : 'track-selection-toolbar'}>
       {sticky ? <div className="track-selection-main">{controls}</div> : controls}
       {search}
     </div>

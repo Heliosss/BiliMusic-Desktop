@@ -328,10 +328,3 @@
 @media (max-width:360px) {
   :root[data-layout="mobile"] .queue-drawer.queue-sheet > header { gap:2px;padding-left:12px;padding-right:12px; }
 }
-:root[data-layout="mobile"] .playlist-sticky-toolbar,
-:root[data-layout="mobile"] .downloads-toolbar {
-  position: static;
-  top: auto;
-  z-index: auto;
-  background: transparent;
-}

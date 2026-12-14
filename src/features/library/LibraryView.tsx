@@ -30,6 +30,7 @@ import type {TabOption} from '../../shared/SegmentedTabs'
 import {formatTrackDuration} from '../../shared/time'
 import {useCompactLayout} from '../../shared/useCompactLayout'
 import {useLocateCurrentRow} from '../../shared/useLocateCurrentRow'
+import {useStickyState} from '../../shared/useStickyState'
 import {SwipeTabPages} from '../../shared/SwipeTabPages'
 import {DownloadsView} from '../downloads/DownloadsView'
 import {usePlayerStore} from '../player/playerStore'
@@ -105,6 +106,8 @@ export function LibraryView({
   const [replaceTrack, setReplaceTrack] = useState<Track>()
   const currentId = usePlayerStore(state => state.current?.id)
   const grid = useRef<HTMLDivElement>(null)
+  const stickyToolbar = useRef<HTMLDivElement>(null)
+  useStickyState(stickyToolbar, !fill)
   const [filter, setFilter] = useState('')
   const playlistKey = playlist ? playlistEntity(playlist) : undefined
   const sortEntity = playlistKey ?? 'view:saved'
@@ -224,7 +227,7 @@ export function LibraryView({
         </div>
       </header>
 
-      <div className="playlist-sticky-toolbar">
+      <div ref={stickyToolbar} className="playlist-sticky-toolbar">
         <TrackSelectionToolbar
           selecting={selection.selecting}
           actions={

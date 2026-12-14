@@ -25,6 +25,7 @@ import {toTrack} from '../../services/collectionTrack'
 import {PlayingMark} from '../../shared/PlayingMark'
 import {Artwork} from '../../shared/Artwork'
 import {useLocateCurrentRow} from '../../shared/useLocateCurrentRow'
+import {useStickyState} from '../../shared/useStickyState'
 import {TrackMenuButton} from './TrackMenuButton'
 import {showTrackMenu} from './trackActionStore'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
@@ -102,6 +103,8 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
   const queue = orderedVideos.map(toTrack)
   const visibleTracks = visibleVideos.map(toTrack)
   const selection = useMultipartSelection(visibleTracks)
+  const stickyToolbar = useRef<HTMLDivElement>(null)
+  useStickyState(stickyToolbar)
   const folderChanged = (updated: import('../../domain/bilibili').LinkedFolder) => {
     client.setQueryData(linkedFolderKey(folderId), updated)
     void client.invalidateQueries({queryKey: accountQueryKey('playlists')})
@@ -120,7 +123,7 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
           <p>{folder.data?.videos.length ?? playlist.trackCount} 个视频 · 关联 B 站收藏夹</p>
         </div>
       </header>
-      <div className="linked-folder-tools playlist-sticky-toolbar">
+      <div ref={stickyToolbar} className="linked-folder-tools playlist-sticky-toolbar">
         <LinkedSelectionActions
           folderId={folderId}
           total={visibleTracks.length}
