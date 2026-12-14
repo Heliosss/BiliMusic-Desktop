@@ -75,10 +75,23 @@ pub(crate) struct ToolDescriptor {
 
 /// Who registered a tool. Ownership is stored, never inferred from the name,
 /// so plugin ids that contain dots stay unambiguous (D-22).
+///
+/// Plugin ownership carries the instance generation that registered the tool:
+/// a request that arrives after that instance stopped can neither add a tool
+/// nor remove the tool of the generation that replaced it (MCP-03).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ToolOwner {
     Builtin,
-    Plugin(String),
+    Plugin { id: String, instance: String },
+}
+
+impl ToolOwner {
+    pub(crate) fn plugin(id: &str, instance: &str) -> Self {
+        Self::Plugin {
+            id: id.to_owned(),
+            instance: instance.to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -111,6 +124,8 @@ pub(crate) enum ToolRegistryError {
     ReservedPrefix { name: String },
     #[error("tool name {name:?} is already registered")]
     Conflict { name: String },
+    #[error("tool {name:?} was registered by a plugin instance that already stopped")]
+    Stale { name: String },
     #[error("tool {name:?} requires unknown permission {permission:?}")]
     UnknownPermission { name: String, permission: String },
     #[error(
@@ -127,6 +142,7 @@ impl ToolRegistryError {
         match self {
             Self::Conflict { .. } => "tool_conflict",
             Self::PermissionNotGranted { .. } => "permission_denied",
+            Self::Stale { .. } => "cancelled",
             Self::InvalidOwner { .. }
             | Self::InvalidName { .. }
             | Self::ReservedPrefix { .. }
@@ -173,21 +189,28 @@ impl ToolRegistry {
         &self,
         descriptor: ToolDescriptor,
     ) -> Result<(), ToolRegistryError> {
-        self.register(ToolOwner::Builtin, None, descriptor)
+        self.register(ToolOwner::Builtin, None, descriptor, || true)
     }
 
-    /// Registers a plugin tool. `granted` is the plugin's current permission
-    /// set; `requiredPermissions` must be a subset of it.
+    /// Registers a plugin tool for the instance generation that asked for it.
+    /// `granted` is the plugin's current permission set; `requiredPermissions`
+    /// must be a subset of it. `is_current` reports whether that instance is
+    /// still active and is checked under the registry lock, so a late
+    /// registration is refused instead of outliving its instance: a stop
+    /// clears activity before it releases the instance's tools.
     pub(crate) fn register_plugin(
         &self,
         plugin_id: &str,
+        instance: &str,
         granted: &[String],
         descriptor: ToolDescriptor,
+        is_current: impl Fn() -> bool,
     ) -> Result<(), ToolRegistryError> {
         self.register(
-            ToolOwner::Plugin(plugin_id.to_owned()),
+            ToolOwner::plugin(plugin_id, instance),
             Some(granted),
             descriptor,
+            is_current,
         )
     }
 
@@ -196,6 +219,7 @@ impl ToolRegistry {
         owner: ToolOwner,
         granted: Option<&[String]>,
         descriptor: ToolDescriptor,
+        is_current: impl Fn() -> bool,
     ) -> Result<(), ToolRegistryError> {
         validate_owner_and_name(&owner, &descriptor.name)?;
         validate_descriptor(&descriptor)?;
@@ -207,7 +231,7 @@ impl ToolRegistry {
                     permission: permission.clone(),
                 });
             }
-            if matches!(owner, ToolOwner::Plugin(_))
+            if matches!(owner, ToolOwner::Plugin { .. })
                 && !granted.iter().any(|item| item == permission)
             {
                 return Err(ToolRegistryError::PermissionNotGranted {
@@ -221,6 +245,15 @@ impl ToolRegistry {
             .tools
             .write()
             .unwrap_or_else(|error| error.into_inner());
+        // Checked while holding the write lock: the stop path clears activity
+        // before it takes the same lock to release the instance's tools, so a
+        // registration either lands before that release and is removed with it
+        // or observes the stopped instance and is refused.
+        if !is_current() {
+            return Err(ToolRegistryError::Stale {
+                name: descriptor.name,
+            });
+        }
         if tools.contains_key(&descriptor.name) {
             return Err(ToolRegistryError::Conflict {
                 name: descriptor.name,
@@ -247,15 +280,28 @@ impl ToolRegistry {
         held
     }
 
-    /// Removes every tool of one owner (plugin disable, uninstall, update or
-    /// permission revocation) and returns how many were removed.
-    pub(crate) fn unregister_owner(&self, owner: &ToolOwner) -> usize {
+    /// Removes every tool one plugin instance registered (disable, uninstall,
+    /// update, permission revocation or account switch) and returns how many
+    /// were removed. A replacement instance keeps its own tools.
+    pub(crate) fn unregister_instance(&self, plugin_id: &str, instance: &str) -> usize {
+        self.retain(|owner| {
+            !matches!(owner, ToolOwner::Plugin { id, instance: current } if id == plugin_id && current == instance)
+        })
+    }
+
+    /// Removes every tool of a plugin regardless of generation; called before
+    /// a fresh instance starts so a crashed generation cannot leave any behind.
+    pub(crate) fn unregister_plugin(&self, plugin_id: &str) -> usize {
+        self.retain(|owner| !matches!(owner, ToolOwner::Plugin { id, .. } if id == plugin_id))
+    }
+
+    fn retain(&self, keep: impl Fn(&ToolOwner) -> bool) -> usize {
         let mut tools = self
             .tools
             .write()
             .unwrap_or_else(|error| error.into_inner());
         let before = tools.len();
-        tools.retain(|_, tool| &tool.owner != owner);
+        tools.retain(|_, tool| keep(&tool.owner));
         let removed = before - tools.len();
         if removed > 0 {
             self.bump();
@@ -346,7 +392,10 @@ fn validate_owner_and_name(owner: &ToolOwner, name: &str) -> Result<(), ToolRegi
                 });
             }
         }
-        ToolOwner::Plugin(plugin_id) => {
+        ToolOwner::Plugin {
+            id: plugin_id,
+            instance: _,
+        } => {
             if !plugins::valid_plugin_id(plugin_id) {
                 return Err(ToolRegistryError::InvalidOwner {
                     plugin_id: plugin_id.clone(),
@@ -464,7 +513,13 @@ mod tests {
             .register_builtin(descriptor("bm.tool_search"))
             .unwrap();
         registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
 
         let page = registry.list(|_| true, None, MAX_PAGE_SIZE);
@@ -473,7 +528,7 @@ mod tests {
         assert_eq!(registry.len(), 2);
         assert!(!registry.is_empty());
         let tool = registry.get("sunsy30.know.search").unwrap();
-        assert_eq!(tool.owner(), &ToolOwner::Plugin("sunsy30.know".to_owned()));
+        assert_eq!(tool.owner(), &ToolOwner::plugin("sunsy30.know", "one"));
         assert_eq!(tool.descriptor().description, "测试工具");
     }
 
@@ -481,18 +536,30 @@ mod tests {
     fn plugin_names_must_be_prefixed_by_their_owner() {
         let registry = ToolRegistry::new();
         let error = registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.other.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.other.search"),
+                || true,
+            )
             .unwrap_err();
         assert_eq!(error.code(), "invalid_argument");
         assert!(matches!(error, ToolRegistryError::InvalidName { .. }));
 
         let error = registry
-            .register_plugin("sunsy30.know", &[], descriptor("search"))
+            .register_plugin("sunsy30.know", "one", &[], descriptor("search"), || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidName { .. }));
 
         let error = registry
-            .register_plugin("not a plugin id", &[], descriptor("not a plugin id.search"))
+            .register_plugin(
+                "not a plugin id",
+                "one",
+                &[],
+                descriptor("not a plugin id.search"),
+                || true,
+            )
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidOwner { .. }));
     }
@@ -501,7 +568,7 @@ mod tests {
     fn reserved_prefix_and_builtin_shape_are_enforced() {
         let registry = ToolRegistry::new();
         let error = registry
-            .register_plugin("bm.know", &[], descriptor("bm.know.search"))
+            .register_plugin("bm.know", "one", &[], descriptor("bm.know.search"), || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::ReservedPrefix { .. }));
 
@@ -515,10 +582,22 @@ mod tests {
     fn duplicate_names_are_rejected_with_tool_conflict() {
         let registry = ToolRegistry::new();
         registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         let error = registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap_err();
         assert_eq!(error.code(), "tool_conflict");
         assert!(matches!(error, ToolRegistryError::Conflict { .. }));
@@ -537,7 +616,7 @@ mod tests {
         tool.required_permissions = vec!["library.read".to_owned()];
 
         let error = registry
-            .register_plugin("sunsy30.know", &[], tool.clone())
+            .register_plugin("sunsy30.know", "one", &[], tool.clone(), || true)
             .unwrap_err();
         assert_eq!(error.code(), "permission_denied");
         assert!(matches!(
@@ -546,13 +625,25 @@ mod tests {
         ));
 
         registry
-            .register_plugin("sunsy30.know", &["library.read".to_owned()], tool.clone())
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["library.read".to_owned()],
+                tool.clone(),
+                || true,
+            )
             .unwrap();
 
         let mut unknown = descriptor("sunsy30.know.other");
         unknown.required_permissions = vec!["not.a.permission".to_owned()];
         let error = registry
-            .register_plugin("sunsy30.know", &["not.a.permission".to_owned()], unknown)
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["not.a.permission".to_owned()],
+                unknown,
+                || true,
+            )
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::UnknownPermission { .. }));
     }
@@ -572,14 +663,14 @@ mod tests {
         let mut tool = descriptor("sunsy30.know.search");
         tool.input_schema = json!("not an object");
         let error = registry
-            .register_plugin("sunsy30.know", &[], tool)
+            .register_plugin("sunsy30.know", "one", &[], tool, || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidDescriptor { .. }));
 
         let mut tool = descriptor("sunsy30.know.search");
         tool.input_schema = json!({"$ref": "https://example.com/schema.json"});
         let error = registry
-            .register_plugin("sunsy30.know", &[], tool)
+            .register_plugin("sunsy30.know", "one", &[], tool, || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidDescriptor { .. }));
 
@@ -587,14 +678,14 @@ mod tests {
         tool.output_schema =
             Some(json!({"properties": {"item": {"$ref": "http://example.com/x"}}}));
         let error = registry
-            .register_plugin("sunsy30.know", &[], tool)
+            .register_plugin("sunsy30.know", "one", &[], tool, || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidDescriptor { .. }));
 
         let mut tool = descriptor("sunsy30.know.search");
         tool.description = "   ".to_owned();
         let error = registry
-            .register_plugin("sunsy30.know", &[], tool)
+            .register_plugin("sunsy30.know", "one", &[], tool, || true)
             .unwrap_err();
         assert!(matches!(error, ToolRegistryError::InvalidDescriptor { .. }));
     }
@@ -606,8 +697,10 @@ mod tests {
             registry
                 .register_plugin(
                     "sunsy30.know",
+                    "one",
                     &[],
                     descriptor(&format!("sunsy30.know.{name}")),
+                    || true,
                 )
                 .unwrap();
         }
@@ -622,7 +715,7 @@ mod tests {
 
         // Hiding an earlier tool between requests must not shift the cursor.
         assert!(registry.unregister(
-            &ToolOwner::Plugin("sunsy30.know".to_owned()),
+            &ToolOwner::plugin("sunsy30.know", "one"),
             "sunsy30.know.alpha"
         ));
         let second = registry.list(|tool| tool.name().starts_with("sunsy30."), Some(&cursor), 2);
@@ -657,12 +750,24 @@ mod tests {
     #[test]
     fn disposal_is_idempotent_and_owner_scoped() {
         let registry = ToolRegistry::new();
-        let owner = ToolOwner::Plugin("sunsy30.know".to_owned());
+        let owner = ToolOwner::plugin("sunsy30.know", "one");
         registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.read"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.read"),
+                || true,
+            )
             .unwrap();
         registry
             .register_builtin(descriptor("bm.tool_search"))
@@ -675,11 +780,11 @@ mod tests {
 
         // Another owner cannot dispose the tool.
         assert!(!registry.unregister(
-            &ToolOwner::Plugin("sunsy30.other".to_owned()),
+            &ToolOwner::plugin("sunsy30.other", "one"),
             "sunsy30.know.read"
         ));
-        assert_eq!(registry.unregister_owner(&owner), 1);
-        assert_eq!(registry.unregister_owner(&owner), 0);
+        assert_eq!(registry.unregister_instance("sunsy30.know", "one"), 1);
+        assert_eq!(registry.unregister_instance("sunsy30.know", "one"), 0);
         assert_eq!(registry.revision(), revision + 2);
         assert_eq!(registry.len(), 1);
     }
@@ -688,11 +793,16 @@ mod tests {
     fn changes_notify_only_on_effective_mutations() {
         let registry = ToolRegistry::new();
         let mut changes = registry.changes();
-        let owner = ToolOwner::Plugin("sunsy30.know".to_owned());
         assert!(!changes.has_changed().unwrap());
 
         registry
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         assert!(changes.has_changed().unwrap());
         assert_eq!(*changes.borrow_and_update(), registry.revision());
@@ -701,13 +811,19 @@ mod tests {
         // woken for nothing.
         assert!(
             registry
-                .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+                .register_plugin(
+                    "sunsy30.know",
+                    "one",
+                    &[],
+                    descriptor("sunsy30.know.search"),
+                    || true
+                )
                 .is_err()
         );
         changes.borrow_and_update();
         assert!(!changes.has_changed().unwrap());
 
-        registry.unregister_owner(&owner);
+        registry.unregister_instance("sunsy30.know", "one");
         assert!(changes.has_changed().unwrap());
     }
 

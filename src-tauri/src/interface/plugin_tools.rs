@@ -59,14 +59,28 @@ pub async fn plugin_tool(
             "插件没有 mcp.serve 授权，不能注册工具",
         ));
     }
-    apply(&host.tools(), &owner.id, &granted, operation)
+    // Registration and removal are bound to the instance that issued the
+    // request, not just its plugin id: a request that arrives after that
+    // instance stopped cannot leave a stale tool behind or remove one the
+    // replacement instance registered with the same name.
+    apply(
+        &host.tools(),
+        &owner.id,
+        &owner.instance,
+        || owner.is_active(),
+        &granted,
+        operation,
+    )
 }
 
-/// Applies one registration operation for `plugin_id`. Split from the command
-/// so the permission and ownership rules are unit-tested without a window.
+/// Applies one registration operation for one instance generation. Split from
+/// the command so the permission and ownership rules are unit-tested without a
+/// window.
 fn apply(
     tools: &ToolRegistry,
     plugin_id: &str,
+    instance: &str,
+    is_current: impl Fn() -> bool,
     granted: &[String],
     operation: ToolOperation,
 ) -> Result<Value, PluginFailure> {
@@ -74,14 +88,14 @@ fn apply(
         ToolOperation::Register { descriptor } => {
             let name = descriptor.name.clone();
             tools
-                .register_plugin(plugin_id, granted, descriptor)
+                .register_plugin(plugin_id, instance, granted, descriptor, is_current)
                 .map_err(failure)?;
             Ok(json!({ "name": name }))
         }
         ToolOperation::Unregister { name } => {
             // Idempotent: disposing a registration twice is not an error, and
-            // a plugin can only remove tools it owns.
-            tools.unregister(&ToolOwner::Plugin(plugin_id.to_owned()), &name);
+            // only the instance that registered a tool can remove it.
+            tools.unregister(&ToolOwner::plugin(plugin_id, instance), &name);
             Ok(Value::Null)
         }
     }
@@ -109,53 +123,79 @@ mod tests {
         }
     }
 
-    #[test]
-    fn registration_is_scoped_to_the_caller_and_idempotent_to_dispose() {
-        let tools = ToolRegistry::new();
-        let granted = vec!["mcp.serve".to_owned()];
-
+    fn register(tools: &ToolRegistry, instance: &str) -> Result<Value, PluginFailure> {
         apply(
-            &tools,
+            tools,
             "sunsy30.know",
-            &granted,
+            instance,
+            || true,
+            &["mcp.serve".to_owned()],
             ToolOperation::Register {
                 descriptor: descriptor("sunsy30.know.search"),
             },
         )
-        .unwrap();
+    }
+
+    fn unregister(
+        tools: &ToolRegistry,
+        plugin: &str,
+        instance: &str,
+    ) -> Result<Value, PluginFailure> {
+        apply(
+            tools,
+            plugin,
+            instance,
+            || true,
+            &["mcp.serve".to_owned()],
+            ToolOperation::Unregister {
+                name: "sunsy30.know.search".to_owned(),
+            },
+        )
+    }
+
+    #[test]
+    fn registration_is_scoped_to_the_caller_and_idempotent_to_dispose() {
+        let tools = ToolRegistry::new();
+        register(&tools, "one").unwrap();
         assert!(tools.get("sunsy30.know.search").is_some());
 
         // Another plugin cannot dispose the tool.
-        apply(
-            &tools,
-            "sunsy30.other",
-            &granted,
-            ToolOperation::Unregister {
-                name: "sunsy30.know.search".to_owned(),
-            },
-        )
-        .unwrap();
+        unregister(&tools, "sunsy30.other", "one").unwrap();
         assert!(tools.get("sunsy30.know.search").is_some());
 
-        apply(
-            &tools,
-            "sunsy30.know",
-            &granted,
-            ToolOperation::Unregister {
-                name: "sunsy30.know.search".to_owned(),
-            },
-        )
-        .unwrap();
-        apply(
-            &tools,
-            "sunsy30.know",
-            &granted,
-            ToolOperation::Unregister {
-                name: "sunsy30.know.search".to_owned(),
-            },
-        )
-        .unwrap();
+        unregister(&tools, "sunsy30.know", "one").unwrap();
+        unregister(&tools, "sunsy30.know", "one").unwrap();
         assert!(tools.get("sunsy30.know.search").is_none());
+    }
+
+    #[test]
+    fn a_stale_instance_cannot_register_or_remove_the_replacement_tool() {
+        let tools = ToolRegistry::new();
+        register(&tools, "one").unwrap();
+        // The first instance stops and releases its tools.
+        assert_eq!(tools.unregister_instance("sunsy30.know", "one"), 1);
+
+        // A request that arrives after the stop is refused, so it cannot race
+        // the replacement's registration into a conflict or leave a tool.
+        let stale = apply(
+            &tools,
+            "sunsy30.know",
+            "one",
+            || false,
+            &["mcp.serve".to_owned()],
+            ToolOperation::Register {
+                descriptor: descriptor("sunsy30.know.search"),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(stale.code, "cancelled");
+        assert!(tools.get("sunsy30.know.search").is_none());
+
+        // The replacement registers the same name; the old instance's late
+        // removal does not touch it.
+        register(&tools, "two").unwrap();
+        unregister(&tools, "sunsy30.know", "one").unwrap();
+        assert!(tools.get("sunsy30.know.search").is_some());
     }
 
     #[test]
@@ -165,12 +205,28 @@ mod tests {
         let operation = || ToolOperation::Register {
             descriptor: descriptor("sunsy30.know.search"),
         };
+        let current = || true;
 
-        apply(&tools, "sunsy30.know", &granted, operation()).unwrap();
+        apply(
+            &tools,
+            "sunsy30.know",
+            "one",
+            current,
+            &granted,
+            operation(),
+        )
+        .unwrap();
         assert_eq!(
-            apply(&tools, "sunsy30.know", &granted, operation())
-                .unwrap_err()
-                .code,
+            apply(
+                &tools,
+                "sunsy30.know",
+                "one",
+                current,
+                &granted,
+                operation()
+            )
+            .unwrap_err()
+            .code,
             "tool_conflict"
         );
 
@@ -180,6 +236,8 @@ mod tests {
             apply(
                 &tools,
                 "sunsy30.know",
+                "one",
+                current,
                 &granted,
                 ToolOperation::Register {
                     descriptor: borrowed

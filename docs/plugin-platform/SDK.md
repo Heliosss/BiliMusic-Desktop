@@ -443,7 +443,7 @@ async function cloudPage(sdk, ref, offset = 0) {
 | `mcp.registerTool(descriptor, handler)` | 为当前实例登记一个工具和它的处理函数，返回 `{name}`；描述符不合格、名称越界或与已有工具重名时拒绝 | `mcp.serve` |
 | `mcp.unregisterTool(name)` | 注销本实例登记的工具及其处理函数；工具不存在时同样返回成功 | `mcp.serve` |
 
-插件用 `sdk.mcp.registerTool(descriptor, handler)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主同样会清掉该插件的全部工具。
+插件用 `sdk.mcp.registerTool(descriptor, handler)` 登记，用 `sdk.mcp.unregisterTool(name)` 注销；注销幂等，插件停用、卸载、更新、撤权或账号切换时宿主清掉该实例登记的工具。注册和注销都绑定发起请求的实例：实例停止后迟到的请求以 `cancelled` 拒绝，也不会移除替代实例登记的同名工具。
 
 处理函数在插件进程内运行：`handler(input, context)`，`input` 是外部客户端提交的参数（缺省为 `null`），`context.name` 是工具名。返回任意可编码为 JSON 的值，宿主把它作为 `tools/call` 的结构化结果。宿主只在确认和权限检查通过后才调用处理函数；取消或超时后迟到的结果会被丢弃，但处理函数无法被单独打断，需要长时间工作时用 `tasks.schedule` 或自行检查业务取消信号。宿主把调用路由到插件后，处理函数不存在（例如宿主与插件状态不一致）会以 `not_found` 失败。
 

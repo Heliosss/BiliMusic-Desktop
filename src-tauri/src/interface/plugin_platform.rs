@@ -1,6 +1,6 @@
 use crate::{
     infrastructure::{
-        bmmcp::registry::{ToolOwner, ToolRegistry},
+        bmmcp::registry::ToolRegistry,
         database::{Database, account_session},
         diagnostics::Step,
         plugins::{ExecutablePlugin, Grant, PluginRegistry, blob::BlobIdentity, providers},
@@ -283,13 +283,17 @@ impl PluginHost {
         self.tools.clone()
     }
 
-    /// Drops every tool a plugin registered. Called when its instance stops
-    /// (disable, uninstall, update, permission change, account switch) and
-    /// again before a new instance starts, so a crashed generation cannot
-    /// leave callable tools behind.
-    fn release_plugin_tools(&self, id: &str) {
-        self.tools
-            .unregister_owner(&ToolOwner::Plugin(id.to_owned()));
+    /// Drops the tools of one instance generation. Called when its instance
+    /// stops (disable, uninstall, update, permission change, account switch);
+    /// a replacement instance keeps the tools it registered itself.
+    fn release_plugin_tools(&self, id: &str, instance: &str) {
+        self.tools.unregister_instance(id, instance);
+    }
+
+    /// Drops every generation of a plugin before a fresh instance starts, so a
+    /// crashed generation cannot leave callable tools behind.
+    fn release_stale_tools(&self, id: &str) {
+        self.tools.unregister_plugin(id);
     }
 
     pub(super) fn monitor_publication(&self, app: &AppHandle) {
@@ -508,7 +512,7 @@ impl PluginHost {
     ) -> tauri::async_runtime::JoinHandle<()> {
         let owner = &instance.owner;
         owner.active.store(false, Ordering::Release);
-        self.release_plugin_tools(&owner.id);
+        self.release_plugin_tools(&owner.id, &owner.instance);
         self.pages.close_instance(&owner.instance);
         app.state::<PluginRegistry>().clear_verified_packages();
         self.bridge.cancel(&owner.instance);
@@ -703,7 +707,7 @@ impl PluginHost {
                 instances.remove(&id);
             }
         }
-        self.release_plugin_tools(&id);
+        self.release_stale_tools(&id);
         let owner = Arc::new(Owner {
             id: id.clone(),
             version: version.clone(),
@@ -838,6 +842,13 @@ fn startup_failure_is_recoverable(failure: &PluginFailure) -> bool {
 }
 
 impl Owner {
+    /// Whether this instance generation may still change host state. Cleared
+    /// before its tools are released, so a registration that checks it under
+    /// the registry lock cannot outlive the instance.
+    pub(super) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+
     pub(super) fn authority_active(&self, app: &AppHandle) -> bool {
         let registry = app.state::<PluginRegistry>();
         self.active.load(Ordering::Acquire)
@@ -1658,16 +1669,49 @@ mod tests {
         let tools = host.tools();
         tools.register_builtin(descriptor("bm.status")).unwrap();
         tools
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         tools
-            .register_plugin("sunsy30.other", &[], descriptor("sunsy30.other.ping"))
+            .register_plugin(
+                "sunsy30.other",
+                "one",
+                &[],
+                descriptor("sunsy30.other.ping"),
+                || true,
+            )
             .unwrap();
 
-        host.release_plugin_tools("sunsy30.know");
+        host.release_plugin_tools("sunsy30.know", "one");
 
         assert!(tools.get("sunsy30.know.search").is_none());
         assert!(tools.get("sunsy30.other.ping").is_some());
         assert!(tools.get("bm.status").is_some());
+    }
+
+    #[test]
+    fn a_stopped_generation_does_not_release_the_replacement_tools() {
+        let host = PluginHost::default();
+        let tools = host.tools();
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "two",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
+            .unwrap();
+
+        host.release_plugin_tools("sunsy30.know", "one");
+
+        assert!(tools.get("sunsy30.know.search").is_some());
+        host.release_stale_tools("sunsy30.know");
+        assert!(tools.get("sunsy30.know.search").is_none());
     }
 }

@@ -551,6 +551,26 @@ export function validateArgs(method, args) {
     if (invalidIndex >= 0)
         throw new PluginError('invalid_argument', 'Invalid SDK argument', { field: String(invalidIndex) });
 }
+// Local methods keep part of their arguments in the plugin worker, so the
+// request that crosses the bridge is not the public signature: the MCP tool
+// handler never leaves the plugin, and only the descriptor is forwarded. The
+// SDK validates the plugin-facing call with `validateArgs`, the host validates
+// the forwarded request with `validateRequest`.
+const REQUEST_ARGS = Object.freeze({
+    'mcp.registerTool': Object.freeze([toolDescriptor])
+});
+export function validateRequest(method, args) {
+    const forwarded = own(REQUEST_ARGS, method) ? REQUEST_ARGS[method] : undefined;
+    if (!forwarded) {
+        validateArgs(method, args);
+        return;
+    }
+    if (!Array.isArray(args) || args.length !== forwarded.length)
+        throw new PluginError('invalid_argument', 'Invalid number of SDK arguments');
+    const invalidIndex = args.findIndex((arg, index) => !forwarded[index](arg));
+    if (invalidIndex >= 0)
+        throw new PluginError('invalid_argument', 'Invalid SDK argument', { field: String(invalidIndex) });
+}
 const windowsDevice = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 export function isPackagePath(value) {
     if (typeof value !== 'string' || value.length === 0 || value.length > 240 || !/^[A-Za-z0-9._/-]+$/.test(value))

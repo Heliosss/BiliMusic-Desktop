@@ -1,7 +1,7 @@
 import {deepStrictEqual, doesNotThrow, equal, rejects, throws} from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {FILE_CHUNK_BYTES, METHODS, PERMISSIONS, validateArgs, validateManifest} from './contract.mjs'
+import {FILE_CHUNK_BYTES, METHODS, PERMISSIONS, validateArgs, validateManifest, validateRequest} from './contract.mjs'
 import {createSdk, decodeSdkValue, encodeSdkValue, PluginError} from './sdk.mjs'
 import {createArtworkObserver, createViewClient} from './view.mjs'
 
@@ -205,6 +205,26 @@ test('routes host tool calls to the handler registered with the descriptor', asy
   await sdk.mcp.unregisterTool('author.tool.search')
   await rejects(dispatch('tool', {name: 'author.tool.search', input: null}), {code: 'not_found'})
   dispose()
+})
+
+test('the registration request the SDK emits passes host validation', async () => {
+  const sent = []
+  const {sdk} = createSdk({
+    request: (method, args) => {
+      // The host validates what crossed the bridge, not the plugin signature.
+      validateRequest(method, args)
+      sent.push({method, args})
+      return {name: args[0].name}
+    }
+  })
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  deepStrictEqual(await sdk.mcp.registerTool(descriptor, () => null), {name: 'author.tool.search'})
+  throws(() => sdk.mcp.registerTool(descriptor), {code: 'invalid_argument'})
+  await sdk.mcp.unregisterTool('author.tool.search')
+  deepStrictEqual(sent, [
+    {method: 'mcp.registerTool', args: [descriptor]},
+    {method: 'mcp.unregisterTool', args: ['author.tool.search']}
+  ])
 })
 
 test('subscribes blob usage changes through storage.changed', async () => {

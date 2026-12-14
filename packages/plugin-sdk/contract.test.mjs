@@ -1,6 +1,6 @@
 import {deepEqual, doesNotThrow, ok, throws} from 'node:assert/strict'
 import test from 'node:test'
-import {EVENTS, HOST_CONTRACTS, validateArgs, validateManifest} from './contract.mjs'
+import {EVENTS, HOST_CONTRACTS, validateArgs, validateManifest, validateRequest} from './contract.mjs'
 
 const manifest = overrides => ({
   format: 'bmplugin/1',
@@ -130,4 +130,19 @@ test('mcp tool descriptors follow the MCP shape and require host policy fields',
     throws(register(value), {code: 'invalid_argument'})
   doesNotThrow(() => validateArgs('mcp.unregisterTool', ['author.tool.search']))
   throws(() => validateArgs('mcp.unregisterTool', ['Author.Tool']), {code: 'invalid_argument'})
+})
+
+test('the forwarded registration request keeps its own shape and validation', () => {
+  const descriptor = {name: 'author.tool.search', description: '搜索', inputSchema: {type: 'object'}, risk: 'read', confirm: 'never'}
+  // The plugin-facing call takes the handler; the request that crosses the
+  // bridge is the descriptor alone, which is what the host validates.
+  doesNotThrow(() => validateArgs('mcp.registerTool', [descriptor, () => null]))
+  throws(() => validateArgs('mcp.registerTool', [descriptor]), {code: 'invalid_argument'})
+  doesNotThrow(() => validateRequest('mcp.registerTool', [descriptor]))
+  throws(() => validateRequest('mcp.registerTool', [descriptor, () => null]), {code: 'invalid_argument'})
+  throws(() => validateRequest('mcp.registerTool', [{...descriptor, name: 'Author.Tool'}]), {code: 'invalid_argument'})
+  throws(() => validateRequest('mcp.registerTool', []), {code: 'invalid_argument'})
+  doesNotThrow(() => validateRequest('mcp.unregisterTool', ['author.tool.search']))
+  throws(() => validateRequest('mcp.unregisterTool', [7]), {code: 'invalid_argument'})
+  throws(() => validateRequest('not.a.method', []), {code: 'unsupported'})
 })

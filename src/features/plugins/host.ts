@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {emit, listen} from '@tauri-apps/api/event'
 import {create} from 'zustand'
-import {EVENTS, FILE_CHUNK_BYTES, HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, permissionsForCall, validateArgs} from '../../../packages/plugin-sdk/contract.mjs'
+import {EVENTS, FILE_CHUNK_BYTES, HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, permissionsForCall, validateRequest} from '../../../packages/plugin-sdk/contract.mjs'
 import type {BlobUsage, MethodName} from '../../../packages/plugin-sdk/sdk.mjs'
 import {inDesktopShell} from '../../services/desktopApi'
 import {networkServeCapability} from '../../services/hostCapabilities'
@@ -276,7 +276,7 @@ async function request(call: Call) {
   }
   session.check()
   if (!call.method.startsWith('$')) {
-    validateArgs(call.method, call.args)
+    validateRequest(call.method, call.args)
     checkPermissions(session, call)
   }
   const disconnected = call.method === 'accounts.disconnect' ? disconnectedAccountView(session, call.args[0]) : undefined

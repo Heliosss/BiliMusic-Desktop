@@ -660,7 +660,8 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
   }
 
   // Local methods that forward a subset of their arguments (the handler stays
-  // in the worker) call this directly; the public call is already validated.
+  // in the worker) call this directly; the public call is already validated,
+  // and the host checks the forwarded request with `validateRequest`.
   async function requestUnchecked(method: string, args: unknown[], options?: CallOptionsLike): Promise<unknown> {
     try {
       return decodeSdkValue(await transport.request(method, encodeSdkValue(args) as Json[], options))
