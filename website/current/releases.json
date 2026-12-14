@@ -1,0 +1,1945 @@
+{
+  "version": "0.6.2",
+  "releaseNotes": "https://github.com/licpp/BiliMusic-Desktop/releases/tag/v0.6.2",
+  "platforms": [
+    {
+      "id": "mac",
+      "name": "macOS",
+      "status": "available",
+      "architecture": "Apple Silicon · M1 / M2 / M3 / M4 等",
+      "requirements": "macOS 12+",
+      "file": "BiliMusic_0.6.2_build1-all_macOS_arm64.dmg",
+      "size": 14150256,
+      "sha256": "117a0d46a71bbcdff2638a127e769988917dcf4d468c7a6c2ce6aca594018602",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_macOS_arm64.dmg"
+        }
+      ],
+      "signature": "adhoc",
+      "notarized": false,
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_macOS_arm64.dmg"
+    },
+    {
+      "id": "mac-intel",
+      "name": "macOS Intel",
+      "status": "available",
+      "architecture": "Intel · x64",
+      "requirements": "macOS 12+",
+      "file": "BiliMusic_0.6.2_build1-all_macOS_x64.dmg",
+      "size": 14817772,
+      "sha256": "a8ee132f491196c458cf12c7601a21e4ebbb291bfb8e0f3311c25d1f287ad9d7",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_macOS_x64.dmg"
+        }
+      ],
+      "signature": "adhoc",
+      "notarized": false,
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_macOS_x64.dmg"
+    },
+    {
+      "id": "windows",
+      "name": "Windows",
+      "status": "available",
+      "architecture": "x64 · 64 位",
+      "requirements": "Windows 10 / 11 · 需要 WebView2",
+      "file": "BiliMusic_0.6.2_build1-all_Windows_x64_setup.exe",
+      "size": 9330443,
+      "sha256": "22c8e6ee7b567ca651ab925d9045511bc733dfa7fc4c24ecde323ca4a1188044",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Windows_x64_setup.exe"
+        }
+      ],
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Windows_x64_setup.exe"
+    },
+    {
+      "id": "windows-arm64",
+      "name": "Windows ARM64",
+      "status": "available",
+      "architecture": "ARM64 · 64 位",
+      "requirements": "Windows 10 / 11 · 需要 WebView2",
+      "file": "BiliMusic_0.6.2_build1-all_Windows_arm64_setup.exe",
+      "size": 8395824,
+      "sha256": "cc76892602b9be5ccfa00c1d04fb5bffb3e1fbb23169661bbe3d6a4062c42829",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Windows_arm64_setup.exe"
+        }
+      ],
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Windows_arm64_setup.exe"
+    },
+    {
+      "id": "android",
+      "name": "Android",
+      "status": "available",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_arm64.apk"
+        }
+      ],
+      "file": "BiliMusic_0.6.2_build1-all_Android_arm64.apk",
+      "size": 27506454,
+      "sha256": "82cc4847ce89e1ec74bee7aeef1e36aba7bdde9a8fed15ffba49267571657fe5",
+      "architecture": "ARM64 · 64 位",
+      "requirements": "Android 8+ · 下载 APK 后安装",
+      "packageFormat": "apk",
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_arm64.apk"
+    },
+    {
+      "id": "android-large",
+      "name": "车机 / TV",
+      "status": "available",
+      "architecture": "ARM64 / ARMv7",
+      "requirements": "Android 8+ · 支持触控与遥控器",
+      "version": "0.6.2",
+      "file": "BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk",
+      "size": 44591007,
+      "sha256": "bd566a900bb994f727f81ff71c1481be77c367c8107d2045a69ea9d22d136e5d",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk"
+        }
+      ],
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk"
+    },
+    {
+      "id": "android-large-armv7",
+      "name": "车机 / TV",
+      "status": "available",
+      "architecture": "ARM64 / ARMv7",
+      "requirements": "Android 8+ · 支持触控与遥控器",
+      "version": "0.6.2",
+      "file": "BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk",
+      "size": 44591007,
+      "sha256": "bd566a900bb994f727f81ff71c1481be77c367c8107d2045a69ea9d22d136e5d",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk"
+        }
+      ],
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Android_LargeScreen_universal.apk"
+    },
+    {
+      "id": "ios",
+      "name": "iOS",
+      "status": "available",
+      "architecture": "ARM64 · iPhone / iPad",
+      "requirements": "iOS / iPadOS 15+ · IPA 需自行签名安装",
+      "packageFormat": "ipa",
+      "signature": "unsigned",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_iOS_arm64-unsigned.ipa"
+        }
+      ],
+      "file": "BiliMusic_0.6.2_build1-all_iOS_arm64-unsigned.ipa",
+      "size": 12163246,
+      "sha256": "5ae965e60a5b3ef9768c5039c3a714bd51b39515fc1fd5209465584ae71ed589",
+      "version": "0.6.2",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_iOS_arm64-unsigned.ipa"
+    },
+    {
+      "id": "ohos",
+      "name": "HarmonyOS NEXT",
+      "version": "0.6.2",
+      "status": "available",
+      "architecture": "ARM64 · 手机 / 平板",
+      "requirements": "HarmonyOS 6.0+ · 未签名 HAP 测试包，真机需自行签名",
+      "packageFormat": "hap",
+      "signature": "unsigned",
+      "releaseStatus": "experimental",
+      "file": "BiliMusic_0.6.2_build1-all_HarmonyOS_NEXT_arm64-unsigned.hap",
+      "size": 24678805,
+      "sha256": "818b0e01f31f9551a6ec6864b4512f0a5334e9b470a44517acfe84cb3eabb283",
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_HarmonyOS_NEXT_arm64-unsigned.hap"
+        }
+      ],
+      "build": 1,
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_HarmonyOS_NEXT_arm64-unsigned.hap"
+    },
+    {
+      "id": "linux-x64-appimage",
+      "name": "Linux",
+      "status": "available",
+      "architecture": "X64",
+      "requirements": "Linux 测试版 · 尚未完成实机测试",
+      "file": "BiliMusic_0.6.2_build1-all_Linux_x64.AppImage",
+      "size": 90585592,
+      "sha256": "895bd62ec64637e6ce1c5c1978825b223ff44f36d2e327c48523e39127fb4b7c",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Linux_x64.AppImage"
+        }
+      ],
+      "version": "0.6.2",
+      "releaseStatus": "experimental",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Linux_x64.AppImage"
+    },
+    {
+      "id": "linux-x64-deb",
+      "name": "Linux",
+      "status": "available",
+      "architecture": "X64",
+      "requirements": "Linux 测试版 · 尚未完成实机测试",
+      "file": "BiliMusic_0.6.2_build1-all_Linux_x64.deb",
+      "size": 13003674,
+      "sha256": "803b26d76da66a89c260392904c79de63f200acba5c4931ee13c43a5f7dd942d",
+      "channels": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Linux_x64.deb"
+        }
+      ],
+      "version": "0.6.2",
+      "releaseStatus": "experimental",
+      "build": 1,
+      "sourceCommit": "2fc206c5e9ad2b47e206c0b69f9df63bffa981ce",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build1-all_Linux_x64.deb"
+    }
+  ],
+  "history": [
+    {
+      "version": "0.6.2",
+      "publishedAt": "2026-12-14T18:48:16+08:00",
+      "kind": "release",
+      "changes": [
+        "统一分章节歌词匹配入口，支持一键匹配全部章节与实时调节章节偏移。",
+        "官方示例主题「封面流光」升级至 1.1.0，启用 0.6.2 扩展玻璃材质与底栏实时透色。",
+        "改善封面材质主题在音乐库、搜索、播放栏和导航上的衔接，修复播放队列可能显示实色背景的问题。",
+        "新增「列表分割线」外观开关（默认隐藏），透明材质主题下的吸顶列表工具栏改为顶部透明、滚动吸顶时浮现磨砂玻璃胶囊。",
+        "记住歌单上次播放进度，有进度时「播放全部」自动切换为「继续播放」。",
+        "修复插件使用 MessagePack 编码长字符串时可能报错的问题。",
+        "修复半透明主题下二级页面透出上一页、顶栏与安全区断色、播放栏与导航栏渐变断开的问题。支持为重点卡片、普通卡片、分组和图标分别设置玻璃质感。",
+        "主题可为卡片、标签和弹层添加圆角、内描边与渐变，手机播放栏和导航可共用连续渐变。已有主题无需修改。"
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "publishedAt": "2026-12-13T20:52:35+08:00",
+      "kind": "release",
+      "changes": [
+        "应用更新优先从 CNB 下载，保留 GitHub 备用下载和旧版更新入口。",
+        "暂时撤下 0.6.0.2 的下载及自动更新清单，保留历史安装包。",
+        "host.getInfo() 增加 network.serve 保留能力标记，v0 仅监听本机回环。",
+        "0.6.1 起由官网按客户端版本、构建号和平台分配更新下载地址，保留旧版的升级入口。",
+        "一键发布先检查前端格式、界面规范和构建产物，涉及车机时在独立源码目录验证大屏版，预检通过后再启动原生构建。",
+        "支持暂停自动更新时校验官网和重新生成安装包清单，保留已发布构建号。"
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "publishedAt": "2026-12-13T14:32:59+08:00",
+      "kind": "release",
+      "changes": [
+        "修复安卓播放失败时附带 ExoPlayer 诊断记录可能无法提交反馈的问题。",
+        "Android 手机和车机发布构建遇到 Maven 依赖下载限流时自动退避重试，减少整次发版中断。",
+        "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。",
+        "从评论导入章节时可选取已加载的其他歌单或已保存的章节，去重并按时间合并后再保存。",
+        "可在章节目录中分别编辑每首歌的歌名和歌手，按章节时长自动匹配、手动选择或粘贴歌词。播放及拖动进度时，歌名与歌词跟随章节切换。",
+        "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。",
+        "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。",
+        "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。",
+        "安卓桌面可以添加 2×2 与 2×4 播放小组件，显示封面、歌名、歌词、进度与播放控制，并按各家桌面的网格适配。",
+        "插件列表支持并列排名、展开完整歌手署名和多张候选封面。",
+        "每日推荐接入标准列表，支持选视频和从任意位置整列播放。",
+        "新增官方主题「封面流光」，背景随播放封面变化。",
+        "增加 Linux 安装包、三平台独立播放窗口和 Android 双架构大屏包验证。",
+        "底栏音量图标可一键静音，取消静音恢复静音前的音量。",
+        "插件歌曲展开后分组显示来源和名次。",
+        "收藏到歌单时可当场新建歌单，不用先去歌单页创建再回来找歌。"
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "publishedAt": "2026-12-10T10:25:20+08:00",
+      "kind": "release",
+      "changes": [
+        "修复 Android 插件页面打开时短暂白屏，以及 iOS 导航播报结束后音乐音量可能未恢复的问题。",
+        "批量匹配会保留手动修改的歌曲信息和歌词，遇到旧版记录时可选择重新匹配或跳过。",
+        "导入歌单和推荐歌曲时，结合哔哩哔哩播放量、评论数和当前账号在本机的音乐 UP 主偏好，在歌名、歌手和版本相符的候选中优先选择更合适的音源。",
+        "显示哔哩哔哩评论和回复中的图片，点击缩略图可查看大图并切换同一条评论中的图片。",
+        "新安装默认使用列表循环，已保存的播放模式继续生效。",
+        "歌曲识别通过歌手与歌名双前缀树交叉校验，减少标题里的宣传文案和影视作品名对识别的干扰。",
+        "切换到可播放视频的歌曲时保持全屏，视频不可用时恢复封面。",
+        "音乐词库定期补充网易云独立原创、民谣、说唱、国风与 ACG 曲目，并加深华语、日语、欧美及韩语热门歌手的曲目覆盖。插件匹配歌曲时使用与歌单导入一致的播放量、评论数和当前账号的 UP 主偏好。"
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "publishedAt": "2026-12-07T23:43:00+08:00",
+      "kind": "release",
+      "changes": [
+        "下载的歌曲会写入歌名、歌手、专辑、封面和来源信息，并生成同名 .lrc 歌词，第三方播放器能直接识别。",
+        "下载列表里可以多选已下载的歌曲，一键自动匹配歌曲信息和歌词。",
+        "使用插件主题启动时不再闪回默认配色，歌词页配色随当前主题切换。",
+        "设置里新增「关联收藏夹后自动匹配」，默认关闭；新建关联后自动开始匹配该收藏夹。",
+        "手机与平板上，关联收藏夹的视频卡片恢复圆角与描边。",
+        "优化插件主题下的未唱歌词对比度、移动端悬浮操作栏居中排版以及触控进度条的短按跳转与相对拖动。",
+        "Android 手机与平板长按普通文字不再震动，也不会出现蓝色文字选中。",
+        "保留移动端视频简介与反馈原文的长按选择，统一插件搜索框的主题焦点效果。"
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "publishedAt": "2026-12-04T01:04:12+08:00",
+      "kind": "release",
+      "changes": [
+        "Atom Material 新增多色和双色图标，覆盖全站 151 个图标位置，含关注 UP 主文件夹的 8 种自定义图案。",
+        "移除歌单歌曲或 B 站收藏夹视频、取消收藏合集、取消关注 UP 主及清空队列前会要求确认。",
+        "反馈有新进展时可接收系统通知，可在反馈页面开启。获授权的插件也可通过 notifications.send 发送系统通知。",
+        "歌单、关联收藏夹和播放队列可以一键回到当前播放的歌曲。",
+        "修复系统开启“减少动画”后歌词换行直接跳转、没有向上滚动动画的问题。",
+        "修复添加歌曲到歌单时关闭弹窗或返回，可能导致界面无法点击的问题。",
+        "异形屏适配移至官方可选插件，Android 手机、平板和鸿蒙可在插件市场安装。",
+        "外观设置中的文字大小、插件主题和图标风格默认折叠，方便浏览并减少误触。"
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "publishedAt": "2026-12-03T02:03:36+08:00",
+      "kind": "release",
+      "changes": [
+        "新增插件图标风格，并提供官方 Material Rounded 图标包。",
+        "已启用且可配置的插件可以在独立设置页调整选项。",
+        "设置新增文字大小，可调整桌面、手机和车机的界面字号。",
+        "精简歌单歌曲菜单，并统一插件主题下的控件选中状态。",
+        "社区主题配色覆盖此刻卡片、主按钮、搜索栏和设置控件。",
+        "游客和登录用户均可备份本机资料，支持预览、合并或覆盖导入，并在导入前保存快照。",
+        "插件市场新增排序和筛选，应用内可放大截图；改进主题切换、沉浸歌词背景和更新进度条样式。",
+        "修复插件市场评分和下载回执无法提交的问题。"
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "publishedAt": "2026-12-01T08:18:42.405522+00:00",
+      "kind": "release",
+      "changes": [
+        "车机和 TV 恢复使用同一个 ARM64 / ARMv7 安装包。",
+        "修复部分早期 B 站视频无法播放或下载的问题。",
+        "UP 主的全部投稿可以按最新或最多播放排序，歌曲菜单可查看 B 站视频简介，评论顶部也能展开简介。",
+        "下载和边听边存时自动保存匹配歌词与首选 B 站字幕，离线也可查看。",
+        "长篇插件介绍、依赖和权限可独立滚动，安装操作始终可达。快速进出收藏、关注等列表时清除加载占位残留。",
+        "Android 手机、平板和车机切换到 Media3 ExoPlayer，改善 B 站分片音频和 Hi-Res FLAC 的播放兼容性。",
+        "修复长歌单整理时拖动歌曲并滚动页面严重掉帧的问题，拖到边缘可持续滚动，松手按指示线完成排序。",
+        "修复 Android 手机、车机和电视在跟随系统外观时可能以错误主题启动的问题。",
+        "修复车机和电视安装需要授权的插件时，点击确认安装后未显示权限弹窗的问题。",
+        "桌面插件授权改用可滚动的应用内窗口，清楚显示权限范围。",
+        "修复桌面推荐插件的封面、主题和双栏选中状态，恢复日推更换视频的完整操作。",
+        "插件市场支持跨端可执行插件，统一安装、更新、依赖和权限确认。",
+        "在“我的反馈”详情显示提交时的原始描述，可选中文字复制。",
+        "歌词页的复制链接图标贴靠歌名右上侧，长标题滚动时保持可点。",
+        "日推从所选歌曲播放全部已匹配曲目，返回推荐或榜单时保留已加载封面。"
+      ]
+    },
+    {
+      "version": "0.4.8",
+      "publishedAt": "2026-11-29T11:42:57.692953+00:00",
+      "kind": "release",
+      "changes": [
+        "设置新增插件市场，可搜索、安装和管理热搜、推荐与外观插件。官网提供同一目录和作者主页，双方均显示下载量与评分。",
+        "修复含长中文标题或表情的歌曲因文件名过长而下载失败的问题。",
+        "反馈进度或开发者回复有更新时显示红点，可在原反馈中补充文字、图片和诊断。",
+        "修复部分短视频自动对齐歌词时出现接近一小时的错误偏移。",
+        "选择歌词后再次打开匹配界面，保留为同一首歌手动修改过的歌名和歌手。",
+        "逐字歌词的上浮动效随演唱时间平滑启动，换句前保持位置。"
+      ]
+    },
+    {
+      "version": "0.4.7",
+      "publishedAt": "2026-11-28T16:58:43.148878+00:00",
+      "kind": "release",
+      "changes": [
+        "桌面端标题栏随页面背景变化，歌词页背景延伸到窗口顶边。",
+        "扩展设置里可以预览「每日推荐」在搜索首页的入口，启用后点击预览可前往并高亮该入口。",
+        "报错时可直接填写反馈并预览或移除本次诊断。已完成的反馈可确认已解决，也可退回继续处理。",
+        "修复跨设备续播进度不同步的问题，删除最近播放仍会保留收藏和歌单里的续播位置。",
+        "逐字歌词轻微上浮并保持到句末，快歌换行时的滚动、淡化和缩放更连贯。",
+        "安卓和鸿蒙新增异形屏适配，可拖动边缘把手微调安全距离。",
+        "可在提交反馈的设备上查看处理进度和回复，也可选择匿名提交。",
+        "每日推荐列表不再重复显示网易云账号昵称。",
+        "点击歌词、歌曲或播放控件后，空格仍可控制播放和暂停。",
+        "最近播放支持删除记录，开启播放记录同步后，删除会同步到其他设备。",
+        "支持从 Spotify 导出的歌单文件导入歌曲。",
+        "最近播放保留 200 首，清理已无收藏、歌单、下载等记录的歌曲自定义信息。"
+      ]
+    },
+    {
+      "version": "0.4.6",
+      "publishedAt": "2026-11-27T07:27:08.770614+00:00",
+      "kind": "release",
+      "changes": [
+        "修复车机版应用内更新误报安装包签名不一致，简化无歌词时的字幕入口。",
+        "安卓手机和平板支持 WebView 91 及以上版本。",
+        "修复 Android 网易云音乐登录闪退，优化音质切换。",
+        "下载支持批量删除，丢失的文件可恢复或重下。",
+        "最近搜索占用更少空间，导入歌单支持拖动排序和跨设备同步。",
+        "新增「设置 → 扩展」，推荐和热搜可按需开启，默认保留简洁搜索。",
+        "「探索」汇集每日推荐、B 站推荐与三个平台的热搜。",
+        "歌词滚动更流畅，封面先显示缩略图再切换大图，支持移除歌词和更大的偏移。",
+        "关联收藏夹增加常用歌曲操作，关注文件夹可自选图案和颜色。",
+        "支持跟随系统主题。车机新增推荐和导入，单 P 可直接播放，多 P 可查看分集。"
+      ]
+    },
+    {
+      "version": "0.4.5",
+      "publishedAt": "2026-11-25T14:26:26.595980+00:00",
+      "kind": "release",
+      "changes": [
+        "车机版支持导入 B 站收藏夹、订阅合集和关注。修复旧 WebView 下的设置与播放栏排版，启动时提示升级低于 66 的 WebView。",
+        "Android 手机和平板可在悬浮歌词上直接切换原文、译文和双语，并记住选择。",
+        "歌单和「我喜欢」支持拖动排序、更换视频和自动查重，顺序可跨端同步。",
+        "自动记住播放倍速。桌面歌词支持原文、译文和双语。",
+        "优化电脑和平板歌词页动效，修复手机拖动排序、弹窗遮挡和桌面「我喜欢」列表加载。",
+        "改善 Android 通知栏续播、缓存音频恢复和旧车机 WebView 下的视频与歌词显示。"
+      ]
+    },
+    {
+      "version": "0.4.4",
+      "publishedAt": "2026-11-24T10:10:04.319756+00:00",
+      "kind": "release",
+      "changes": [
+        "支持 B 站官方章节和评论章节，可编辑并跨设备同步。",
+        "关联收藏夹支持批量匹配与断点续跑，合集分别记住播放进度。",
+        "优化队列拖动、响度均衡和电脑歌词页切换。",
+        "改进 Android 蓝牙耳机续播与车机旧版 WebView 显示。"
+      ]
+    },
+    {
+      "version": "0.4.3",
+      "publishedAt": "2026-11-23T06:52:59.381391+00:00",
+      "kind": "release",
+      "changes": [
+        "修复启动闪退、安卓受打断后无法继续播放，以及 iOS 重复提示更新。",
+        "自动跳过失效视频，新增启动自动播放。下载列表可分批浏览全部记录。",
+        "优化平板双栏搜索、歌词页开合与移动端全屏播放。",
+        "各端设置支持复制本机环境，播放报错提供具体阶段和错误码。"
+      ]
+    },
+    {
+      "version": "0.4.2",
+      "publishedAt": "2026-11-21T06:32:43.952922+00:00",
+      "kind": "release",
+      "changes": [
+        "车机版合并为 32 / 64 位通用包，修复旧版 WebView 下页面、封面和队列显示异常。",
+        "Debian 安装包补齐启动所需依赖。",
+        "导入歌单可逐首移除未匹配歌曲。",
+        "支持用 B 站链接或 BV 号精确搜索，清空搜索后光标留在搜索框。",
+        "修复部分音频无法播放及切换无损音质时进度回退。",
+        "优化移动端粘贴、平板歌词动画和收藏多选，新增 Windows 任务栏播放控制。",
+        "支持导入 B 站已订阅合集及桌面本地音乐文件夹，批量下载会跳过隐藏分 P。",
+        "重排搜索结果，桌面支持单列和双列。优化平板首页，修复收藏库切换时按钮跳动。",
+        "修复 Android 播放被打断后无法续播的问题，完善系统通知歌词。",
+        "新增悬浮歌词居中排版，优化听歌统计、主题切换和扫码登录。"
+      ]
+    },
+    {
+      "version": "0.4.1",
+      "publishedAt": "2026-11-20T08:47:28.704617+00:00",
+      "kind": "major",
+      "changes": [
+        "改善 AI 字幕语言匹配、歌词自动校准和小窗歌词。",
+        "Android 更新后台播放服务，改善通知、蓝牙控制和后台歌词。",
+        "优化车机矮屏布局和视频起播，细化播放失败提示。",
+        "修复鸿蒙离线状态误判。"
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "publishedAt": "2026-11-19T10:21:54.501267+00:00",
+      "kind": "major",
+      "changes": [
+        "修复 Android 手机和平板上部分蓝牙耳机按键无法控制播放的问题。",
+        "改善 iQOO 等 Android 机型通知栏播放器的显示。",
+        "优化移动端手势、长列表加载和页面切换，听歌统计支持左右滑动。",
+        "修复全屏视频错位和单 P 标题，优化视频加载、平板播放和评论回复的过渡。",
+        "macOS 和 Windows 新增托盘播放器，Android 和电脑端桌面歌词可恢复位置。",
+        "新增同步异常修复入口，各平台可独立接收更新。"
+      ]
+    },
+    {
+      "version": "0.3.7",
+      "publishedAt": "2026-11-18T12:14:23.562362+00:00",
+      "changes": [
+        "原歌单支持离线播放已缓存歌曲，电脑和平板补齐定时暂停。",
+        "B 站收藏夹可多选，歌词和歌曲资料可一并匹配。",
+        "改进搜索和评论，增加付费、抢先看与充电专属标识。",
+        "新增聆听偏好词云，桌面全局快捷键可按需开启。",
+        "改进 iOS 播放、鸿蒙沉浸布局与音量，以及车机蓝牙和大屏适配。"
+      ]
+    },
+    {
+      "version": "0.3.6",
+      "publishedAt": "2026-11-17T12:42:30.253959+00:00",
+      "changes": [
+        "新增可选响度均衡，改善视频之间的音量差异。",
+        "优化歌单导入与热门视频匹配，支持换源、重试和批量匹配歌曲信息与歌词。",
+        "合集支持分类浏览、隐藏视频与分 P，续播自动定位所属分类。",
+        "改进随机播放、长音视频起播与后台恢复，修复部分歌词显示问题。",
+        "优化音乐库画廊、歌曲信息显示和安卓平板歌词页。"
+      ]
+    },
+    {
+      "version": "0.3.5",
+      "publishedAt": "2026-11-16T13:44:59.420507+00:00",
+      "changes": [
+        "优化歌词识别、AI 字幕自动对齐和长标题显示，整理手机歌词页布局。",
+        "改进坚果云同步调度与限流重试，减少请求次数。",
+        "修复断点续播、进度拖动及视频恢复问题，提高播放稳定性。",
+        "完善歌单导入容错、桌面窗口与托盘行为，优化大屏遥控器导航。",
+        "新增 Intel Mac、Windows ARM64 安装包及 Linux 测试版，支持应用内下载安装更新。"
+      ]
+    },
+    {
+      "version": "0.3.4",
+      "publishedAt": "2026-11-15T21:40:05.639662+08:00",
+      "summary": "新增车机与 TV 大屏版，完善导入与播放体验。",
+      "changes": [
+        "新增独立大屏版，支持车机与 TV 的触控、遥控器、歌词、视频和弹幕。",
+        "在线歌单导入统一支持网易云、QQ 音乐、酷狗、酷我和咪咕，优化匹配、续传及批量同步。",
+        "改善续播、切歌预缓存与返回定位，统一分 P 标题和封面显示。",
+        "优化桌面播放队列、托盘与歌词窗口，完善下载、快捷键及界面细节。"
+      ]
+    },
+    {
+      "version": "0.3.3",
+      "title": "首次同步与播放修复",
+      "summary": "修复坚果云首次同步失败，改善播放恢复与安卓下载。",
+      "publishedAt": "2026-11-15T04:24:53.809252+00:00",
+      "changes": [
+        "修复新用户首次连接坚果云失败，完善同步错误提示与处理建议。",
+        "改善断点续播、移动端后台切歌和音频中断后的恢复。",
+        "安卓支持选择下载保存文件夹，并导出已有下载。"
+      ]
+    },
+    {
+      "version": "0.3.2",
+      "title": "更轻量的同步，更顺手的音乐库",
+      "summary": "重做坚果云增量同步，加入收藏排序，优化起播和多端操作。",
+      "publishedAt": "2026-11-14T14:52:18.988036+00:00",
+      "changes": [
+        "升级坚果云增量同步，减少重复传输，自动合并大多数差异并汇总多端听歌统计。",
+        "收藏与歌单支持拖动整理并同步顺序，列表内支持多种排序规则和倒序。",
+        "打开关联 B 站收藏夹时后台刷新，支持批量导入收藏夹，改进 QQ 歌单导入。",
+        "优化高码率起播与播放中断后的恢复，支持按视频时长调整断点续播阈值。",
+        "完善桌面全局快捷键和应用唤出，修复 macOS 稳定性问题。",
+        "优化听歌统计、移动端交互及 Android 图标与悬浮歌词设置。",
+        "移除本地音乐导入，保留已下载歌曲的离线播放。"
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "title": "播放、歌词与音乐库体验升级",
+      "publishedAt": "2026-11-13T16:00:00Z",
+      "changes": [
+        "优化起播、断线恢复与后台续播，切换音质时保持播放。",
+        "支持 Hi-Res 无损音质；下载可独立选择音质与格式，更多页面可直接下载。",
+        "新增双行悬浮歌词、逐字高亮和长句滚动，支持字号、配色与锁定；完善手机系统歌词显示。",
+        "桌面快捷键支持自定义单键、组合键和鼠标侧键。",
+        "统一歌单与 B 站关联收藏夹入口，新增列表搜索及关联清单跨端同步。",
+        "完善评论回复与表情预览，修复移动端键盘、歌词居中和手势问题。",
+        "统一设置、云同步和缓存管理样式，补充视频发布日期与合集数量。",
+        "修复 Android 通知栏及耳机控制、macOS 窗口恢复与悬浮歌词稳定性，完善鸿蒙播放与封面显示。"
+      ],
+      "summary": "升级音质与下载、悬浮歌词和音乐库，完善五端播放与交互体验。"
+    },
+    {
+      "version": "0.3.0",
+      "kind": "major",
+      "summary": "从 0.2.8 到 0.3.0，歌单导入、跨设备听歌统计、歌词与播放体验一起升级。macOS、Windows、Android 和 iOS 四端同步更新。",
+      "changes": [
+        "2026-11-13 新增鸿蒙 NEXT ARM64 测试版：提供未签名 HAP，真机需使用自己的华为开发者账号签名安装。",
+        "2026-11-12 同步修复重打包：修复导入歌单及其成员被误报“同步记录身份无效”，保留原歌单编号和内容。",
+        "坚果云 HTTP 401 提示使用应用密码重新连接；HTTP 403 单独显示访问被拒绝，避免误报授权失效并暂停同步。",
+        "修复包文件名含 sync-fix，版本仍为 0.3.0；已安装 0.3.0 的用户请重新下载覆盖安装，同版本修复不会触发升级提示。",
+        "从网易云、QQ 音乐或文本导入歌单，自动匹配 B 站视频与分 P；支持并发匹配、暂停续导和逐曲重新匹配。",
+        "同一 B 站账号通过坚果云汇总各端听歌时长，支持离线补传；新增周、月、年及累计统计、歌曲排行和聆听热力日历。",
+        "歌曲资料与歌词支持网易云、QQ 音乐，新增平台筛选、原文／音译／翻译切换；滚动歌词后，可从横线标注的这一句开始播放。",
+        "新增分段播放缓存，默认 512 MB，可调整容量或清理；优先复用已缓存片段，减少重复加载，支持播放已缓存覆盖的离线片段。",
+        "UP 主支持分组、备注和批量导入 B 站关注；关注与收藏的文件夹独立，文件夹优先并按最近新增排序。",
+        "合集详情统一搜索入口，UP 主详情可在这位 UP 主的全部投稿中搜索；分页与后续播放队列沿用搜索关键词。",
+        "桌面新增置顶迷你播放器、系统媒体键和折叠快捷键说明，统一窄窗口播放栏；原文／音译／翻译、AI 字幕和评论集中在底部。",
+        "优化 iOS 长时间暂停后的播放恢复、备用音频线路与手机播放布局；修复 Android 横屏弹幕被压扁，统一四端歌词选择、搜索与弹窗样式。"
+      ],
+      "publishedAt": "2026-11-12T07:36:55.915654+00:00"
+    },
+    {
+      "version": "0.2.8",
+      "publishedAt": "2026-11-11T07:22:52.952805+00:00",
+      "changes": [
+        "统一收藏与音乐库布局，导入的 B 站收藏夹显示时长和播放量。",
+        "手机歌单、收藏、关注标签居中，列表信息与操作按钮排列更整齐。",
+        "调整手机底部播放栏与导航，改善小屏幕上的换行和按钮对齐。",
+        "桌面侧栏分组可折叠并记忆状态，滚动时布局更稳定；修复点击切歌后空格误触切歌。",
+        "恢复 iOS 备用音频源切换，调整后台加载和缓冲超时处理。"
+      ]
+    },
+    {
+      "version": "0.2.7",
+      "publishedAt": "2026-11-11T04:11:59.623895+00:00",
+      "changes": [
+        "新增 UP 主搜索与关注，浏览投稿和合集，也能接着上次播放。",
+        "优化 B 站收藏夹的分 P 识别和播放列表，听歌与听书衔接更顺畅。",
+        "桌面端记住窗口大小，侧栏可以调宽；窄窗口播放页也能完整显示歌词和控制。",
+        "手机合集补齐封面与视频信息，播放设置更整齐，定时暂停显示剩余时间。",
+        "修复云同步配置跳回首页及账号切换状态残留，统一四端导航和列表布局。"
+      ]
+    },
+    {
+      "version": "0.2.6",
+      "publishedAt": "2026-11-10T16:22:24.242111+00:00",
+      "changes": [
+        "四端支持播放倍速。手机上可拖动刻度选择速度，视频、歌词和字幕会跟随播放进度。",
+        "自动断点续播默认开启，可在设置里关闭。也可在曲目菜单手动续播。",
+        "开启同步播放记录后，最近 200 首在线曲目的断点可以在设备间接续。",
+        "手机播放设置改为底部面板，音质和字幕版本可滑动选择。",
+        "修复手机视频按钮点击问题，支持删除下载，并简化合集返回操作。"
+      ]
+    },
+    {
+      "version": "0.2.5",
+      "publishedAt": "2026-11-10T11:52:55.720664+00:00",
+      "changes": [
+        "合集和分 P 列表更清晰，打开合集或队列时会定位到当前曲目。",
+        "收藏合集支持继续上次播放，开启同步播放记录后，可在设备间接着听。",
+        "手机新增睡眠定时，搜索、评论和播放页操作更顺手。",
+        "最近播放按时间排序，临时断线会自动重试，并调整了横封面和播放标记。"
+      ]
+    },
+    {
+      "version": "0.2.4",
+      "publishedAt": "2026-11-09T14:35:53.900806+00:00",
+      "changes": [
+        "播放页可直接打开 B 站合集，支持倒序播放、收藏和复制成歌单。",
+        "听书和长视频可开启 B 站 AI 字幕，也能选择音质、画质和弹幕密度。",
+        "改进音乐和视频起播，手机全屏、评论返回和播放进度更顺手。",
+        "「我的」新增本机听歌统计，可查看本周和累计时长。"
+      ]
+    },
+    {
+      "version": "0.2.3",
+      "publishedAt": "2026-11-08T10:48:53.882247Z",
+      "changes": [
+        "手机播放页更清爽，封面与视频切换时歌词位置保持不变。",
+        "安卓支持滑动切歌、长按菜单，重新整理播放队列和评论回复。",
+        "播放时自动匹配歌词，改善播放响应并修复评论点赞等问题。",
+        "新增 iOS 自签版下载，安卓通知栏可以显示专辑封面。"
+      ]
+    },
+    {
+      "version": "0.2.2",
+      "publishedAt": "2026-11-07T04:04:58Z",
+      "changes": [
+        "修复搜索结果展开分 P 时意外切歌的问题，单分 P 也能展开查看。",
+        "收起后再次展开会保留已加载内容，加载失败后可以重新尝试。"
+      ]
+    },
+    {
+      "version": "0.2.1",
+      "publishedAt": "2026-11-07T03:23:31Z",
+      "changes": [
+        "修复点击「登录 B 站账号」时跳回首页的问题，现在可以在当前页面扫码登录。"
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "publishedAt": "2026-11-06T16:41:50Z",
+      "changes": [
+        "自建和 B 站同步的收藏夹统一成列表，封面取自第一条视频。",
+        "默认收藏直接显示，拖动视频就能放入自建收藏夹。",
+        "进入关联收藏夹会自动同步，复制的收藏夹会放进「我的歌单」。",
+        "搜索和收藏里的分 P 可以多选，批量下载或加入歌单。"
+      ]
+    },
+    {
+      "version": "0.1.10",
+      "changes": [
+        "点搜索框里的 ×，就能回到搜索首页。",
+        "一次选多首歌，批量下载、加入歌单或播放队列。",
+        "Windows 和 Mac 可以导入电脑里的歌曲。",
+        "B 站收藏夹可以关联同步，也可以复制成自己的歌单。"
+      ],
+      "publishedAt": "2026-11-06T15:20:09Z"
+    },
+    {
+      "version": "0.1.9",
+      "publishedAt": "2026-10-30T07:01:55Z",
+      "changes": [
+        "可以收藏整套合集，再展开选歌或选章节。",
+        "安卓首页可以继续聆听，也能直接管理歌单和收藏。",
+        "从列表点歌后，可以顺着同一个列表接着听。"
+      ]
+    },
+    {
+      "version": "0.1.7",
+      "publishedAt": "2026-10-29T08:07:40Z",
+      "changes": [
+        "应用内可以检查更新。",
+        "切换页面时保留搜索结果，歌曲信息也更容易匹配。",
+        "安卓评论改成更好操作的底部面板。"
+      ]
+    },
+    {
+      "version": "0.1.6-preview.7",
+      "publishedAt": "2026-10-29T04:05:22Z",
+      "changes": [
+        "安卓安装包大幅缩小。",
+        "重新整理手机和电脑上的导航与音乐库。"
+      ]
+    },
+    {
+      "version": "0.1.6-preview.6",
+      "publishedAt": "2026-10-28T14:57:11Z",
+      "changes": [
+        "新增安卓版，并支持在设备间同步歌单。",
+        "修复坚果云连接和浅色模式下的下载目录问题。"
+      ]
+    },
+    {
+      "version": "0.1.6",
+      "publishedAt": "2026-10-27T03:51:14Z",
+      "changes": [
+        "修复 Mac 安装后提示应用已损坏的问题。"
+      ]
+    },
+    {
+      "version": "0.1.5",
+      "publishedAt": "2026-10-27T02:47:32Z",
+      "changes": [
+        "修复 Windows 搜索封面和启动时弹出的黑窗口。",
+        "整理音乐库，新增默认的「我喜欢」歌单。"
+      ]
+    },
+    {
+      "version": "0.1.4",
+      "publishedAt": "2026-10-27T02:01:36Z",
+      "changes": [
+        "首个公开预览版。可以搜索 B 站内容、整理歌单、匹配歌词，也可以看视频和弹幕。"
+      ]
+    }
+  ],
+  "updateNotes": [
+    {
+      "version": "0.6.2",
+      "builds": {
+        "android": 1,
+        "ios": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "chapter-lyrics-unified-match",
+          "text": "统一分章节歌词匹配入口，支持一键匹配全部章节与实时调节章节偏移。"
+        },
+        {
+          "id": "cover-glass-1-1-0",
+          "text": "官方示例主题「封面流光」升级至 1.1.0，启用 0.6.2 扩展玻璃材质与底栏实时透色。"
+        },
+        {
+          "id": "cover-material-surfaces",
+          "text": "改善封面材质主题在音乐库、搜索、播放栏和导航上的衔接，修复播放队列可能显示实色背景的问题。"
+        },
+        {
+          "id": "list-divider-and-toolbar",
+          "text": "新增「列表分割线」外观开关（默认隐藏），透明材质主题下的吸顶列表工具栏改为顶部透明、滚动吸顶时浮现磨砂玻璃胶囊。"
+        },
+        {
+          "id": "playlist-resume-progress",
+          "text": "记住歌单上次播放进度，有进度时「播放全部」自动切换为「继续播放」。"
+        },
+        {
+          "id": "plugin-text-encoder-into",
+          "text": "修复插件使用 MessagePack 编码长字符串时可能报错的问题。"
+        },
+        {
+          "id": "theme-glass-depth",
+          "text": "修复半透明主题下二级页面透出上一页、顶栏与安全区断色、播放栏与导航栏渐变断开的问题。支持为重点卡片、普通卡片、分组和图标分别设置玻璃质感。"
+        },
+        {
+          "id": "theme-material-recipes",
+          "text": "主题可为卡片、标签和弹层添加圆角、内描边与渐变，手机播放栏和导航可共用连续渐变。已有主题无需修改。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.2",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1
+      },
+      "changes": [
+        {
+          "id": "chapter-lyrics-unified-match",
+          "text": "统一分章节歌词匹配入口，支持一键匹配全部章节与实时调节章节偏移。"
+        },
+        {
+          "id": "cover-glass-1-1-0",
+          "text": "官方示例主题「封面流光」升级至 1.1.0，启用 0.6.2 扩展玻璃材质与底栏实时透色。"
+        },
+        {
+          "id": "list-divider-and-toolbar",
+          "text": "新增「列表分割线」外观开关（默认隐藏），透明材质主题下的吸顶列表工具栏改为顶部透明、滚动吸顶时浮现磨砂玻璃胶囊。"
+        },
+        {
+          "id": "playlist-resume-progress",
+          "text": "记住歌单上次播放进度，有进度时「播放全部」自动切换为「继续播放」。"
+        },
+        {
+          "id": "plugin-text-encoder-into",
+          "text": "修复插件使用 MessagePack 编码长字符串时可能报错的问题。"
+        },
+        {
+          "id": "theme-glass-depth",
+          "text": "修复半透明主题下二级页面透出上一页、顶栏与安全区断色、播放栏与导航栏渐变断开的问题。支持为重点卡片、普通卡片、分组和图标分别设置玻璃质感。"
+        },
+        {
+          "id": "theme-material-recipes",
+          "text": "主题可为卡片、标签和弹层添加圆角、内描边与渐变，手机播放栏和导航可共用连续渐变。已有主题无需修改。"
+        },
+        {
+          "id": "theme-material-touch-101",
+          "text": "修复触屏操作后列表和设置卡片出现实色底、排序弹框标题与内容材质不一致，以及窄屏大字号下歌单按钮重叠的问题。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.2",
+      "builds": {
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1
+      },
+      "changes": [
+        {
+          "id": "chapter-lyrics-unified-match",
+          "text": "统一分章节歌词匹配入口，支持一键匹配全部章节与实时调节章节偏移。"
+        },
+        {
+          "id": "cover-glass-1-1-0",
+          "text": "官方示例主题「封面流光」升级至 1.1.0，启用 0.6.2 扩展玻璃材质与底栏实时透色。"
+        },
+        {
+          "id": "cover-material-surfaces",
+          "text": "改善封面材质主题在音乐库、搜索、播放栏和导航上的衔接，修复播放队列可能显示实色背景的问题。"
+        },
+        {
+          "id": "list-divider-and-toolbar",
+          "text": "新增「列表分割线」外观开关（默认隐藏），透明材质主题下的吸顶列表工具栏改为顶部透明、滚动吸顶时浮现磨砂玻璃胶囊。"
+        },
+        {
+          "id": "playlist-resume-progress",
+          "text": "记住歌单上次播放进度，有进度时「播放全部」自动切换为「继续播放」。"
+        },
+        {
+          "id": "plugin-development-preview",
+          "text": "桌面插件开发会话支持预览新版主题材质，正式版仍按实际应用版本检查插件兼容性。"
+        },
+        {
+          "id": "plugin-text-encoder-into",
+          "text": "修复插件使用 MessagePack 编码长字符串时可能报错的问题。"
+        },
+        {
+          "id": "theme-glass-depth",
+          "text": "修复半透明主题下二级页面透出上一页、顶栏与安全区断色、播放栏与导航栏渐变断开的问题。支持为重点卡片、普通卡片、分组和图标分别设置玻璃质感。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "builds": {
+        "android": 1,
+        "android-large": 1,
+        "android-large-armv7": 1,
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1,
+        "ios": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "cnb-direct-release",
+          "text": "应用更新优先从 CNB 下载，保留 GitHub 备用下载和旧版更新入口。"
+        },
+        {
+          "id": "hold-0602",
+          "text": "暂时撤下 0.6.0.2 的下载及自动更新清单，保留历史安装包。"
+        },
+        {
+          "id": "plugin-network-serve-reserved",
+          "text": "host.getInfo() 增加 network.serve 保留能力标记，v0 仅监听本机回环。"
+        },
+        {
+          "id": "release-061",
+          "text": "0.6.1 起由官网按客户端版本、构建号和平台分配更新下载地址，保留旧版的升级入口。"
+        },
+        {
+          "id": "release-frontend-preflight",
+          "text": "一键发布先检查前端格式、界面规范和构建产物，涉及车机时在独立源码目录验证大屏版，预检通过后再启动原生构建。"
+        },
+        {
+          "id": "resume-after-update-hold",
+          "text": "支持暂停自动更新时校验官网和重新生成安装包清单，保留已发布构建号。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "android": 2
+      },
+      "changes": [
+        {
+          "id": "android-exoplayer-feedback",
+          "text": "修复安卓播放失败时附带 ExoPlayer 诊断记录可能无法提交反馈的问题。"
+        },
+        {
+          "id": "android-maven-backoff",
+          "text": "Android 手机和车机发布构建遇到 Maven 依赖下载限流时自动退避重试，减少整次发版中断。"
+        },
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-comment-merge",
+          "text": "从评论导入章节时可选取已加载的其他歌单或已保存的章节，去重并按时间合并后再保存。"
+        },
+        {
+          "id": "chapter-song-editor",
+          "text": "可在章节目录中分别编辑每首歌的歌名和歌手，按章节时长自动匹配、手动选择或粘贴歌词。播放及拖动进度时，歌名与歌词跟随章节切换。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "android-large": 2
+      },
+      "changes": [
+        {
+          "id": "android-exoplayer-feedback",
+          "text": "修复安卓播放失败时附带 ExoPlayer 诊断记录可能无法提交反馈的问题。"
+        },
+        {
+          "id": "android-large-plugin-ui-build",
+          "text": "车机和 TV 独立构建补齐插件 UI 源码，在类型检查前生成声明，修复标准页导航导致的构建失败。"
+        },
+        {
+          "id": "android-maven-backoff",
+          "text": "Android 手机和车机发布构建遇到 Maven 依赖下载限流时自动退避重试，减少整次发版中断。"
+        },
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        },
+        {
+          "id": "library-toolbar-compact",
+          "text": "修复手机和窄窗口中歌单、我喜欢、关联收藏夹的操作栏换行和列表搜索错位，统一合集和多 P 列表工具栏的触控尺寸。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "android-large-armv7": 2
+      },
+      "changes": [
+        {
+          "id": "android-exoplayer-feedback",
+          "text": "修复安卓播放失败时附带 ExoPlayer 诊断记录可能无法提交反馈的问题。"
+        },
+        {
+          "id": "android-large-plugin-ui-build",
+          "text": "车机和 TV 独立构建补齐插件 UI 源码，在类型检查前生成声明，修复标准页导航导致的构建失败。"
+        },
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        },
+        {
+          "id": "library-toolbar-compact",
+          "text": "修复手机和窄窗口中歌单、我喜欢、关联收藏夹的操作栏换行和列表搜索错位，统一合集和多 P 列表工具栏的触控尺寸。"
+        },
+        {
+          "id": "list-touch-owners",
+          "text": "将合集菜单和列表排序按钮的触控尺寸归入各自的样式文件，保持窄屏下的点击区域。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "mac": 2,
+        "windows": 2,
+        "windows-arm64": 2,
+        "linux-x64-appimage": 2,
+        "linux-x64-deb": 2
+      },
+      "changes": [
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-comment-merge",
+          "text": "从评论导入章节时可选取已加载的其他歌单或已保存的章节，去重并按时间合并后再保存。"
+        },
+        {
+          "id": "chapter-song-editor",
+          "text": "可在章节目录中分别编辑每首歌的歌名和歌手，按章节时长自动匹配、手动选择或粘贴歌词。播放及拖动进度时，歌名与歌词跟随章节切换。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        },
+        {
+          "id": "desktop-media-error-retry",
+          "text": "桌面端播放失败后保留具体媒体错误，再点播放会重新获取音源。"
+        },
+        {
+          "id": "library-toolbar-compact",
+          "text": "修复手机和窄窗口中歌单、我喜欢、关联收藏夹的操作栏换行和列表搜索错位，统一合集和多 P 列表工具栏的触控尺寸。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "mac-intel": 2
+      },
+      "changes": [
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-comment-merge",
+          "text": "从评论导入章节时可选取已加载的其他歌单或已保存的章节，去重并按时间合并后再保存。"
+        },
+        {
+          "id": "chapter-song-editor",
+          "text": "可在章节目录中分别编辑每首歌的歌名和歌手，按章节时长自动匹配、手动选择或粘贴歌词。播放及拖动进度时，歌名与歌词跟随章节切换。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        },
+        {
+          "id": "desktop-media-error-retry",
+          "text": "桌面端播放失败后保留具体媒体错误，再点播放会重新获取音源。"
+        },
+        {
+          "id": "intel-release-build",
+          "text": "Intel Mac 安装包改用 Apple Silicon 构建机交叉编译，保留 x86_64 架构、应用签名和更新包校验。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "ios": 2,
+        "ohos": 2
+      },
+      "changes": [
+        {
+          "id": "bili-favorite-folder-reopen",
+          "text": "修复重新打开 B 站收藏夹导入页时看不到刚创建的收藏夹的问题。"
+        },
+        {
+          "id": "chapter-comment-merge",
+          "text": "从评论导入章节时可选取已加载的其他歌单或已保存的章节，去重并按时间合并后再保存。"
+        },
+        {
+          "id": "chapter-song-editor",
+          "text": "可在章节目录中分别编辑每首歌的歌名和歌手，按章节时长自动匹配、手动选择或粘贴歌词。播放及拖动进度时，歌名与歌词跟随章节切换。"
+        },
+        {
+          "id": "chapter-source",
+          "text": "有 B 站章节的视频也可从评论保存自定义目录，播放时可随时切回原目录对照。"
+        },
+        {
+          "id": "cnb-mirror",
+          "text": "官网和应用内更新优先使用通过校验的 CNB 国内镜像，保留原下载源供旧版和下载失败时使用。"
+        },
+        {
+          "id": "comment-tracklist-timecodes",
+          "text": "修复从评论导入章节时帧号混入歌名和末尾引号显示异常的问题，连续编号歌单漏写首曲时间时在编辑页预填 0:00。"
+        },
+        {
+          "id": "library-toolbar-compact",
+          "text": "修复手机和窄窗口中歌单、我喜欢、关联收藏夹的操作栏换行和列表搜索错位，统一合集和多 P 列表工具栏的触控尺寸。"
+        },
+        {
+          "id": "list-touch-owners",
+          "text": "将合集菜单和列表排序按钮的触控尺寸归入各自的样式文件，保持窄屏下的点击区域。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "android": 1
+      },
+      "changes": [
+        {
+          "id": "android-home-widgets",
+          "text": "安卓桌面可以添加 2×2 与 2×4 播放小组件，显示封面、歌名、歌词、进度与播放控制，并按各家桌面的网格适配。"
+        },
+        {
+          "id": "content-directory-credits",
+          "text": "插件列表支持并列排名、展开完整歌手署名和多张候选封面。"
+        },
+        {
+          "id": "content-samples",
+          "text": "每日推荐接入标准列表，支持选视频和从任意位置整列播放。"
+        },
+        {
+          "id": "cover-glass-theme",
+          "text": "新增官方主题「封面流光」，背景随播放封面变化。"
+        },
+        {
+          "id": "desktop-queue-acceptance",
+          "text": "增加 Linux 安装包、三平台独立播放窗口和 Android 双架构大屏包验证。"
+        },
+        {
+          "id": "dock-mute-toggle",
+          "text": "底栏音量图标可一键静音，取消静音恢复静音前的音量。"
+        },
+        {
+          "id": "grouped-content-details",
+          "text": "插件歌曲展开后分组显示来源和名次。"
+        },
+        {
+          "id": "library-create-playlist-in-picker",
+          "text": "收藏到歌单时可当场新建歌单，不用先去歌单页创建再回来找歌。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1,
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "content-directory-credits",
+          "text": "插件列表支持并列排名、展开完整歌手署名和多张候选封面。"
+        },
+        {
+          "id": "content-samples",
+          "text": "每日推荐接入标准列表，支持选视频和从任意位置整列播放。"
+        },
+        {
+          "id": "cover-glass-theme",
+          "text": "新增官方主题「封面流光」，背景随播放封面变化。"
+        },
+        {
+          "id": "desktop-queue-acceptance",
+          "text": "增加 Linux 安装包、三平台独立播放窗口和 Android 双架构大屏包验证。"
+        },
+        {
+          "id": "dock-mute-toggle",
+          "text": "底栏音量图标可一键静音，取消静音恢复静音前的音量。"
+        },
+        {
+          "id": "grouped-content-details",
+          "text": "插件歌曲展开后分组显示来源和名次。"
+        },
+        {
+          "id": "library-create-playlist-in-picker",
+          "text": "收藏到歌单时可当场新建歌单，不用先去歌单页创建再回来找歌。"
+        },
+        {
+          "id": "linked-row-menu-css-compat",
+          "text": "改善旧版 WebView 中的评论图片、列表和设置布局，并修复主分支的兼容性检查和关联收藏夹多选测试。"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "builds": {
+        "ios": 1
+      },
+      "changes": [
+        {
+          "id": "content-directory-credits",
+          "text": "插件列表支持并列排名、展开完整歌手署名和多张候选封面。"
+        },
+        {
+          "id": "content-samples",
+          "text": "每日推荐接入标准列表，支持选视频和从任意位置整列播放。"
+        },
+        {
+          "id": "cover-glass-theme",
+          "text": "新增官方主题「封面流光」，背景随播放封面变化。"
+        },
+        {
+          "id": "desktop-queue-acceptance",
+          "text": "增加 Linux 安装包、三平台独立播放窗口和 Android 双架构大屏包验证。"
+        },
+        {
+          "id": "dock-mute-toggle",
+          "text": "底栏音量图标可一键静音，取消静音恢复静音前的音量。"
+        },
+        {
+          "id": "grouped-content-details",
+          "text": "插件歌曲展开后分组显示来源和名次。"
+        },
+        {
+          "id": "ios-window-lifecycle",
+          "text": "iOS 的键盘和内存提醒监听随页面窗口释放，避免重新加载后重复回调。"
+        },
+        {
+          "id": "library-create-playlist-in-picker",
+          "text": "收藏到歌单时可当场新建歌单，不用先去歌单页创建再回来找歌。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "builds": {
+        "android": 1,
+        "ios": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "android-plugin-splash-and-audio-mixing",
+          "text": "修复 Android 插件页面打开时短暂白屏，以及 iOS 导航播报结束后音乐音量可能未恢复的问题。"
+        },
+        {
+          "id": "batch-match-legacy-and-matching-precision",
+          "text": "批量匹配会保留手动修改的歌曲信息和歌词，遇到旧版记录时可选择重新匹配或跳过。"
+        },
+        {
+          "id": "candidate-ranking-signals",
+          "text": "导入歌单和推荐歌曲时，结合哔哩哔哩播放量、评论数和当前账号在本机的音乐 UP 主偏好，在歌名、歌手和版本相符的候选中优先选择更合适的音源。"
+        },
+        {
+          "id": "comment-pictures",
+          "text": "显示哔哩哔哩评论和回复中的图片，点击缩略图可查看大图并切换同一条评论中的图片。"
+        },
+        {
+          "id": "default-list-repeat",
+          "text": "新安装默认使用列表循环，已保存的播放模式继续生效。"
+        },
+        {
+          "id": "dual-trie-kg-recognition",
+          "text": "歌曲识别通过歌手与歌名双前缀树交叉校验，减少标题里的宣传文案和影视作品名对识别的干扰。"
+        },
+        {
+          "id": "fullscreen-video-track-change",
+          "text": "切换到可播放视频的歌曲时保持全屏，视频不可用时恢复封面。"
+        },
+        {
+          "id": "lexicon-multilingual-and-plugin-ranking",
+          "text": "音乐词库定期补充网易云独立原创、民谣、说唱、国风与 ACG 曲目，并加深华语、日语、欧美及韩语热门歌手的曲目覆盖。插件匹配歌曲时使用与歌单导入一致的播放量、评论数和当前账号的 UP 主偏好。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1
+      },
+      "changes": [
+        {
+          "id": "android-plugin-splash-and-audio-mixing",
+          "text": "修复 Android 插件页面打开时短暂白屏，以及 iOS 导航播报结束后音乐音量可能未恢复的问题。"
+        },
+        {
+          "id": "batch-match-legacy-and-matching-precision",
+          "text": "批量匹配会保留手动修改的歌曲信息和歌词，遇到旧版记录时可选择重新匹配或跳过。"
+        },
+        {
+          "id": "candidate-ranking-signals",
+          "text": "导入歌单和推荐歌曲时，结合哔哩哔哩播放量、评论数和当前账号在本机的音乐 UP 主偏好，在歌名、歌手和版本相符的候选中优先选择更合适的音源。"
+        },
+        {
+          "id": "car-lyric-mode",
+          "text": "车机和电视播放器新增独立歌词模式，整屏显示歌词和翻译或音译，并保留播放进度、队列及歌词工具（Issue #4）。"
+        },
+        {
+          "id": "default-list-repeat",
+          "text": "新安装默认使用列表循环，已保存的播放模式继续生效。"
+        },
+        {
+          "id": "dual-trie-kg-recognition",
+          "text": "歌曲识别通过歌手与歌名双前缀树交叉校验，减少标题里的宣传文案和影视作品名对识别的干扰。"
+        },
+        {
+          "id": "fullscreen-video-track-change",
+          "text": "切换到可播放视频的歌曲时保持全屏，视频不可用时恢复封面。"
+        },
+        {
+          "id": "lexicon-multilingual-and-plugin-ranking",
+          "text": "音乐词库定期补充网易云独立原创、民谣、说唱、国风与 ACG 曲目，并加深华语、日语、欧美及韩语热门歌手的曲目覆盖。插件匹配歌曲时使用与歌单导入一致的播放量、评论数和当前账号的 UP 主偏好。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "builds": {
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1
+      },
+      "changes": [
+        {
+          "id": "batch-match-legacy-and-matching-precision",
+          "text": "批量匹配会保留手动修改的歌曲信息和歌词，遇到旧版记录时可选择重新匹配或跳过。"
+        },
+        {
+          "id": "candidate-ranking-signals",
+          "text": "导入歌单和推荐歌曲时，结合哔哩哔哩播放量、评论数和当前账号在本机的音乐 UP 主偏好，在歌名、歌手和版本相符的候选中优先选择更合适的音源。"
+        },
+        {
+          "id": "comment-pictures",
+          "text": "显示哔哩哔哩评论和回复中的图片，点击缩略图可查看大图并切换同一条评论中的图片。"
+        },
+        {
+          "id": "default-list-repeat",
+          "text": "新安装默认使用列表循环，已保存的播放模式继续生效。"
+        },
+        {
+          "id": "desktop-pause-on-exit",
+          "text": "桌面端退出应用时，优先暂停正在播放的音频。"
+        },
+        {
+          "id": "dual-trie-kg-recognition",
+          "text": "歌曲识别通过歌手与歌名双前缀树交叉校验，减少标题里的宣传文案和影视作品名对识别的干扰。"
+        },
+        {
+          "id": "fullscreen-video-track-change",
+          "text": "切换到可播放视频的歌曲时保持全屏，视频不可用时恢复封面。"
+        },
+        {
+          "id": "lexicon-multilingual-and-plugin-ranking",
+          "text": "音乐词库定期补充网易云独立原创、民谣、说唱、国风与 ACG 曲目，并加深华语、日语、欧美及韩语热门歌手的曲目覆盖。插件匹配歌曲时使用与歌单导入一致的播放量、评论数和当前账号的 UP 主偏好。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "builds": {
+        "android": 1
+      },
+      "changes": [
+        {
+          "id": "download-audio-tags",
+          "text": "下载的歌曲会写入歌名、歌手、专辑、封面和来源信息，并生成同名 .lrc 歌词，第三方播放器能直接识别。"
+        },
+        {
+          "id": "downloaded-auto-match",
+          "text": "下载列表里可以多选已下载的歌曲，一键自动匹配歌曲信息和歌词。"
+        },
+        {
+          "id": "extension-theme-startup-and-lyrics",
+          "text": "使用插件主题启动时不再闪回默认配色，歌词页配色随当前主题切换。"
+        },
+        {
+          "id": "linked-folder-auto-match",
+          "text": "设置里新增「关联收藏夹后自动匹配」，默认关闭；新建关联后自动开始匹配该收藏夹。"
+        },
+        {
+          "id": "linked-folder-card-corners",
+          "text": "手机与平板上，关联收藏夹的视频卡片恢复圆角与描边。"
+        },
+        {
+          "id": "lyric-contrast-touch-scrub-and-floating-bar",
+          "text": "优化插件主题下的未唱歌词对比度、移动端悬浮操作栏居中排版以及触控进度条的短按跳转与相对拖动。"
+        },
+        {
+          "id": "mobile-long-press-selection",
+          "text": "Android 手机与平板长按普通文字不再震动，也不会出现蓝色文字选中。"
+        },
+        {
+          "id": "mobile-text-selection-compatibility",
+          "text": "保留移动端视频简介与反馈原文的长按选择，统一插件搜索框的主题焦点效果。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1
+      },
+      "changes": [
+        {
+          "id": "download-audio-tags",
+          "text": "下载的歌曲会写入歌名、歌手、专辑、封面和来源信息，并生成同名 .lrc 歌词，第三方播放器能直接识别。"
+        },
+        {
+          "id": "downloaded-auto-match",
+          "text": "下载列表里可以多选已下载的歌曲，一键自动匹配歌曲信息和歌词。"
+        },
+        {
+          "id": "extension-theme-startup-and-lyrics",
+          "text": "使用插件主题启动时不再闪回默认配色，歌词页配色随当前主题切换。"
+        },
+        {
+          "id": "large-screen-select-remote-navigation",
+          "text": "修复车机和电视遥控器上下键被下拉选择框卡住的问题。展开后可用左右键或返回键关闭（Issue #97）。"
+        },
+        {
+          "id": "linked-folder-auto-match",
+          "text": "设置里新增「关联收藏夹后自动匹配」，默认关闭；新建关联后自动开始匹配该收藏夹。"
+        },
+        {
+          "id": "lyric-contrast-touch-scrub-and-floating-bar",
+          "text": "优化插件主题下的未唱歌词对比度、移动端悬浮操作栏居中排版以及触控进度条的短按跳转与相对拖动。"
+        },
+        {
+          "id": "mobile-text-selection-compatibility",
+          "text": "保留移动端视频简介与反馈原文的长按选择，统一插件搜索框的主题焦点效果。"
+        },
+        {
+          "id": "my-page-row-metrics",
+          "text": "「我的」页的设置行统一行高、内边距、间距与图标尺寸，文字大小、插件主题和开关类设置不再高低不一。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "builds": {
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1,
+        "ios": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "download-audio-tags",
+          "text": "下载的歌曲会写入歌名、歌手、专辑、封面和来源信息，并生成同名 .lrc 歌词，第三方播放器能直接识别。"
+        },
+        {
+          "id": "downloaded-auto-match",
+          "text": "下载列表里可以多选已下载的歌曲，一键自动匹配歌曲信息和歌词。"
+        },
+        {
+          "id": "extension-theme-startup-and-lyrics",
+          "text": "使用插件主题启动时不再闪回默认配色，歌词页配色随当前主题切换。"
+        },
+        {
+          "id": "linked-folder-auto-match",
+          "text": "设置里新增「关联收藏夹后自动匹配」，默认关闭；新建关联后自动开始匹配该收藏夹。"
+        },
+        {
+          "id": "lyric-contrast-touch-scrub-and-floating-bar",
+          "text": "优化插件主题下的未唱歌词对比度、移动端悬浮操作栏居中排版以及触控进度条的短按跳转与相对拖动。"
+        },
+        {
+          "id": "mobile-text-selection-compatibility",
+          "text": "保留移动端视频简介与反馈原文的长按选择，统一插件搜索框的主题焦点效果。"
+        },
+        {
+          "id": "my-page-row-metrics",
+          "text": "「我的」页的设置行统一行高、内边距、间距与图标尺寸，文字大小、插件主题和开关类设置不再高低不一。"
+        },
+        {
+          "id": "offline-download-browsing",
+          "text": "离线下载支持按合集、分 P、歌单和关联收藏夹分两级浏览，离线合集在打开时加载可播放内容。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "builds": {
+        "android": 1
+      },
+      "changes": [
+        {
+          "id": "atom-material-icons",
+          "text": "Atom Material 新增多色和双色图标，覆盖全站 151 个图标位置，含关注 UP 主文件夹的 8 种自定义图案。"
+        },
+        {
+          "id": "confirm-destructive-actions",
+          "text": "移除歌单歌曲或 B 站收藏夹视频、取消收藏合集、取消关注 UP 主及清空队列前会要求确认。"
+        },
+        {
+          "id": "feedback-notifications",
+          "text": "反馈有新进展时可接收系统通知，可在反馈页面开启。获授权的插件也可通过 notifications.send 发送系统通知。"
+        },
+        {
+          "id": "locate-current-track",
+          "text": "歌单、关联收藏夹和播放队列可以一键回到当前播放的歌曲。"
+        },
+        {
+          "id": "lyric-scroll-reduced-motion",
+          "text": "修复系统开启“减少动画”后歌词换行直接跳转、没有向上滚动动画的问题。"
+        },
+        {
+          "id": "playlist-picker-dismiss-recovery",
+          "text": "修复添加歌曲到歌单时关闭弹窗或返回，可能导致界面无法点击的问题。"
+        },
+        {
+          "id": "safe-area-plugin-availability",
+          "text": "异形屏适配移至官方可选插件，Android 手机、平板和鸿蒙可在插件市场安装。"
+        },
+        {
+          "id": "text-size-disclosure",
+          "text": "外观设置中的文字大小、插件主题和图标风格默认折叠，方便浏览并减少误触。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1,
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1,
+        "ios": 1
+      },
+      "changes": [
+        {
+          "id": "atom-material-icons",
+          "text": "Atom Material 新增多色和双色图标，覆盖全站 151 个图标位置，含关注 UP 主文件夹的 8 种自定义图案。"
+        },
+        {
+          "id": "confirm-destructive-actions",
+          "text": "移除歌单歌曲或 B 站收藏夹视频、取消收藏合集、取消关注 UP 主及清空队列前会要求确认。"
+        },
+        {
+          "id": "feedback-notifications",
+          "text": "反馈有新进展时可接收系统通知，可在反馈页面开启。获授权的插件也可通过 notifications.send 发送系统通知。"
+        },
+        {
+          "id": "locate-current-track",
+          "text": "歌单、关联收藏夹和播放队列可以一键回到当前播放的歌曲。"
+        },
+        {
+          "id": "lyric-scroll-reduced-motion",
+          "text": "修复系统开启“减少动画”后歌词换行直接跳转、没有向上滚动动画的问题。"
+        },
+        {
+          "id": "playlist-picker-dismiss-recovery",
+          "text": "修复添加歌曲到歌单时关闭弹窗或返回，可能导致界面无法点击的问题。"
+        },
+        {
+          "id": "text-size-disclosure",
+          "text": "外观设置中的文字大小、插件主题和图标风格默认折叠，方便浏览并减少误触。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "builds": {
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "atom-material-icons",
+          "text": "Atom Material 新增多色和双色图标，覆盖全站 151 个图标位置，含关注 UP 主文件夹的 8 种自定义图案。"
+        },
+        {
+          "id": "confirm-destructive-actions",
+          "text": "移除歌单歌曲或 B 站收藏夹视频、取消收藏合集、取消关注 UP 主及清空队列前会要求确认。"
+        },
+        {
+          "id": "locate-current-track",
+          "text": "歌单、关联收藏夹和播放队列可以一键回到当前播放的歌曲。"
+        },
+        {
+          "id": "lyric-scroll-reduced-motion",
+          "text": "修复系统开启“减少动画”后歌词换行直接跳转、没有向上滚动动画的问题。"
+        },
+        {
+          "id": "playlist-picker-dismiss-recovery",
+          "text": "修复添加歌曲到歌单时关闭弹窗或返回，可能导致界面无法点击的问题。"
+        },
+        {
+          "id": "safe-area-plugin-availability",
+          "text": "异形屏适配移至官方可选插件，Android 手机、平板和鸿蒙可在插件市场安装。"
+        },
+        {
+          "id": "text-size-disclosure",
+          "text": "外观设置中的文字大小、插件主题和图标风格默认折叠，方便浏览并减少误触。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "builds": {
+        "android": 2,
+        "ohos": 2,
+        "android-large": 2,
+        "android-large-armv7": 2,
+        "mac": 2,
+        "mac-intel": 2,
+        "windows": 2,
+        "windows-arm64": 2,
+        "linux-x64-appimage": 2,
+        "linux-x64-deb": 2,
+        "ios": 2
+      },
+      "changes": [
+        {
+          "id": "plugin-icon-themes",
+          "text": "新增插件图标风格，并提供官方 Material Rounded 图标包。"
+        },
+        {
+          "id": "plugin-settings-and-icon-import",
+          "text": "已启用且可配置的插件可以在独立设置页调整选项。"
+        },
+        {
+          "id": "text-scale",
+          "text": "设置新增文字大小，可调整桌面、手机和车机的界面字号。"
+        },
+        {
+          "id": "themed-controls-and-release-targets",
+          "text": "精简歌单歌曲菜单，并统一插件主题下的控件选中状态。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "builds": {
+        "android": 1
+      },
+      "changes": [
+        {
+          "id": "extension-theme-surface-colors",
+          "text": "社区主题配色覆盖此刻卡片、主按钮、搜索栏和设置控件。"
+        },
+        {
+          "id": "local-data-folder-backup",
+          "text": "游客和登录用户均可备份本机资料，支持预览、合并或覆盖导入，并在导入前保存快照。"
+        },
+        {
+          "id": "plugin-market-and-theme-experience",
+          "text": "插件市场新增排序和筛选，应用内可放大截图；改进主题切换、沉浸歌词背景和更新进度条样式。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "builds": {
+        "android-large": 1,
+        "android-large-armv7": 1
+      },
+      "changes": [
+        {
+          "id": "extension-theme-surface-colors",
+          "text": "社区主题配色覆盖此刻卡片、主按钮、搜索栏和设置控件。"
+        },
+        {
+          "id": "local-data-folder-backup",
+          "text": "游客和登录用户均可备份本机资料，支持预览、合并或覆盖导入，并在导入前保存快照。"
+        },
+        {
+          "id": "plugin-market-and-theme-experience",
+          "text": "插件市场新增排序和筛选，应用内可放大截图；改进主题切换、沉浸歌词背景和更新进度条样式。"
+        },
+        {
+          "id": "website-plugin-stats-v4",
+          "text": "修复插件市场评分和下载回执无法提交的问题。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "builds": {
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-appimage": 1,
+        "linux-x64-deb": 1,
+        "linux-arm64-appimage": 1,
+        "linux-arm64-deb": 1,
+        "mac": 1,
+        "mac-intel": 1,
+        "ios": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "extension-theme-surface-colors",
+          "text": "社区主题配色覆盖此刻卡片、主按钮、搜索栏和设置控件。"
+        },
+        {
+          "id": "local-data-folder-backup",
+          "text": "游客和登录用户均可备份本机资料，支持预览、合并或覆盖导入，并在导入前保存快照。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "android-large": 4,
+        "android-large-armv7": 4
+      },
+      "changes": [
+        {
+          "id": "android-large-universal-apk",
+          "text": "车机和 TV 恢复使用同一个 ARM64 / ARMv7 安装包。"
+        },
+        {
+          "id": "bilibili-progressive-mp4",
+          "text": "修复部分早期 B 站视频无法播放或下载的问题。"
+        },
+        {
+          "id": "creator-sort-next-play-description",
+          "text": "UP 主的全部投稿可以按最新或最多播放排序，歌曲菜单可查看 B 站视频简介，评论顶部也能展开简介。"
+        },
+        {
+          "id": "offline-audio-lyrics-subtitles",
+          "text": "下载和边听边存时自动保存匹配歌词与首选 B 站字幕，离线也可查看。"
+        },
+        {
+          "id": "plugin-settings-and-list-navigation",
+          "text": "长篇插件介绍、依赖和权限可独立滚动，安装操作始终可达。快速进出收藏、关注等列表时清除加载占位残留。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "android": 3
+      },
+      "changes": [
+        {
+          "id": "android-exoplayer",
+          "text": "Android 手机、平板和车机切换到 Media3 ExoPlayer，改善 B 站分片音频和 Hi-Res FLAC 的播放兼容性。"
+        },
+        {
+          "id": "android-system-theme-startup",
+          "text": "修复 Android 手机、车机和电视在跟随系统外观时可能以错误主题启动的问题。"
+        },
+        {
+          "id": "large-playlist-drag-performance",
+          "text": "修复长歌单整理时拖动歌曲并滚动页面严重掉帧的问题，拖到边缘可持续滚动，松手按指示线完成排序。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "android-large": 3,
+        "android-large-armv7": 3
+      },
+      "changes": [
+        {
+          "id": "android-exoplayer",
+          "text": "Android 手机、平板和车机切换到 Media3 ExoPlayer，改善 B 站分片音频和 Hi-Res FLAC 的播放兼容性。"
+        },
+        {
+          "id": "large-playlist-drag-performance",
+          "text": "修复长歌单整理时拖动歌曲并滚动页面严重掉帧的问题，拖到边缘可持续滚动，松手按指示线完成排序。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "android-large": 2,
+        "android-large-armv7": 2
+      },
+      "changes": [
+        {
+          "id": "android-system-theme-startup",
+          "text": "修复 Android 手机、车机和电视在跟随系统外观时可能以错误主题启动的问题。"
+        },
+        {
+          "id": "car-plugin-permission-dialog",
+          "text": "修复车机和电视安装需要授权的插件时，点击确认安装后未显示权限弹窗的问题。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "mac": 1,
+        "mac-intel": 1,
+        "windows": 1,
+        "windows-arm64": 1,
+        "linux-x64-deb": 1,
+        "linux-x64-appimage": 1,
+        "linux-arm64-deb": 1,
+        "linux-arm64-appimage": 1
+      },
+      "changes": [
+        {
+          "id": "desktop-plugin-consent",
+          "text": "桌面插件授权改用可滚动的应用内窗口，清楚显示权限范围。"
+        },
+        {
+          "id": "desktop-recommendation-plugin-polish",
+          "text": "修复桌面推荐插件的封面、主题和双栏选中状态，恢复日推更换视频的完整操作。"
+        },
+        {
+          "id": "executable-plugin-platform",
+          "text": "插件市场支持跨端可执行插件，统一安装、更新、依赖和权限确认。"
+        },
+        {
+          "id": "feedback-original-description",
+          "text": "在“我的反馈”详情显示提交时的原始描述，可选中文字复制。"
+        },
+        {
+          "id": "lyrics-title-copy-position",
+          "text": "歌词页的复制链接图标贴靠歌名右上侧，长标题滚动时保持可点。"
+        },
+        {
+          "id": "plugin-playback-and-car-polish",
+          "text": "日推从所选歌曲播放全部已匹配曲目，返回推荐或榜单时保留已加载封面。"
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "builds": {
+        "android": 1,
+        "ohos": 1
+      },
+      "changes": [
+        {
+          "id": "executable-plugin-platform",
+          "text": "插件市场支持跨端可执行插件，统一安装、更新、依赖和权限确认。"
+        },
+        {
+          "id": "feedback-original-description",
+          "text": "在“我的反馈”详情显示提交时的原始描述，可选中文字复制。"
+        },
+        {
+          "id": "lyrics-title-copy-position",
+          "text": "歌词页的复制链接图标贴靠歌名右上侧，长标题滚动时保持可点。"
+        },
+        {
+          "id": "mobile-safe-area-screen-edge",
+          "text": "异形屏适配改为按屏幕边缘显示和调整安全距离，可一直调到贴边。"
+        },
+        {
+          "id": "plugin-playback-and-car-polish",
+          "text": "日推从所选歌曲播放全部已匹配曲目，返回推荐或榜单时保留已加载封面。"
+        }
+      ]
+    }
+  ]
+}
