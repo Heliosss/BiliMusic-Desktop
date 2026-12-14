@@ -171,7 +171,13 @@ mod tests {
                 .unwrap();
         }
         tools
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         let harness = Harness::start(tools.clone()).await;
 
@@ -206,9 +212,7 @@ mod tests {
 
         // A tool removed from the registry (instance stopped) is no longer
         // callable even if the client remembers its name.
-        tools.unregister_owner(&crate::infrastructure::bmmcp::registry::ToolOwner::Plugin(
-            "sunsy30.know".to_owned(),
-        ));
+        tools.unregister_instance("sunsy30.know", "one");
         let missing = harness
             .call(
                 5,
