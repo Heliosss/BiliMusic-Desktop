@@ -20,7 +20,7 @@
   .topbar { grid-template-columns: 38px minmax(0,1fr) auto; height: var(--mobile-header-height); padding: 0 10px; gap: 7px; }
   .topbar-actions { gap: 6px; }.search-field { padding: 0 9px; gap: 5px; }.search-field input { font-size: var(--text-14); }
   .stage-scroll { height: calc(100% - 64px); padding: 0 14px 24px; }
-  .hero { min-height: 200px; }.hero-copy { padding: 25px 20px; }.hero h2 { font-size: var(--text-28); overflow-wrap: anywhere; }.hero p { max-width: 100%; line-height: 1.6; }.hero-cover-button { display: none; }
+  .hero { min-height: 200px; margin-top: 6px; }.hero-copy { padding: 25px 20px; }.hero h2 { font-size: var(--text-28); overflow-wrap: anywhere; }.hero p { max-width: 100%; line-height: 1.6; }.hero-cover-button { display: none; }
   .quick-actions { grid-template-columns: 1fr; gap: 8px; margin-bottom: 22px; }.quick-actions button { grid-template-columns: 38px 1fr; }.discover-view .quick-actions { grid-template-columns: 1fr 1fr; }.discover-view .quick-actions button { grid-template-columns: 24px minmax(0,1fr); padding: 12px 8px; }
   .track-row { grid-template-columns: 32px minmax(0,1fr) 72px; padding: 6px 0; gap: 5px; }.track-row > span:nth-child(3), .track-row > span:nth-child(4), .track-row > span:nth-child(5) { display: none; }.table-head { display: none; }.track-title { min-width: 0; }.track-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.row-actions { opacity: 1; }
   .row-actions button, .icon-action { min-width: 36px; min-height: 40px; }
@@ -327,4 +327,40 @@
 
 @media (max-width:360px) {
   :root[data-layout="mobile"] .queue-drawer.queue-sheet > header { gap:2px;padding-left:12px;padding-right:12px; }
+}
+@media (max-width: 960px) {
+  :root[data-layout="mobile"][data-list-divider="off"] .library-track {
+    border-bottom-color: transparent !important;
+  }
+}
+/* 测试：让列表工具条跟随内容滚动，不再吸顶停靠 */
+@media (max-width: 960px) {
+  :root[data-layout="mobile"] .playlist-sticky-toolbar,
+  :root[data-layout="mobile"] .downloads-toolbar {
+    position: static !important;
+    top: auto !important;
+    z-index: auto !important;
+  }
+}
+/* 工具条背景透明（不再吸顶后无内容从其下穿过） */
+@media (max-width: 960px) {
+  :root[data-layout="mobile"] .playlist-sticky-toolbar,
+  :root[data-layout="mobile"] .downloads-toolbar {
+    background: transparent !important;
+  }
+}
+/* 工具条底部的 1px 白线交给「列表分割线」开关控制 */
+@media (max-width: 960px) {
+  :root[data-layout="mobile"][data-list-divider="off"] .playlist-sticky-toolbar,
+  :root[data-layout="mobile"][data-list-divider="off"] .downloads-toolbar {
+    border-bottom-color: transparent !important;
+  }
+}
+/* 工具条上方那条线（列表容器内 header 的 border-bottom）同样受开关控制。
+   用显式选择器代替 :has()，保证 chrome91 / safari13 兼容基线。 */
+@media (max-width: 960px) {
+  :root[data-layout="mobile"][data-list-divider="off"] .library-view > header,
+  :root[data-layout="mobile"][data-list-divider="off"] .downloads-view > header {
+    border-bottom-color: transparent !important;
+  }
 }
