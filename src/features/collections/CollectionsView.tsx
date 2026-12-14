@@ -17,7 +17,7 @@ import {isMobile} from '../../services/platform'
 import {ListSort, useListSort} from '../../shared/ListSort'
 import {useCompactLayout} from '../../shared/useCompactLayout'
 import {useOrganizer} from '../../shared/useOrganizer'
-import {useStickyState} from '../../shared/useStickyState'
+import {StickyListToolbar} from '../../shared/StickyListToolbar'
 import {LibraryArtworkEntry} from '../library/LibraryArtworkEntry'
 import {PlaylistEntry} from '../library/PlaylistEntry'
 import {HubToolbar} from '../library/HubToolbar'
@@ -60,8 +60,6 @@ export function CollectionsView({
   const [filter, setFilter] = useState('')
   const refresh = () => void client.invalidateQueries({queryKey: accountQueryKey('collections')})
   const root = folderId === undefined
-  const stickyToolbar = useRef<HTMLDivElement>(null)
-  useStickyState(stickyToolbar, !sidebar && !root)
   const compact = useCompactLayout()
   const preferences = useListPreferences()
   const listSort = useListSort(`collectionFolder:${folderId || ''}`)
@@ -256,10 +254,10 @@ export function CollectionsView({
           <div className="collections-heading">
             <h3>{folder?.name || '收藏'}</h3>
           </div>
-          <div ref={stickyToolbar} className="playlist-sticky-toolbar">
+          <StickyListToolbar sticky={!sidebar && !root}>
             <div className="collections-heading collections-tools-only">{actions}</div>
             {search}
-          </div>
+          </StickyListToolbar>
         </>
       )}
       {root && search}

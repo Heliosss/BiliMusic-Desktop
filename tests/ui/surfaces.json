@@ -943,6 +943,7 @@
       "src/shared/SegmentedTabs.tsx": "component",
       "src/shared/Select.tsx": "overlay",
       "src/shared/SidebarResizeHandle.tsx": "component",
+      "src/shared/StickyListToolbar.tsx": "component",
       "src/shared/SwipeTabPages.tsx": "component",
       "src/shared/ThemeControlIcon.tsx": "component",
       "src/shared/ThemeSystemIcon.tsx": "component",

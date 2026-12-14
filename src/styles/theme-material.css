@@ -127,6 +127,10 @@
   border-radius: 20px;
   transition: background 180ms ease, box-shadow 180ms ease;
 }
+:root[data-theme-material~="background"] .swipe-pages .playlist-sticky-toolbar {
+  margin-left: 0;
+  margin-right: 0;
+}
 :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar,
 :root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar {
   margin-top: 6px;
@@ -134,19 +138,21 @@
   padding: 6px;
 }
 :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .library-list-toolbar,
-:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .library-list-toolbar {
-  margin-top: 0;
-  margin-bottom: 0;
-}
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .library-list-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .collection-detail-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .collection-detail-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .video-parts-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .video-parts-toolbar,
 :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .collections-heading.collections-tools-only,
 :root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .collections-heading.collections-tools-only {
+  margin-top: 0;
   margin-bottom: 0;
 }
 :root[data-theme-material~="background"] .stage-scroll .downloads-toolbar,
 :root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar {
   height: auto;
   min-height: 44px;
-  padding: 4px 6px;
+  padding: 6px;
 }
 :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar[data-stuck="true"],
 :root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar[data-stuck="true"],
