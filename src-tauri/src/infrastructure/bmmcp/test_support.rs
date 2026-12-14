@@ -182,6 +182,19 @@ impl Harness {
             .await
     }
 
+    /// Issues a call without requiring a JSON-RPC payload. The transport may
+    /// answer a cancelled request with keep-alive frames only, which is not a
+    /// protocol error but carries nothing to parse.
+    pub(crate) async fn call_without_reply(&self, id: u32, method: &str, params: Value) -> String {
+        let token = self.token();
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let response = self
+            .send(body.to_string(), token.as_deref(), true, None)
+            .await;
+        assert!(response.status().is_success(), "{response:?}");
+        response.text().await.unwrap()
+    }
+
     pub(crate) async fn notify(&self, body: Value) {
         let token = self.token();
         let response = self

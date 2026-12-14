@@ -182,7 +182,9 @@ mod tests {
         tools.register_builtin(descriptor("bm.wait")).unwrap();
         let waiting = Arc::new(Waiting::default());
         let harness = Harness::start_with(tools, waiting.clone()).await;
-        let call = harness.call(2, "tools/call", json!({"name":"bm.wait","arguments":{}}));
+        // 取消后的响应可能只有保活帧；这里只关心调用被丢弃，不解析响应体。
+        let call =
+            harness.call_without_reply(2, "tools/call", json!({"name":"bm.wait","arguments":{}}));
         let cancel = async {
             waiting.started.notified().await;
             let notification = json!({
