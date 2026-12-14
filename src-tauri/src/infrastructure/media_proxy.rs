@@ -244,6 +244,7 @@ impl MediaProxy {
 
     fn build_client() -> Result<Client, reqwest::Error> {
         Client::builder()
+            .referer(false)
             .connect_timeout(Duration::from_secs(8))
             .pool_idle_timeout(Duration::from_secs(30))
             .build()

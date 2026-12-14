@@ -1,0 +1,5 @@
+{
+  "kind": "fixed",
+  "platforms": ["all"],
+  "summary": "修复部分歌曲因播放线路跳转而无法播放的问题。"
+}
