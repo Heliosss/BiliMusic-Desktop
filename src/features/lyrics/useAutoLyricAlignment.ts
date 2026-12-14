@@ -25,8 +25,8 @@ const idle = {busy: false, message: '', failed: false}
 
 const biasEditors = new Set<symbol>()
 const editorListeners = new Set<() => void>()
-const editingBias = () => biasEditors.size > 0
-function watchEditors(listener: () => void) {
+export const editingBias = () => biasEditors.size > 0
+export function watchEditors(listener: () => void) {
   editorListeners.add(listener)
   return () => editorListeners.delete(listener)
 }

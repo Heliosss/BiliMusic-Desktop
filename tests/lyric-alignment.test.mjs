@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const code = await build({entryPoints: ['src/domain/lyricAlignment.ts'], bundle: true, write: false, format: 'esm', platform: 'node'})
-const {alignLyricTiming} = await import(`data:text/javascript;base64,${Buffer.from(code.outputFiles[0].text).toString('base64')}`)
+const {alignLyricTiming, alignChapterLyricTiming} = await import(`data:text/javascript;base64,${Buffer.from(code.outputFiles[0].text).toString('base64')}`)
 const lyricText = await build({entryPoints: ['src/domain/lyricText.ts'], bundle: true, write: false, format: 'esm', platform: 'node'})
 const {isLyricCredit} = await import(`data:text/javascript;base64,${Buffer.from(lyricText.outputFiles[0].text).toString('base64')}`)
 const phrases = ['风吹过树梢轻轻哼着旋律', '当熟悉的歌再次响起', '把每段旅程写进音符里', '沿着星光找到你的方向', '愿所有等待都有回响', '让远方的灯火照亮归途', '我在四季的尽头等你', '请把心事交给晚风']
@@ -237,4 +237,50 @@ test('one repeated phrase is insufficient even when both time axes contain many 
 test('credit prefixes keep the same matches for abbreviated and full labels', () => {
   for (const value of ['演唱：王菲', '弦乐：', '弦乐编写：某人', '弦乐监制：某人', '弦乐录音：某人', '弦乐录音师：某人', '弦乐录音棚：某人', 'lyrics：', 'lyric：', 'lyrics by：', 'lyricsby：', 'lyric by：', 'music by：']) assert.equal(isLyricCredit(value), true, value)
   for (const value of ['弦乐编曲：某人', '弦乐录音室：某人', 'lyrics song：', 'music：', '演唱者：王菲', '弦乐' + '录音'.repeat(10000) + '：']) assert.equal(isLyricCredit(value), false, value.slice(0, 12))
+})
+
+test('chapter alignment slices long concert subtitles (>2000 lines) and recovers positive and negative chapter bias', () => {
+  const chapterStartMs = 1_500_000
+  const chapterEndMs = 1_680_000
+  // Build a 90-minute concert subtitle track with >2200 filler lines outside the chapter.
+  const filler = Array.from({length: 2200}, (_, i) => ({
+    text: `台下观众欢呼声与主持人串场对话第${i}句`,
+    timeMs: i < 1100 ? i * 1200 : 1_800_000 + (i - 1100) * 1200
+  }))
+  for (const bias of [-8500, 0, 12400]) {
+    const chapterCaptions = lyrics.map(l => ({...l, timeMs: chapterStartMs + bias + l.timeMs}))
+    const result = alignChapterLyricTiming(lyrics, [...filler, ...chapterCaptions], {startMs: chapterStartMs, endMs: chapterEndMs}, 5400)
+    assert.equal(result.ok, true, `bias=${bias}: ${JSON.stringify(result)}`)
+    assert.equal(result.biasMs, bias)
+  }
+})
+
+test('chapter alignment supports shortened chorus-only medley cuts and one-hour timecode rebase', () => {
+  // Full 4-minute studio LRC (40 lines), but medley chapter only plays a 65s chorus excerpt starting at 01:20 (80s).
+  const fullSong = Array.from({length: 40}, (_, i) => ({
+    text: i >= 14 && i < 22 ? phrases[i - 14] : `完整版其他段落歌词句子第${i}行`,
+    timeMs: 10_000 + i * 5_000
+  }))
+  const chapterStartMs = 300_000
+  const chapterEndMs = 365_000
+  // Chorus starts at 80_000 in LRC and is sung at 305_000 in video -> bias = 305_000 - 300_000 - 80_000 = -75_000.
+  const chorusCaptions = fullSong.slice(14, 22).map(l => ({...l, timeMs: chapterStartMs - 75_000 + l.timeMs}))
+  const cut = alignChapterLyricTiming(fullSong, chorusCaptions, {startMs: chapterStartMs, endMs: chapterEndMs}, 900)
+  assert.equal(cut.ok, true, JSON.stringify(cut))
+  assert.equal(cut.biasMs, -75_000)
+
+  // One-hour timecode origin on a short 10-minute video is rebased before slicing.
+  const hourRebasedCaptions = lyrics.map(l => ({...l, timeMs: 3_600_000 + 120_000 + 3200 + l.timeMs}))
+  const rebased = alignChapterLyricTiming(lyrics, hourRebasedCaptions, {startMs: 120_000, endMs: 240_000}, 600)
+  assert.equal(rebased.ok, true, JSON.stringify(rebased))
+  assert.equal(rebased.biasMs, 3200)
+})
+
+test('chapter alignment rejects offsets exceeding the chapter bias storage bound', () => {
+  const farLyrics = lyrics.map(l => ({...l, timeMs: l.timeMs + 700_000}))
+  const chapterStartMs = 100_000
+  const chapterEndMs = 200_000
+  const captions = lyrics.map(l => ({...l, timeMs: chapterStartMs + l.timeMs}))
+  const result = alignChapterLyricTiming(farLyrics, captions, {startMs: chapterStartMs, endMs: chapterEndMs}, 1200)
+  assert.equal(result.ok, false)
 })

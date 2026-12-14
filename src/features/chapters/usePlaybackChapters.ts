@@ -7,11 +7,13 @@ import {listOfficialChapters, readSavedChapters, savedChaptersQuery, writeSavedC
 import {showingOriginal, sourceKey, subscribeChapterSource, toggleChapterSource} from '../../services/chapterSource'
 import {resolveChapters, type PlaybackChapter} from '../../domain/playbackChapters'
 import {logicalPlaybackIdentity, usePlayerStore} from '../player/playerStore'
-import {useOfflinePlayback} from '../player/offlinePlayback'
+import {isPlaybackOffline, useOfflinePlayback} from '../player/offlinePlayback'
+import {subtitleScope, useSubtitleState} from '../lyrics/useBiliSubtitles'
 
 import {chapterIndexAt} from '../../domain/playbackChapters'
 import {chapterPlayback} from '../../domain/chapterSongs'
 import {publishPlayingChapter} from './playingChapter'
+import {useChapterAutoAlignment} from './useChapterAutoAlignment'
 import {useChapterSongs} from './useChapterSongs'
 
 function subscribeAccount(listener: () => void) {
@@ -85,6 +87,20 @@ export function usePlaybackChapters(enabled: boolean) {
   const activeIndex = usePlayerStore(state => (items.length ? chapterIndexAt(items, state.progressSeconds * 1000) : -1))
   const song = useMemo(() => (songs && activeIndex >= 0 ? chapterPlayback(songs, items, activeIndex, origin === 'official', duration) : undefined), [songs, items, activeIndex, origin, duration])
   useLayoutEffect(() => publishPlayingChapter(song, isCurrent), [song, isCurrent])
+  const subtitlesActive = useSubtitleState(state => state.active && state.scope === subtitleScope(current?.source, epoch))
+  useChapterAutoAlignment({
+    track: current,
+    snapshot: songLibrary.query.data,
+    items,
+    activeIndex,
+    official: origin === 'official',
+    duration,
+    enabled: Boolean(isTauri() && current && song?.timed && !subtitlesActive && !isPlaybackOffline(offline)),
+    manualEnabled: false,
+    biasOpen: false,
+    isCurrent,
+    save: songLibrary.save
+  })
 
   const [opener, setOpener] = useState<{origin: HTMLElement; valid: () => boolean}>()
   const directoryOpen = Boolean(enabled && items.length && opener?.valid())
