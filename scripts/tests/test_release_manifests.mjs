@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 const run = promisify(execFile)
 for (const pending of [false, true])
-  test(`manifest proof verifies exact sources with filing pending=${pending}`, async t => {
+  test(`manifest proof verifies exact sources with filing pending=${pending}`, {skip: process.platform === 'win32' ? 'POSIX shell curl stub is used by this test' : false}, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'bilimusic-manifest-'))
     t.after(() => rm(dir, {recursive: true, force: true}))
     const bin = join(dir, 'bin')

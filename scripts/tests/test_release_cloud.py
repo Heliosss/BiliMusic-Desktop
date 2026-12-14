@@ -154,7 +154,7 @@ class GiteeCloudTests(unittest.TestCase):
             git(checkout, 'commit', '-m', 'source')
             source = git(checkout, 'rev-parse', 'HEAD')
             config = root / 'gitconfig'
-            config.write_text(f'[url "{remote}"]\n insteadOf = https://gitee.com/owner/repo.git\n')
+            config.write_text(f'[url "{remote.resolve().as_uri()}"]\n insteadOf = https://gitee.com/owner/repo.git\n', encoding='utf-8')
             with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
                 publish_release.push_gitee_source('owner/repo', source, 'publisher', 'test-token', checkout)
                 self.assertEqual(git(remote, 'rev-parse', 'HEAD'), source)
