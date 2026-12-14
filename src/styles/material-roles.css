@@ -218,12 +218,22 @@
   :root[data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] { --glass-rim: var(--bm-surface-card-rim); }
   :root[data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] { --glass-rim: var(--bm-surface-group-rim); }
   :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon { --glass-rim: var(--bm-surface-tile-rim); }
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .playlist-sticky-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .playlist-sticky-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .downloads-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .downloads-toolbar[data-stuck='true'] {
+    --glass-rim: var(--bm-surface-card-rim, var(--bm-surface-rim, var(--bm-chrome-rim, none)));
+  }
   :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface],
   :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
     position: relative;
   }
   :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface]::before,
-  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon::before {
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .playlist-sticky-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .playlist-sticky-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .downloads-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .downloads-toolbar[data-stuck='true']::before {
     content: '';
     position: absolute;
     inset: 0;
