@@ -15,7 +15,7 @@ import {libraryHandlers, playlistInfo, pluginPlaylistTracks} from './library'
 import {extensionAppearance} from './theme'
 import {createTaskScheduler} from './tasks'
 import {openStandard, findStandard, discardStandard} from './standardPages'
-import {beginEmbeddedView, closeNativeView, forgetEmbeddedView, markEmbeddedViewShown, useEmbeddedExtensionView} from './embeddedView'
+import {beginEmbeddedView, closeNativeView, forgetEmbeddedView, markEmbeddedViewShown, skeletonTiming, useEmbeddedExtensionView} from './embeddedView'
 
 type Prompt = {token: string; plugin: string; kind: string; title: string; detail: string; options?: Data; finish: (value: unknown) => void}
 type Progress = {token: string; plugin: string; title: string; detail: string; completed?: number; total?: number}
@@ -449,10 +449,16 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
         const retry = async () => {
           await open(true)
         }
-        const attach = embedded ? beginEmbeddedView({instance, title: declaration.title, decoration, skeleton: declaration.skeleton, retry}) : undefined
+        const now = Date.now()
+        const actionAt = call.context.actionAt
+        const valid = !retrying && typeof actionAt === 'number' && actionAt > 0 && actionAt <= now && now - actionAt <= 60_000
+        const started = valid ? actionAt : now
+        const pendingAt = embedded ? started : undefined
+        const timing = embedded ? skeletonTiming(instance, started) : undefined
+        const attach = embedded ? beginEmbeddedView({instance, title: declaration.title, decoration, skeleton: declaration.skeleton, retry, onSkeleton: timing?.painted}) : undefined
         let view: string
         try {
-          view = await invoke<string>('extension_open_view', {instance, id, initialState, appearance: appearance()})
+          view = await invoke<string>('extension_open_view', {instance, id, initialState, appearance: appearance(), pendingAt})
         } catch (error) {
           attach?.cancel()
           throw error
@@ -466,6 +472,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
           throw error
         }
         if (attach && !attach({instance, view, title: declaration.title})) failure('cancelled', '页面已切换')
+        timing?.attached(view)
         return view
       }
       return open(false)

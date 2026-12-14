@@ -20,6 +20,18 @@ export function EmbeddedExtensionPage({
   const {instance, view: handle, pending, revealed} = view
   const loading = !view.failed && Boolean(hidden || pending || !revealed)
   useLayoutEffect(() => {
+    const report = view.onSkeleton
+    if (!loading || hidden || !report || view.revealed) return
+    // Observe a paint opportunity after commit, without delaying native page creation.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const element = viewport.current
+        if (!document.hidden && element?.getClientRects().length && useEmbeddedExtensionView.getState().current?.onSkeleton === report) report()
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [loading, hidden, view.onSkeleton, view.revealed])
+  useLayoutEffect(() => {
     if (!loading || hidden) return
     const timer = window.setTimeout(() => expireEmbeddedView(handle), 5000)
     return () => window.clearTimeout(timer)

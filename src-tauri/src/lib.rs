@@ -395,6 +395,7 @@ pub fn run() {
             interface::plugin_pages::extension_artwork,
             interface::plugin_pages::extension_cancel_artwork,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
+            interface::plugin_pages::extension_view_skeleton,
             interface::plugin_pages::extension_layout_view,
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             interface::plugin_pages::extension_close_view,

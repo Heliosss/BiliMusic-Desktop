@@ -210,12 +210,17 @@ test('timeouts invalidate late handles and retry rechecks the plugin session', a
   assert.equal(operations[0].command, 'extension_close_view')
   const session = new PluginSession(first.instance, {contributes: {views: [{id: 'home', title: first.title, presentation: 'page', skeleton: 'grid'}]}}, [])
   let count = 0
+  const openings = []
   globalThis.embeddedViewFixture = async (command, payload) => {
-    if (command === 'extension_open_view') return String(++count)
+    if (command === 'extension_open_view') {
+      openings.push(payload)
+      return String(++count)
+    }
     operations.push({command, payload})
   }
   const open = createApplicationHandlers({})['views.open']
-  await open(session, {args: ['home'], context: {userInitiated: true}, signal: new AbortController().signal})
+  const actionAt = Date.now() - 1300
+  await open(session, {args: ['home'], context: {userInitiated: true, actionAt}, signal: new AbortController().signal})
   const active = () => useEmbeddedExtensionView.getState().current
   assert.equal(active().skeleton, 'grid')
   expireEmbeddedView('1')
@@ -227,6 +232,37 @@ test('timeouts invalidate late handles and retry rechecks the plugin session', a
   session.stop()
   await assert.rejects(active().retry(), {code: 'cancelled'})
   assert.equal(count, 2)
+  assert.equal(openings[0].pendingAt, actionAt)
+  assert.ok(openings[1].pendingAt >= actionAt + 1300)
+  assert.ok(!operations.some(op => op.command === 'extension_view_skeleton'))
+})
+
+test('skeleton timing joins the first visible frame to the correct native handle in either order', async t => {
+  fixture(t)
+  const opening = Promise.withResolvers()
+  const reports = []
+  globalThis.embeddedViewFixture = async (command, payload) => {
+    if (command === 'extension_open_view') return reports.length ? second.view : opening.promise
+    if (command === 'extension_view_skeleton') reports.push(payload)
+  }
+  const session = new PluginSession(first.instance, {contributes: {views: [{id: 'home', title: first.title, presentation: 'page'}]}}, [])
+  const open = createApplicationHandlers({})['views.open']
+  const actionAt = Date.now() - 1500
+  const run = open(session, {args: ['home'], context: {userInitiated: true, actionAt}, signal: new AbortController().signal})
+  const active = () => useEmbeddedExtensionView.getState().current
+  active().onSkeleton()
+  assert.equal(reports.length, 0)
+  opening.resolve(first.view)
+  await run
+  active().onSkeleton()
+  assert.equal(reports.length, 1)
+  assert.equal(reports[0].view, first.view)
+  assert.ok(reports[0].elapsedMs >= 1500)
+  await active().retry()
+  assert.equal(reports.length, 1)
+  active().onSkeleton()
+  assert.equal(reports.length, 2)
+  assert.equal(reports[1].view, second.view)
 })
 
 test('native layout requests advance the revision through resize, hide and re-entry', async t => {
