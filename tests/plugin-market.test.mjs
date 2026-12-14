@@ -120,19 +120,43 @@ test('file-style catalog releases cannot be installed on any supported platform'
   for (const platform of platforms) assert.equal(pluginReleases({...snapshot, platform}, older).incompatible, 'format')
 })
 
-test('sorting keeps combined order, breaks rating ties by count and shows downloads in descending order', () => {
-  const missing = {...entry, id: 'demo.missing'}
-  const higher = {...entry, id: 'demo.higher'}
-  const tie = {...entry, id: 'demo.tie'}
-  const plugins = [missing, entry, higher, tie]
+test('sorting ranks recommended plugins by demoting examples, balancing ratings/downloads, and diversifying authors', () => {
+  const missing = {...entry, id: 'demo.missing', author: 'author-a'}
+  const main = {...entry, author: 'author-b'}
+  const higher = {...entry, id: 'demo.higher', author: 'author-c'}
+  const tie = {...entry, id: 'demo.tie', author: 'author-d'}
+  const plugins = [missing, main, higher, tie]
   const market = {...snapshot, catalog: {...catalog, plugins}}
   const stats = {available: true, counts: {[missing.id]: 500, [tie.id]: 12}, ratings: {[id]: {average: 4.5, count: 2}, [tie.id]: {average: 4.5, count: 8}, [higher.id]: {average: 4.7, count: 1}}}
   const sort = (order, data = stats) => marketPlugins(market, '', 'all', 'all', order, data)
-  assert.deepEqual(sort('recommended'), plugins)
-  assert.deepEqual(sort('rating'), [higher, tie, entry, missing])
-  assert.deepEqual(sort('popular'), [missing, tie, entry, higher])
+  assert.deepEqual(sort('recommended', {...stats, available: false}), plugins)
+  assert.deepEqual(sort('rating'), [higher, tie, main, missing])
+  assert.deepEqual(sort('popular'), [missing, tie, main, higher])
   assert.deepEqual(sort('rating', {...stats, available: false}), plugins)
   assert.deepEqual(market.catalog.plugins, plugins)
+
+  const example = {...entry, id: 'bilimusic-examples.lantern', author: 'bilimusic-examples'}
+  const navo1 = {...entry, id: 'navo.one', author: 'navo'}
+  const navo2 = {...entry, id: 'navo.two', author: 'navo'}
+  const navo3 = {...entry, id: 'navo.three', author: 'navo'}
+  const community = {...entry, id: 'roc0838.netease-all', author: 'roc0838'}
+  const mixed = {...snapshot, catalog: {...catalog, plugins: [example, navo1, navo2, navo3, community]}}
+  const mixedStats = {
+    available: true,
+    counts: {[example.id]: 2000, [navo1.id]: 420, [navo2.id]: 400, [navo3.id]: 380, [community.id]: 35},
+    ratings: {
+      [example.id]: {average: 5, count: 20},
+      [navo1.id]: {average: 5, count: 4},
+      [navo2.id]: {average: 5, count: 3},
+      [navo3.id]: {average: 5, count: 3},
+      [community.id]: {average: 5, count: 2}
+    }
+  }
+  const ranked = marketPlugins(mixed, '', 'all', 'all', 'recommended', mixedStats)
+  assert.equal(ranked.at(-1), example, 'official examples sort after practical plugins in recommended view')
+  assert.ok(ranked.indexOf(community) < ranked.indexOf(navo2), 'author diversity surfaces a strong community plugin ahead of repeated entries from one author')
+  assert.equal(marketPlugins(mixed, '', 'all', 'all', 'popular', mixedStats)[0], example, 'popular sort still reflects raw download counts')
+  assert.equal(marketPlugins(mixed, '', 'all', 'all', 'recommended', {...mixedStats, available: false}).at(-1), example, 'offline fallback still keeps examples after practical plugins')
 })
 
 test('market combines category and search with current-device or ecosystem platform filters', () => {
