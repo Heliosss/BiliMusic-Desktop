@@ -59,7 +59,8 @@
 .chapter-directory header .chapter-dismiss { margin-left:auto; }
 .chapter-batch-match { color:var(--cyan);font-size:var(--text-13); }
 .chapter-batch-status { padding:6px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--text-12); }
-.chapter-song-context { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap; }
+.chapter-song-context { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:-8px 0 0 -8px; }
+.chapter-song-context > * { margin:8px 0 0 8px; }
 .chapter-song-whole.ui-btn { min-height:32px;padding:4px 8px;font-size:var(--text-12);color:var(--muted); }
 .chapter-sheet .chapter-sheet-tools { justify-content:space-between;padding:0 0 4px; }
 .chapter-sheet .chapter-list-edit,.chapter-sheet .chapter-batch-match { min-height:44px; }
@@ -88,7 +89,8 @@
 }
 .chapter-sheet .chapter-rows { padding-inline:0; }
 .chapter-sheet .chapter-rows li button { min-height:46px; }
-.chapter-remove-confirm { display:flex;align-items:center;justify-content:flex-end;gap:5px;padding-top:8px; }
+.chapter-remove-confirm { display:flex;align-items:center;justify-content:flex-end;padding-top:8px; }
+.chapter-remove-confirm > button { margin-left:5px; }
 .chapter-remove-confirm > span { margin-right:auto;color:var(--muted);font-size:var(--text-13); }
 .chapter-remove,.chapter-remove-confirm > button:last-child { color:var(--coral); }
 @media(max-width:960px) {

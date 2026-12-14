@@ -60,16 +60,8 @@ export function ChapterRows({
   )
 }
 
-export function ChapterDirectory({model, mobile, open, fullscreen = false}: {readonly model: PlaybackChapters; readonly mobile: boolean; readonly open: boolean; readonly fullscreen?: boolean}) {
-  const directory = useRef<HTMLElement>(null)
-  const {query, save} = model.songLibrary
-  const [song, setSong] = useState<{index: number; base: SongSnapshot; model: PlaybackChapters}>()
-  if (song && (!open || !song.model.isCurrent() || song.model.origin !== model.origin)) setSong(undefined)
-
-  const [editor, setEditor] = useState<{rows: NonNullable<PlaybackChapters['existingChapters']>; save: PlaybackChapters['save']}>()
-  const [removing, setRemoving] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+function useChapterBatchMatch(model: PlaybackChapters, open: boolean) {
+  const {query} = model.songLibrary
   const [batchState, setBatchState] = useState<ChapterBatchProgress | null>(null)
   const [batchNotice, setBatchNotice] = useState<{origin: PlaybackChapters['origin']; text: string} | null>(null)
   const batchController = useRef<AbortController | null>(null)
@@ -82,11 +74,6 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
   useEffect(() => {
     if (!open) batchController.current?.abort()
   }, [open, model.origin])
-  const closeEditor = () => {
-    setEditor(undefined)
-    setRemoving(false)
-    setError('')
-  }
   const matchAllChapters = async () => {
     if (batchState) {
       batchController.current?.abort()
@@ -109,6 +96,39 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
         setBatchState(null)
       }
     }
+  }
+  const canBatchMatch = model.duration > 0 && Boolean(query.data) && model.items.length > 0
+  const batchButton = canBatchMatch && (
+    <button type="button" className="chapter-batch-match" onClick={() => void matchAllChapters()} aria-busy={Boolean(batchState)} title={batchState ? '取消一键匹配' : '自动匹配所有未绑定章节的歌词'}>
+      <WandSparkles size={15} />
+      {batchState ? `取消 (${batchState.done}/${batchState.total})` : '一键匹配'}
+    </button>
+  )
+  const visibleNotice = open && batchNotice && batchNotice.origin === model.origin ? batchNotice.text : ''
+  const batchStatusText = batchState ? `正在匹配章节歌词 ${batchState.done}/${batchState.total}（已命中 ${batchState.matched} 首）…` : visibleNotice
+  const batchStatus = batchStatusText && (
+    <div className="chapter-batch-status" role="status">
+      {batchStatusText}
+    </div>
+  )
+  return {batchButton, batchStatus, batchState}
+}
+
+export function ChapterDirectory({model, mobile, open, fullscreen = false}: {readonly model: PlaybackChapters; readonly mobile: boolean; readonly open: boolean; readonly fullscreen?: boolean}) {
+  const directory = useRef<HTMLElement>(null)
+  const {query, save} = model.songLibrary
+  const [song, setSong] = useState<{index: number; base: SongSnapshot; model: PlaybackChapters}>()
+  if (song && (!open || !song.model.isCurrent() || song.model.origin !== model.origin)) setSong(undefined)
+
+  const [editor, setEditor] = useState<{rows: NonNullable<PlaybackChapters['existingChapters']>; save: PlaybackChapters['save']}>()
+  const [removing, setRemoving] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const {batchButton, batchStatus, batchState} = useChapterBatchMatch(model, open)
+  const closeEditor = () => {
+    setEditor(undefined)
+    setRemoving(false)
+    setError('')
   }
   const removeChapter = async () => {
     if (!editor) return
@@ -145,13 +165,6 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
       }}
     />
   )
-  const canBatchMatch = model.duration > 0 && Boolean(query.data) && model.items.length > 0
-  const batchButton = canBatchMatch && (
-    <button type="button" className="chapter-batch-match" onClick={() => void matchAllChapters()} aria-busy={Boolean(batchState)} title={batchState ? '取消一键匹配' : '自动匹配所有未绑定章节的歌词'}>
-      <WandSparkles size={15} />
-      {batchState ? `取消 (${batchState.done}/${batchState.total})` : '一键匹配'}
-    </button>
-  )
   const tools = (
     <div className="chapter-header-actions">
       {batchButton}
@@ -168,13 +181,6 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
           编辑
         </button>
       )}
-    </div>
-  )
-  const visibleNotice = open && batchNotice && batchNotice.origin === model.origin ? batchNotice.text : ''
-  const batchStatusText = batchState ? `正在匹配章节歌词 ${batchState.done}/${batchState.total}（已命中 ${batchState.matched} 首）…` : visibleNotice
-  const batchStatus = batchStatusText && (
-    <div className="chapter-batch-status" role="status">
-      {batchStatusText}
     </div>
   )
   const label = model.origin === 'official' ? 'B 站章节' : '自定义'

@@ -754,9 +754,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
         if (!target) return
         void chapters.songLibrary
           .save(latest, replaceChapterSong(latest.songs, target, {...target, biasMs: nextBias}, false), chapters.isCurrent)
-          .then(() => {
-            setChapterBiasDraft(draft => (draft?.key === key && draft.biasMs === nextBias ? null : draft))
-          })
+          .then(() => setChapterBiasDraft(draft => (draft?.key === key && draft.biasMs === nextBias ? null : draft)))
           .catch(() => {
             if (mounted.current) setBiasSaveError(true)
           })
