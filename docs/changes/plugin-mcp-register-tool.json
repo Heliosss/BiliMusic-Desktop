@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "接入插件 MCP 工具注册与调用通道，服务和授权仍未开放。",
+  "detail": "新增 mcp.registerTool/mcp.unregisterTool 两个 SDK 方法与宿主注册桥：描述符按 MCP 工具形状校验（名称、描述、JSON Schema、risk/confirm/requiredPermissions），注册时复核插件已授予的 mcp.serve 与权限子集，重名以 tool_conflict 拒绝；处理函数随注册留在插件进程，宿主通过既有运行时调用通道（方法 tool）执行并返回结构化结果，取消或超时后迟到的结果丢弃；注销只作用于调用者自己的工具且幂等，插件实例停止时宿主一并清理。服务监听与 tools/list 随后续条目接入。注册与注销都和发起请求的插件实例绑定：实例停止后迟到的请求按 cancelled 拒绝，也不会删掉替代实例登记的同名工具。",
+  "pr": 184
+}

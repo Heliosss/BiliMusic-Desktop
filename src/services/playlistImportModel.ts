@@ -16,7 +16,7 @@ export function importShortlist(song: ExternalSong, candidates: SongCandidate[],
     .slice(0, 5)
   return ranked.map((hit, index) => {
     const margin = hit.score - (ranked[1]?.score ?? 0)
-    const decisive = index === 0 && hit.titleEvidence === 'exact' && hit.artistScore === 24 && !hit.identityConflict && !hit.capturePenalty && (hit.candidate.playCount ?? 0) >= 10000 && margin >= (song.durationSeconds ? 3 : 5)
+    const decisive = index === 0 && hit.titleEvidence === 'exact' && hit.artistScore === 24 && !hit.identityConflict && !hit.capturePenalty && (hit.candidate.playCount ?? 0) >= 20000 && margin >= (song.durationSeconds ? 6 : 9)
     return {...hit.candidate, decisive}
   })
 }

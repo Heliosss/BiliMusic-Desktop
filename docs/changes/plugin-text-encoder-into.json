@@ -1,0 +1,7 @@
+{
+  "kind": "fixed",
+  "platforms": ["all"],
+  "summary": "修复插件使用 MessagePack 编码长字符串时可能报错的问题。",
+  "detail": "插件运行时补齐 TextEncoder.encodeInto，目标空间不足时保留完整字符，并正确统计读取的 UTF-16 单元数和写入的字节数。关联 #188。",
+  "pr": 189
+}

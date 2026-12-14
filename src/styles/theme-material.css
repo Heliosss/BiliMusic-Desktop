@@ -115,6 +115,35 @@
 :root[data-theme-material~="background"] .library-stage-pager .swipe-pages-fill {
   --playlist-toolbar-background: transparent;
 }
+:root[data-layout="desktop"][data-theme-material~="background"] .playlist-sticky-toolbar,
+:root[data-layout="desktop"][data-theme-material~="background"] .downloads-toolbar {
+  position: static;
+  top: auto;
+  z-index: auto;
+  background: transparent;
+}
+:root[data-list-divider="off"] .library-track,
+:root[data-list-divider="off"] .track-row,
+:root[data-list-divider="off"] .track-table,
+:root[data-list-divider="off"] .home-tracks-empty,
+:root[data-list-divider="off"] .queue-list .queue-entry,
+:root[data-list-divider="off"] .queue-list button,
+:root[data-list-divider="off"] .parts-list .video-part-play,
+:root[data-list-divider="off"] .library-view > header,
+:root[data-list-divider="off"] .downloads-view > header,
+:root[data-list-divider="off"] .library-tabs,
+:root[data-list-divider="off"] .playlist-sticky-toolbar,
+:root[data-list-divider="off"] .downloads-toolbar {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+:root[data-list-divider="off"][data-theme="light"] .library-track {
+  border-color: transparent;
+}
+:root[data-layout="mobile"][data-list-divider="off"] .result-card,
+:root[data-layout="mobile"][data-list-divider="off"] .queue-drawer.queue-sheet .queue-entry {
+  border-bottom-color: transparent;
+}
 
 :root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card,
 :root[data-extension-theme][data-theme-material~="panel"] .explore-hot-board,

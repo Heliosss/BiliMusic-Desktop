@@ -1,9 +1,9 @@
 {
-  "promise/always-return": 84,
+  "promise/always-return": 83,
   "react-hooks/exhaustive-deps": 45,
-  "react-hooks/refs": 92,
+  "react-hooks/refs": 90,
   "react-hooks/set-state-in-effect": 61,
-  "react-refresh/only-export-components": 30,
-  "sonarjs/cognitive-complexity": 163,
-  "sonarjs/no-nested-conditional": 476
+  "react-refresh/only-export-components": 31,
+  "sonarjs/cognitive-complexity": 167,
+  "sonarjs/no-nested-conditional": 471
 }

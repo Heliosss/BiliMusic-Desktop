@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "新增宿主工具注册表核心，统一登记内置 bm.* 与插件工具。",
+  "detail": "注册时校验归属与命名、bm.* 保留前缀、权限子集、描述符与 JSON Schema，重名以 tool_conflict 拒绝；列表按名称稳定分页并支持可见性过滤，变更版本号供后续 list_changed 使用。传输与插件注册桥接随后续条目接入。",
+  "pr": 184
+}

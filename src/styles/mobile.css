@@ -20,7 +20,7 @@
   .topbar { grid-template-columns: 38px minmax(0,1fr) auto; height: var(--mobile-header-height); padding: 0 10px; gap: 7px; }
   .topbar-actions { gap: 6px; }.search-field { padding: 0 9px; gap: 5px; }.search-field input { font-size: var(--text-14); }
   .stage-scroll { height: calc(100% - 64px); padding: 0 14px 24px; }
-  .hero { min-height: 200px; }.hero-copy { padding: 25px 20px; }.hero h2 { font-size: var(--text-28); overflow-wrap: anywhere; }.hero p { max-width: 100%; line-height: 1.6; }.hero-cover-button { display: none; }
+  .hero { min-height: 200px; margin-top: 6px; }.hero-copy { padding: 25px 20px; }.hero h2 { font-size: var(--text-28); overflow-wrap: anywhere; }.hero p { max-width: 100%; line-height: 1.6; }.hero-cover-button { display: none; }
   .quick-actions { grid-template-columns: 1fr; gap: 8px; margin-bottom: 22px; }.quick-actions button { grid-template-columns: 38px 1fr; }.discover-view .quick-actions { grid-template-columns: 1fr 1fr; }.discover-view .quick-actions button { grid-template-columns: 24px minmax(0,1fr); padding: 12px 8px; }
   .track-row { grid-template-columns: 32px minmax(0,1fr) 72px; padding: 6px 0; gap: 5px; }.track-row > span:nth-child(3), .track-row > span:nth-child(4), .track-row > span:nth-child(5) { display: none; }.table-head { display: none; }.track-title { min-width: 0; }.track-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.row-actions { opacity: 1; }
   .row-actions button, .icon-action { min-width: 36px; min-height: 40px; }
@@ -327,4 +327,11 @@
 
 @media (max-width:360px) {
   :root[data-layout="mobile"] .queue-drawer.queue-sheet > header { gap:2px;padding-left:12px;padding-right:12px; }
+}
+:root[data-layout="mobile"] .playlist-sticky-toolbar,
+:root[data-layout="mobile"] .downloads-toolbar {
+  position: static;
+  top: auto;
+  z-index: auto;
+  background: transparent;
 }

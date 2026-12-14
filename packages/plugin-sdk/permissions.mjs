@@ -42,7 +42,7 @@ export const PERMISSIONS = Object.freeze([
   'mcp.serve'
 ])
 
-export const STANDALONE_PERMISSIONS = Object.freeze(['workspace.external', 'library.write', 'metadata.write', 'lyrics.write', 'audio.capture', 'audio.current', 'mcp.serve'])
+export const STANDALONE_PERMISSIONS = Object.freeze(['workspace.external', 'library.write', 'metadata.write', 'lyrics.write', 'audio.capture', 'audio.current'])
 
 export const INTRODUCED_IN = Object.freeze({
   'views.open': '0.4.8',

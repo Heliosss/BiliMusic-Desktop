@@ -11,18 +11,36 @@ import {selectorIssue} from '../scripts/ui/policy.mjs'
 const source = name => readFileSync('docs/plugin-platform/examples/material' + (name ? '-' + name : '') + '.json', 'utf8')
 const glass = parseThemeDocument(source('glass'))
 test('legacy themes retain their declarations and minAppVersion', async () => {
-  for (const name of ['cover-glass', 'lantern']) {
-    const root = 'plugins/desktop/bilimusic-examples.' + name
-    const {bytes, manifest} = await buildProject(root, {write: false})
-    const {files} = readPluginArchive(bytes)
-    for (const {entry} of manifest.contributes.themes) {
-      const file = readFileSync(join(root, entry))
-      assert.deepEqual(files.get(entry), file)
-      const doc = parseThemeDocument(file.toString())
-      assert.equal(needsMaterialUpgrade(doc), false)
-      checkMaterialVersion(doc, manifest.minAppVersion)
-      assert.equal(renderTheme(doc, 'light').parts, '')
-    }
+  const root = 'plugins/desktop/bilimusic-examples.lantern'
+  const {bytes, manifest} = await buildProject(root, {write: false})
+  const {files} = readPluginArchive(bytes)
+  for (const {entry} of manifest.contributes.themes) {
+    const file = readFileSync(join(root, entry))
+    assert.deepEqual(files.get(entry), file)
+    const doc = parseThemeDocument(file.toString())
+    assert.equal(needsMaterialUpgrade(doc), false)
+    checkMaterialVersion(doc, manifest.minAppVersion)
+    assert.equal(renderTheme(doc, 'light').parts, '')
+  }
+  const legacyGlass = readPluginArchive(readFileSync('plugins/packages/bilimusic-examples.cover-glass/1.0.0.bmplugin'))
+  const legacyEntry = legacyGlass.manifest.contributes.themes[0].entry
+  const legacyDoc = parseThemeDocument(legacyGlass.files.get(legacyEntry).toString())
+  assert.equal(needsMaterialUpgrade(legacyDoc), false)
+  checkMaterialVersion(legacyDoc, legacyGlass.manifest.minAppVersion)
+  assert.equal(renderTheme(legacyDoc, 'light').parts, '')
+
+  const upgraded = await buildProject('plugins/desktop/bilimusic-examples.cover-glass', {write: false})
+  const upgradedEntry = upgraded.manifest.contributes.themes[0].entry
+  const upgradedDoc = parseThemeDocument(readPluginArchive(upgraded.bytes).files.get(upgradedEntry).toString())
+  assert.equal(upgraded.manifest.minAppVersion, '0.6.2')
+  assert.equal(needsMaterialUpgrade(upgradedDoc), true)
+  assert.equal(upgradedDoc.values, undefined)
+  checkMaterialVersion(upgradedDoc, upgraded.manifest.minAppVersion)
+  for (const mode of ['light', 'dark']) {
+    const rendered = renderTheme(upgradedDoc, mode, 'standard')
+    assert.match(rendered.parts, /surface-glass/)
+    assert.match(rendered.parts, /chrome-glass chrome-refract/)
+    for (const bg of rendered.material.surfaces) assert.ok(contrast(rendered.palette.textPrimary, bg) >= 4.5)
   }
 })
 test('unmodified four zone themes can opt into individual properties', () => {
@@ -111,6 +129,8 @@ test('packaging gates only enhanced declarations and compiles references', async
   const path = join(root, 'manifest.json'),
     manifest = JSON.parse(readFileSync(path))
   const entry = manifest.contributes.themes[0].entry
+  manifest.minAppVersion = '0.6.0'
+  writeFileSync(path, JSON.stringify(manifest))
   writeFileSync(join(root, entry), source('glass'))
   await assert.rejects(buildProject(root, {write: false}), /0\.6\.2/)
   manifest.minAppVersion = '0.6.2'

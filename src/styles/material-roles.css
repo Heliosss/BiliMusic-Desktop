@@ -88,6 +88,9 @@
   box-shadow: var(--bm-row-shadow, none);
   border-bottom-color: var(--bm-row-divider-color, var(--line));
 }
+:root[data-list-divider='off'][data-theme-paint~='row'] [data-material-role='row']:not([data-current-row]) {
+  border-bottom-color: transparent;
+}
 :root[data-extension-theme][data-theme-paint~='control'] .segmented-tabs[data-material-role='control'],
 :root[data-theme-paint~='control'] [data-material-role='control'],
 :root[data-theme-paint~='control'] .ui-btn-ghost,

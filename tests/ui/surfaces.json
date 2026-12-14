@@ -659,6 +659,7 @@
       "src/features/player/entry-list.css": "styles",
       "src/features/player/QueueList.tsx": "overlay",
       "src/features/player/SleepTimer.tsx": "overlay",
+      "src/features/player/TrackTrimDialog.tsx": "overlay",
       "src/features/player/useMobilePlayerSurface.ts": "dynamic"
     },
     "behavior": "播放进度和音量保留连续拖动，队列按播放会话更新",
@@ -862,6 +863,7 @@
       "src/features/settings/SongRecognitionSettings.tsx": "component",
       "src/features/settings/SystemTitleLyricsSettings.tsx": "component",
       "src/features/settings/TextSizeSettings.tsx": "component",
+      "src/features/settings/ListDividerSettings.tsx": "component",
       "src/features/settings/ThemeSettings.tsx": "component",
       "src/features/settings/UpdateSettings.tsx": "overlay",
       "src/features/settings/WidgetSettings.tsx": "component",

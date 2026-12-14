@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "按 #101 合并后的实际告警数刷新 ESLint 警告预算，恢复 checks 工作流。",
+  "detail": "提取章节批量匹配 Hook，简化章节歌词偏移保存回调，补齐章节测试模型，沿用 948 条预算。",
+  "pr": 186
+}

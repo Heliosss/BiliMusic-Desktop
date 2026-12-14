@@ -1,6 +1,6 @@
 # 主题材质
 
-[官方示例「封面流光」](../../plugins/desktop/bilimusic-examples.cover-glass)包含完整清单和主题文件，最低宿主版本为 0.6.0。
+[官方示例「封面流光」](../../plugins/desktop/bilimusic-examples.cover-glass)包含完整清单和主题文件，1.1.0 起采用 0.6.2 扩展材质（市场中同时保留 1.0.0 以兼容 0.6.0 / 0.6.1 宿主）。
 
 把 [material.json](examples/material.json) 作为 `contributes.themes[].entry` 指向的主题文件，或把其中的 `material` 合并到已有主题。纯主题插件可以继续使用 `entry: null` 和 `permissions: []`。播放封面由宿主读取和绘制，插件不会因此获得播放信息、封面地址或宿主 DOM 的访问权。
 

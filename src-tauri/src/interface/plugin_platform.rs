@@ -1,5 +1,6 @@
 use crate::{
     infrastructure::{
+        bmmcp::registry::ToolRegistry,
         database::{Database, account_session},
         diagnostics::Step,
         plugins::{ExecutablePlugin, Grant, PluginRegistry, blob::BlobIdentity, providers},
@@ -271,9 +272,32 @@ pub struct PluginHost {
     samples: Mutex<DiagnosticSamples>,
     pub(super) bridge: Arc<FrontendBridge>,
     pub(super) pages: super::plugin_pages::PluginPages,
+    tools: Arc<ToolRegistry>,
 }
 
 impl PluginHost {
+    /// The host tool registry. The MCP transport and the plugin runtime
+    /// registration path (MCP-03/04) share this one instance, so `tools/list`
+    /// and lifecycle removals always observe the same state.
+    pub(crate) fn tools(&self) -> Arc<ToolRegistry> {
+        self.tools.clone()
+    }
+
+    /// Activation can register tools before an Instance exists. Both failed
+    /// starts and normal stops must invalidate the owner before taking the
+    /// registry lock so an in-flight registration cannot outlive cleanup.
+    fn deactivate_owner(&self, owner: &Owner) {
+        owner.active.store(false, Ordering::Release);
+        self.tools.unregister_instance(&owner.id, &owner.instance);
+        self.bridge.cancel(&owner.instance);
+    }
+
+    /// Drops every generation of a plugin before a fresh instance starts, so a
+    /// crashed generation cannot leave callable tools behind.
+    fn release_stale_tools(&self, id: &str) {
+        self.tools.unregister_plugin(id);
+    }
+
     pub(super) fn monitor_publication(&self, app: &AppHandle) {
         if self.publication_monitor.swap(true, Ordering::AcqRel) {
             return;
@@ -489,10 +513,9 @@ impl PluginHost {
         reason: StopReason,
     ) -> tauri::async_runtime::JoinHandle<()> {
         let owner = &instance.owner;
-        owner.active.store(false, Ordering::Release);
+        self.deactivate_owner(owner);
         self.pages.close_instance(&owner.instance);
         app.state::<PluginRegistry>().clear_verified_packages();
-        self.bridge.cancel(&owner.instance);
         instance.runtime.begin_deactivation(reason.as_str());
         let _ = app.emit_to("main", STOPPED_EVENT, &owner.instance);
         let instance = instance.clone();
@@ -684,6 +707,7 @@ impl PluginHost {
                 instances.remove(&id);
             }
         }
+        self.release_stale_tools(&id);
         let owner = Arc::new(Owner {
             id: id.clone(),
             version: version.clone(),
@@ -801,8 +825,7 @@ impl PluginHost {
                 Ok(instance)
             }
             Err(error) => {
-                owner.active.store(false, Ordering::Release);
-                self.bridge.cancel(&owner.instance);
+                self.deactivate_owner(&owner);
                 let _ = app.emit_to("main", STOPPED_EVENT, &owner.instance);
                 Err(error)
             }
@@ -818,6 +841,13 @@ fn startup_failure_is_recoverable(failure: &PluginFailure) -> bool {
 }
 
 impl Owner {
+    /// Whether this instance generation may still change host state. Cleared
+    /// before its tools are released, so a registration that checks it under
+    /// the registry lock cannot outlive the instance.
+    pub(super) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+
     pub(super) fn authority_active(&self, app: &AppHandle) -> bool {
         let registry = app.state::<PluginRegistry>();
         self.active.load(Ordering::Acquire)
@@ -903,6 +933,12 @@ impl Owner {
 
     pub(super) fn storage_identity(&self) -> (&str, &[Grant]) {
         (&self.digest, &self.grants)
+    }
+
+    /// The permissions this instance was granted. The MCP registration bridge
+    /// re-checks them so a tool cannot borrow a permission the plugin lacks.
+    pub(super) fn grants(&self) -> &[Grant] {
+        &self.grants
     }
 
     /// Publisher identity captured when this instance started. Blob data
@@ -1618,4 +1654,113 @@ pub async fn extension_stop_all(
     };
     host.stop_instances(window.app_handle(), reason).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::bmmcp::registry::{ToolConfirm, ToolDescriptor, ToolRisk};
+
+    fn descriptor(name: &str) -> ToolDescriptor {
+        ToolDescriptor {
+            name: name.to_owned(),
+            title: None,
+            description: "测试工具".to_owned(),
+            input_schema: json!({"type": "object"}),
+            output_schema: None,
+            risk: ToolRisk::Read,
+            confirm: ToolConfirm::Never,
+            required_permissions: Vec::new(),
+        }
+    }
+
+    fn owner(instance: &str) -> Owner {
+        Owner {
+            id: "sunsy30.know".into(),
+            version: "1.0.0".into(),
+            digest: String::new(),
+            instance: instance.into(),
+            account: "current".into(),
+            manifest: json!({}),
+            grants: vec![],
+            blob_identity: None,
+            active: AtomicBool::new(true),
+            authority_expires_at: AtomicU64::new(u64::MAX),
+            authority_epoch: 1,
+        }
+    }
+
+    #[test]
+    fn failed_activation_releases_tools_before_the_next_start() {
+        let host = PluginHost::default();
+        let tools = host.tools();
+        let failed = owner("failed");
+        let name = "sunsy30.know.search";
+        let register = |owner: &Owner| {
+            tools.register_plugin(&owner.id, &owner.instance, &[], descriptor(name), || {
+                owner.is_active()
+            })
+        };
+        register(&failed).unwrap();
+        // Activation fails after registration, before insertion into instances.
+        host.deactivate_owner(&failed);
+        assert!(tools.get(name).is_none());
+        assert!(!failed.is_active());
+        assert!(register(&failed).is_err());
+        register(&owner("replacement")).unwrap();
+        host.deactivate_owner(&failed);
+        assert!(tools.get(name).is_some());
+    }
+
+    #[test]
+    fn stopping_a_plugin_releases_only_its_tools() {
+        let host = PluginHost::default();
+        let tools = host.tools();
+        tools.register_builtin(descriptor("bm.status")).unwrap();
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
+            .unwrap();
+        tools
+            .register_plugin(
+                "sunsy30.other",
+                "one",
+                &[],
+                descriptor("sunsy30.other.ping"),
+                || true,
+            )
+            .unwrap();
+
+        host.deactivate_owner(&owner("one"));
+
+        assert!(tools.get("sunsy30.know.search").is_none());
+        assert!(tools.get("sunsy30.other.ping").is_some());
+        assert!(tools.get("bm.status").is_some());
+    }
+
+    #[test]
+    fn a_stopped_generation_does_not_release_the_replacement_tools() {
+        let host = PluginHost::default();
+        let tools = host.tools();
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "two",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
+            .unwrap();
+
+        host.deactivate_owner(&owner("one"));
+
+        assert!(tools.get("sunsy30.know.search").is_some());
+        host.release_stale_tools("sunsy30.know");
+        assert!(tools.get("sunsy30.know.search").is_none());
+    }
 }

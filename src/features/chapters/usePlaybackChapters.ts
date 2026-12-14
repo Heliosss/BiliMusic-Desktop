@@ -82,7 +82,7 @@ export function usePlaybackChapters(enabled: boolean) {
     }
   }
 
-  const activeIndex = usePlayerStore(state => (songs?.length ? chapterIndexAt(items, state.progressSeconds * 1000) : -1))
+  const activeIndex = usePlayerStore(state => (items.length ? chapterIndexAt(items, state.progressSeconds * 1000) : -1))
   const song = useMemo(() => (songs && activeIndex >= 0 ? chapterPlayback(songs, items, activeIndex, origin === 'official', duration) : undefined), [songs, items, activeIndex, origin, duration])
   useLayoutEffect(() => publishPlayingChapter(song, isCurrent), [song, isCurrent])
 
@@ -114,6 +114,7 @@ export function usePlaybackChapters(enabled: boolean) {
     items,
     origin,
     duration,
+    activeIndex,
     isCurrent,
     save,
     switchSource: canSwitch

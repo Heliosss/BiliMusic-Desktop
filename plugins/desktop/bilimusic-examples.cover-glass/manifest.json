@@ -1,9 +1,9 @@
 {
   "format": "bmplugin/1",
   "id": "bilimusic-examples.cover-glass",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "hostApiVersion": 1,
-  "minAppVersion": "0.6.0",
+  "minAppVersion": "0.6.2",
   "platforms": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
   "entry": null,
   "permissions": [],

@@ -8,7 +8,7 @@ import {useVisibilityRules} from '../../services/contentVisibility'
 import {accountQueryKey} from '../../services/queryKeys'
 import {useQueryClient} from '@tanstack/react-query'
 import {ExtensionCommands} from '../plugins/Contributions'
-import {Captions, Download, FileText, FolderPlus, ListMusic, ListVideo, Pencil, Play, RefreshCw, Sparkles, Trash2} from '../../shared/icons'
+import {Captions, Download, FileText, FolderPlus, ListMusic, ListVideo, Pencil, Play, RefreshCw, SkipForward, Sparkles, Trash2} from '../../shared/icons'
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import type {Track} from '../../domain/track'
@@ -18,6 +18,7 @@ import {DownloadDialogHost} from '../downloads/DownloadDialog'
 import {chooseDownload} from '../downloads/downloadRequest'
 import {downloadSelectionMessage, prepareDownloadSelection} from '../downloads/downloadSelection'
 import {TrackLyricsDialog} from '../lyrics/TrackLyricsDialog'
+import {TrackTrimDialog} from '../player/TrackTrimDialog'
 import {usePlayerStore} from '../player/playerStore'
 import {MetadataDialog} from './MetadataDialog'
 import {PlaylistPicker} from './PlaylistPicker'
@@ -34,6 +35,7 @@ export function TrackActionsHost() {
   const [description, setDescription] = useState<{bvid: string; title: string} | null>(null)
   const bvid = menu ? videoDescriptionBvid(menu.track.source) : undefined
   const [matching, setMatching] = useState<Track | null>(null)
+  const [trimming, setTrimming] = useState<Track | null>(null)
   const [error, setError] = useState('')
   const [removal, setRemoval] = useState<{playlistId: string; track: Track}>()
   const element = useRef<HTMLDivElement>(null)
@@ -47,6 +49,7 @@ export function TrackActionsHost() {
       setEditing(null)
       setRemoval(undefined)
       setMatching(null)
+      setTrimming(null)
       setDescription(null)
     }
     window.addEventListener('bilimusic-account-changing', clear)
@@ -262,6 +265,20 @@ export function TrackActionsHost() {
               <button
                 type="button"
                 role="menuitem"
+                onClick={() => {
+                  const target = menu.track
+                  closeMenu()
+                  setTrimming(target)
+                }}
+              >
+                <SkipForward size={15} />
+                跳过片头片尾
+              </button>
+            )}
+            {!menu.linkedVideo?.multipart && (
+              <button
+                type="button"
+                role="menuitem"
                 disabled={offlineUnavailable(menu.track, offline) || Boolean(menu.linkedVideo && menu.track.sourceExpired) || autoMatch.matching.has(menu.track.id)}
                 onClick={() => {
                   closeMenu()
@@ -330,6 +347,7 @@ export function TrackActionsHost() {
         </CollectionDialog>
       )}
       {matching && <TrackLyricsDialog key={matching.id} track={matching} onClose={() => setMatching(null)} />}
+      {trimming && <TrackTrimDialog key={trimming.id} track={trimming} onClose={() => setTrimming(null)} />}
       {error && (
         <button className="library-toast" aria-live="assertive" onClick={() => setError('')}>
           {error}

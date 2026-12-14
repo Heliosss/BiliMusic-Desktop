@@ -351,6 +351,7 @@ export const commands = {
 	 *  consequences before calling it; plugins rebuild what they still need.
 	 */
 	pluginBlobClear: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BlobUsage>("plugin_blob_clear", { id }, options),
+	pluginTool: (request: string, operation: ToolOperation_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Value>("plugin_tool", { request, operation }, options),
 	playbackQueueRead: (backup: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("playback_queue_read", { backup }, options),
 	playbackQueueCommit: (session: string, change: Commit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("playback_queue_commit", { session, change }, options),
 	playbackQueueResolve: (target: Target, ticket: string, options?: InvokeOptions) => __TAURI_INVOKE<Value>("playback_queue_resolve", { target, ticket }, options),
@@ -3204,6 +3205,48 @@ export type ThemeView = {
 	document: Value,
 	assets: { [key in string]: string },
 };
+
+/**  When the host asks the user before a call (D-22). */
+export type ToolConfirm = "never" | "always" | "risk";
+
+/**  The eight-field tool descriptor plugins register at runtime (D-22). */
+export type ToolDescriptor = ToolDescriptor_Serialize | ToolDescriptor_Deserialize;
+
+/**  The eight-field tool descriptor plugins register at runtime (D-22). */
+export type ToolDescriptor_Deserialize = {
+	name: string,
+	title?: string | null,
+	description: string,
+	inputSchema: Value,
+	outputSchema?: Value | null,
+	risk: ToolRisk,
+	confirm: ToolConfirm,
+	requiredPermissions?: string[],
+};
+
+/**  The eight-field tool descriptor plugins register at runtime (D-22). */
+export type ToolDescriptor_Serialize = {
+	name: string,
+	title?: string,
+	description: string,
+	inputSchema: Value,
+	outputSchema?: Value,
+	risk: ToolRisk,
+	confirm: ToolConfirm,
+	requiredPermissions: string[],
+};
+
+/**  The runtime registration methods the SDK can invoke. */
+export type ToolOperation = ToolOperation_Serialize | ToolOperation_Deserialize;
+
+/**  The runtime registration methods the SDK can invoke. */
+export type ToolOperation_Deserialize = { kind: "register"; descriptor: ToolDescriptor_Deserialize } | { kind: "unregister"; name: string };
+
+/**  The runtime registration methods the SDK can invoke. */
+export type ToolOperation_Serialize = { kind: "register"; descriptor: ToolDescriptor_Serialize } | { kind: "unregister"; name: string };
+
+/**  Tool side effects, as declared by the owner (D-22). */
+export type ToolRisk = "read" | "write" | "destructive" | "external";
 
 export type TrackInput = TrackInput_Serialize | TrackInput_Deserialize;
 

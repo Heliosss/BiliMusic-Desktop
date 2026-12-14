@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "按 #101 后的实际样式同步 CSS 兼容基线，恢复 checks 的样式兼容检查。",
+  "detail": "保留材质蒙版的前缀兼容，章节编辑和删除确认改用外边距，避免旧版 WebView 忽略 flex gap。",
+  "pr": 186
+}

@@ -19,6 +19,8 @@ export type SongCandidate = {
   detailsVerified?: boolean
   playCount?: number
   commentCount?: number
+  /** True only when verified from a real playurl FLAC stream. */
+  hasHiRes?: boolean
 }
 
 export type ImportRankingOptions = {uploaderAffinities?: ReadonlyMap<string, number>}
@@ -142,8 +144,30 @@ export function rankSongCandidates(song: ExternalSong, candidates: SongCandidate
   return {decision, margin, ranked, detailBvids}
 }
 
-/** Import ranking uses shared identities. Duration, engagement and uploader
- * affinity refine candidates within the same title and artist evidence. */
+const hiresKeywordPattern = /(?:\bhi[- ]?res\b|\bflac\b|\b24\s*bit\b|无损(?:音质|音频|flac)?|母带|杜比全景声|\bdolby\s*atmos\b)/iu
+
+function publicationBonus(artistHits: number, officialTag: boolean, mvTag: boolean) {
+  if (artistHits <= 0) return 0
+  if (officialTag) return 3.5
+  return mvTag ? 2 : 0
+}
+
+function hiresBonus(eligible: boolean, hasHiRes: boolean | undefined, mentioned: boolean, plays: number, comments: number) {
+  if (!eligible) return 0
+  if (hasHiRes === true) return 5
+  if (!mentioned) return 0
+  if (plays >= 2_000 || comments >= 10) return 3.5
+  return plays >= 500 ? 1.5 : 0
+}
+
+function coldUploadPenalty(hasPopular: boolean, conflict: boolean, plays: number, comments: number) {
+  if (!hasPopular || conflict) return 0
+  if (plays < 500 && comments < 3) return 10
+  return plays < 2_000 && comments < 5 ? 5 : 0
+}
+
+/** Import ranking uses shared identities. Duration, engagement, quality and
+ * uploader affinity refine candidates within the same title and artist evidence. */
 export function rankImportSongCandidates(song: ExternalSong, candidates: SongCandidate[], options?: ImportRankingOptions) {
   const source = recognizeSong(song)
   const artists = source.artists
@@ -154,86 +178,121 @@ export function rankImportSongCandidates(song: ExternalSong, candidates: SongCan
     const key = `${c.bvid}:${c.cid || 'unresolved'}`
     if (!unique.has(key) || c.detailsVerified) unique.set(key, c)
   }
-  const ranked = [...unique.values()]
-    .flatMap(candidate => {
-      // For a verified multi-part BV only the selected part proves the song name.
-      const title = candidate.partTitle && (candidate.partCount || 0) > 1 ? candidate.partTitle : candidate.title
-      const identity = recognizeSong({title, artistHints: artists, uploaderName: candidate.uploaderName})
-      const context = `${title} ${candidate.videoTitle || ''}`
-      const exact = source.titles.some(wanted => identity.titles.some(actual => containsTitle(actual, wanted)))
-      const fuzzy = Math.max(0, ...source.titles.flatMap(wanted => identity.titles.map(actual => similarity(wanted, actual)))) >= 0.84
-      const titleEvidence: ScoredSongCandidate['titleEvidence'] = exact ? 'exact' : fuzzy ? 'fuzzy' : 'none'
-      if (titleEvidence === 'none') return []
-      const artistHits = artists.filter(artist => containsTitle(context, artist) || identity.artists.some(a => compact(a) === compact(artist))).length
-      const explicitArtists = identity.queries
-        .filter(q => source.titles.some(t => containsTitle(core(q.title), t)))
-        .map(q => q.artist)
-        .filter(Boolean)
-      const artistConflict = artists.length > 0 && explicitArtists.length > 0 && artistHits === 0
-      const versionConflict = songVersionConflict(song.title, context)
-      const actual = candidate.detailsVerified ? candidate.durationSeconds || 0 : 0
-      const duration = song.durationSeconds || 0
-      const delta = actual > 0 && duration > 0 ? Math.abs(actual - duration) : undefined
-      const sigma = Math.max(12, duration * 0.08)
-      const durationScore = delta === undefined ? 0 : 8 * Math.exp(-0.5 * (Math.max(0, delta - 2) / sigma) ** 2)
-      const artistScore = artists.length && artistHits === artists.length ? 24 : artistHits ? 19 : 0
-      // A recording-room presentation can be the most useful upload. Its title
-      // format is not evidence of a wrong song or a low-quality source.
-      const capturePenalty = /录屏|屏幕录制|\bscreen\s*record/iu.test(title) ? 4 : /麦克风.{0,12}(?:现场收录|收音)|外放录制/iu.test(candidate.description || '') ? 1 : 0
-      const plays = Number.isFinite(candidate.playCount) ? Math.max(0, candidate.playCount || 0) : 0
-      const comments = Number.isFinite(candidate.commentCount) ? Math.max(0, candidate.commentCount || 0) : 0
-      const playScore = Math.min(8, Math.log10(1 + plays) * 1.35)
-      const commentScore = Math.min(4, Math.log10(1 + comments) * 1.15)
-      const popularityScore = playScore + commentScore
-      const verified = candidate.detailsVerified === true && Number.isSafeInteger(candidate.cid) && (candidate.cid || 0) > 0
-      const quotes = [...title.matchAll(/《([^《》]+)》|「([^「」]+)」|“([^“”]+)”/g)]
-      const songQuotes = quotes.filter(match => !/(?:动画|動漫|动漫|番剧|电影|電影|电视剧|電視劇|游戏|遊戲|漫画|專輯|专辑)[\s:：]*$/u.test(title.slice(Math.max(0, (match.index || 0) - 12), match.index)))
-      const quotedSongs = new Set(songQuotes.map(match => compact(match[1] || match[2] || match[3])))
-      // A plain MV label next to a named work can describe a soundtrack edit.
-      const soundtrackContext = quotes.length > songQuotes.length && /主[题題]曲|片[头頭]曲|片尾曲|插曲/u.test(title)
-      const publicationScore = artistHits > 0 && (/官方|\bofficial\b/iu.test(title) || (!soundtrackContext && /\bMV\b|音乐录影带/iu.test(title))) ? 2 : 0
-      const medley = quotedSongs.size > 1 || (/串烧|连唱|\b(?:medley|mashup)\b/iu.test(title) && !/串烧|连唱|\b(?:medley|mashup)\b/iu.test(song.title))
-      const giantDurationConflict = delta !== undefined && delta > Math.max(45, duration * 0.3)
-      const titleSize = Math.max(0, ...source.titles.map(t => compact(t).length))
-      const strongIdentity = artistHits > 0 || (titleSize > 4 && delta !== undefined && delta <= Math.max(15, duration * 0.08))
-      const shortClear = titleSize > 2 || identity.titles.some(actual => source.titles.some(t => compact(actual) === compact(t))) || /[《「“]/.test(title)
-      const eligibleIdentity = exact && strongIdentity && shortClear
-      const identityConflict = versionConflict || artistConflict || giantDurationConflict || medley
-      const affinities = options?.uploaderAffinities
-      const uploaderAffinity = affinities?.get(`id:${candidate.uploaderId}`) ?? affinities?.get(`name:${compact(candidate.uploaderName || '')}`) ?? 0
-      const uploaderAffinityScore = eligibleIdentity && !identityConflict && uploaderAffinity > 0 ? Math.min(5, Math.log1p(uploaderAffinity) * 1.4) : 0
-      const score = Math.max(0, (exact ? 50 : 32) + artistScore + durationScore + popularityScore + publicationScore + uploaderAffinityScore - capturePenalty - (versionConflict ? 70 : 0) - (giantDurationConflict || medley ? 35 : 0) - (artistConflict ? 40 : 0))
-      const reasons = [exact ? '曲名一致' : '曲名近似', artistHits ? '歌手相符' : '缺少歌手证据', ...(versionConflict ? ['版本不一致'] : []), ...(artistConflict ? ['歌手不一致'] : []), ...(giantDurationConflict ? ['时长差异较大'] : [])]
-      if (medley) reasons.push('串烧或多首歌曲')
-      if (uploaderAffinityScore > 0) reasons.push('偏好 UP 主')
-      if (commentScore >= 2.5) reasons.push('互动热度高')
-      return [
-        {
-          candidate,
-          score,
-          titleEvidence,
-          reasons,
-          automaticEligible: verified && eligibleIdentity && !identityConflict,
-          possibleScoreAfterDetails: !verified && exact && !versionConflict ? 101 : 0,
-          durationDifference: delta,
-          durationScore,
-          capturePenalty,
-          versionConflict,
-          identityConflict,
-          artistScore,
-          popularityScore,
-          commentScore,
-          uploaderAffinityScore
-        }
-      ]
+  const scored = [...unique.values()].flatMap(candidate => {
+    // For a verified multi-part BV only the selected part proves the song name.
+    const title = candidate.partTitle && (candidate.partCount || 0) > 1 ? candidate.partTitle : candidate.title
+    const identity = recognizeSong({title, artistHints: artists, uploaderName: candidate.uploaderName})
+    const context = `${title} ${candidate.videoTitle || ''}`
+    const exact = source.titles.some(wanted => identity.titles.some(actual => containsTitle(actual, wanted)))
+    const fuzzy = Math.max(0, ...source.titles.flatMap(wanted => identity.titles.map(actual => similarity(wanted, actual)))) >= 0.84
+    const titleEvidence: ScoredSongCandidate['titleEvidence'] = exact ? 'exact' : fuzzy ? 'fuzzy' : 'none'
+    if (titleEvidence === 'none') return []
+    const artistHits = artists.filter(artist => containsTitle(context, artist) || identity.artists.some(a => compact(a) === compact(artist))).length
+    const explicitArtists = identity.queries
+      .filter(q => source.titles.some(t => containsTitle(core(q.title), t)))
+      .map(q => q.artist)
+      .filter(Boolean)
+    const artistConflict = artists.length > 0 && explicitArtists.length > 0 && artistHits === 0
+    const versionConflict = songVersionConflict(song.title, context)
+    const actual = candidate.detailsVerified ? candidate.durationSeconds || 0 : 0
+    const duration = song.durationSeconds || 0
+    const delta = actual > 0 && duration > 0 ? Math.abs(actual - duration) : undefined
+    const sigma = Math.max(12, duration * 0.08)
+    const durationScore = delta === undefined ? 0 : 8 * Math.exp(-0.5 * (Math.max(0, delta - 2) / sigma) ** 2)
+    const artistScore = artists.length && artistHits === artists.length ? 24 : artistHits ? 19 : 0
+    // A recording-room presentation can be the most useful upload. Its title
+    // format is not evidence of a wrong song or a low-quality source.
+    const capturePenalty = /录屏|屏幕录制|\bscreen\s*record/iu.test(title) ? 4 : /麦克风.{0,12}(?:现场收录|收音)|外放录制/iu.test(candidate.description || '') ? 1 : 0
+    const plays = Number.isFinite(candidate.playCount) ? Math.max(0, candidate.playCount || 0) : 0
+    const comments = Number.isFinite(candidate.commentCount) ? Math.max(0, candidate.commentCount || 0) : 0
+    const playScore = Math.min(14, Math.log10(1 + plays) * 2.15)
+    const commentScore = Math.min(8, Math.log10(1 + comments) * 2.1)
+    const popularityScore = playScore + commentScore
+    const verified = candidate.detailsVerified === true && Number.isSafeInteger(candidate.cid) && (candidate.cid || 0) > 0
+    const quotes = [...title.matchAll(/《([^《》]+)》|「([^「」]+)」|“([^“”]+)”/g)]
+    const songQuotes = quotes.filter(match => !/(?:动画|動漫|动漫|番剧|电影|電影|电视剧|電視劇|游戏|遊戲|漫画|專輯|专辑)[\s:：]*$/u.test(title.slice(Math.max(0, (match.index || 0) - 12), match.index)))
+    const quotedSongs = new Set(songQuotes.map(match => compact(match[1] || match[2] || match[3])))
+    // A plain MV label next to a named work can describe a soundtrack edit.
+    const soundtrackContext = quotes.length > songQuotes.length && /主[题題]曲|片[头頭]曲|片尾曲|插曲/u.test(title)
+    const officialTag = /官方|\bofficial\b/iu.test(title)
+    const mvTag = !soundtrackContext && /\bMV\b|音乐录影带/iu.test(title)
+    const publicationScore = publicationBonus(artistHits, officialTag, mvTag)
+    const medley = quotedSongs.size > 1 || (/串烧|连唱|\b(?:medley|mashup)\b/iu.test(title) && !/串烧|连唱|\b(?:medley|mashup)\b/iu.test(song.title))
+    const giantDurationConflict = delta !== undefined && delta > Math.max(45, duration * 0.3)
+    const titleSize = Math.max(0, ...source.titles.map(t => compact(t).length))
+    const strongIdentity = artistHits > 0 || (titleSize > 4 && delta !== undefined && delta <= Math.max(15, duration * 0.08))
+    const shortClear = titleSize > 2 || identity.titles.some(actual => source.titles.some(t => compact(actual) === compact(t))) || /[《「“]/.test(title)
+    const eligibleIdentity = exact && strongIdentity && shortClear
+    const identityConflict = versionConflict || artistConflict || giantDurationConflict || medley
+    const affinities = options?.uploaderAffinities
+    const uploaderAffinity = affinities?.get(`id:${candidate.uploaderId}`) ?? affinities?.get(`name:${compact(candidate.uploaderName || '')}`) ?? 0
+    const uploaderAffinityScore = eligibleIdentity && !identityConflict && uploaderAffinity > 0 ? Math.min(5, Math.log1p(uploaderAffinity) * 1.4) : 0
+    const hiresMentioned = hiresKeywordPattern.test(`${context} ${candidate.description || ''}`)
+    const hiresScore = hiresBonus(eligibleIdentity && !identityConflict && capturePenalty === 0, candidate.hasHiRes, hiresMentioned, plays, comments)
+    const baseScore = (exact ? 50 : 32) + artistScore + durationScore + popularityScore + publicationScore + uploaderAffinityScore + hiresScore - capturePenalty - (versionConflict ? 70 : 0) - (giantDurationConflict || medley ? 35 : 0) - (artistConflict ? 40 : 0)
+    const reasons = [exact ? '曲名一致' : '曲名近似', artistHits ? '歌手相符' : '缺少歌手证据', ...(versionConflict ? ['版本不一致'] : []), ...(artistConflict ? ['歌手不一致'] : []), ...(giantDurationConflict ? ['时长差异较大'] : [])]
+    if (medley) reasons.push('串烧或多首歌曲')
+    if (uploaderAffinityScore > 0) reasons.push('偏好 UP 主')
+    if (commentScore >= 4.5) reasons.push('互动热度高')
+    if (hiresScore > 0) reasons.push(candidate.hasHiRes === true ? '无损 Hi-Res' : '标注无损 / Hi-Res')
+    return [
+      {
+        candidate,
+        baseScore,
+        plays,
+        comments,
+        titleEvidence,
+        reasons,
+        eligibleIdentity,
+        automaticEligible: verified && eligibleIdentity && !identityConflict,
+        possibleScoreAfterDetails: !verified && exact && !versionConflict ? 101 : 0,
+        durationDifference: delta,
+        durationScore,
+        capturePenalty,
+        versionConflict,
+        identityConflict,
+        artistScore,
+        popularityScore,
+        commentScore,
+        hiresScore,
+        uploaderAffinityScore
+      }
+    ]
+  })
+  // Relative cold-upload fallback: only penalize very cold uploads when the same
+  // song already has at least one clean, well-engaged candidate.
+  const hasPopularCleanCandidate = scored.some(item => item.eligibleIdentity && !item.identityConflict && (item.plays >= 5_000 || item.comments >= 20))
+  const ranked = scored
+    .map(item => {
+      const coldPenalty = coldUploadPenalty(hasPopularCleanCandidate, item.identityConflict, item.plays, item.comments)
+      const reasons = coldPenalty > 0 ? [...item.reasons, '播放和评论偏低'] : item.reasons
+      return {
+        candidate: item.candidate,
+        score: Math.max(0, item.baseScore - coldPenalty),
+        titleEvidence: item.titleEvidence,
+        reasons,
+        automaticEligible: item.automaticEligible,
+        possibleScoreAfterDetails: item.possibleScoreAfterDetails,
+        durationDifference: item.durationDifference,
+        durationScore: item.durationScore,
+        capturePenalty: item.capturePenalty,
+        coldPenalty,
+        versionConflict: item.versionConflict,
+        identityConflict: item.identityConflict,
+        artistScore: item.artistScore,
+        popularityScore: item.popularityScore,
+        commentScore: item.commentScore,
+        hiresScore: item.hiresScore,
+        uploaderAffinityScore: item.uploaderAffinityScore
+      }
     })
     .sort(
       (a, b) =>
         Number(b.automaticEligible) - Number(a.automaticEligible) ||
         Number(a.identityConflict) - Number(b.identityConflict) ||
         Number(b.titleEvidence === 'exact') - Number(a.titleEvidence === 'exact') ||
-        b.artistScore - a.artistScore ||
         b.score - a.score ||
+        b.artistScore - a.artistScore ||
         (a.durationDifference ?? Infinity) - (b.durationDifference ?? Infinity) ||
         a.candidate.bvid.localeCompare(b.candidate.bvid) ||
         (a.candidate.cid || 0) - (b.candidate.cid || 0)
