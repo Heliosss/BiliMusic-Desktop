@@ -16,11 +16,16 @@ import '../../src/styles/mobile-pages.css'
 import '../../src/styles/list-toolbar.css'
 import '../../src/styles/controls.css'
 import '../../src/styles/extension-theme.css'
+import {createExtensionTheme} from '../../src/features/plugins/theme'
+import glass from '../../docs/plugin-platform/examples/material-glass.json'
+import flat from '../../docs/plugin-platform/examples/material-flat.json'
+import '../../src/styles/theme-material.css'
+import '../../src/styles/material-roles.css'
 import './preview.css'
 
 type State = 'ready' | 'disabled' | 'loading' | 'error' | 'long' | 'empty' | 'selected'
 installOverlayBack()
-function Tools({state = 'ready', theme = 'dark'}: {state?: State; theme?: 'light' | 'dark' | 'plugin'}) {
+function Tools({state = 'ready', theme = 'dark'}: {state?: State; theme?: 'light' | 'dark' | 'plugin' | 'glass' | 'flat'}) {
   const [section, setSection] = useState('music')
   useLayoutEffect(installWindowShortcuts, [])
   const [query, setQuery] = useState('')
@@ -30,9 +35,13 @@ function Tools({state = 'ready', theme = 'dark'}: {state?: State; theme?: 'light
   const locked = state === 'disabled' || state === 'loading'
   useLayoutEffect(() => {
     const root = document.documentElement
-    root.dataset.theme = theme === 'light' ? 'light' : 'dark'
+    root.dataset.theme = theme === 'light' || theme === 'glass' ? 'light' : 'dark'
     root.toggleAttribute('data-extension-theme', theme === 'plugin')
     root.dataset.layout = window.innerWidth <= 600 ? 'mobile' : 'desktop'
+    if (theme !== 'glass' && theme !== 'flat') return
+    const controller = createExtensionTheme(root, document)
+    controller.apply({plugin: 'preview.' + theme, version: '1.0.0', theme: {id: theme, document: theme === 'glass' ? glass : flat, assets: {}}}, false, true)
+    return () => controller.clear()
   }, [theme])
   const history = Array.from({length: 30}, (_, index) => ['孙燕姿', 'YOASOBI', '陈奕迅', '周杰伦'][index % 4] + ' · ' + (index + 1))
   return (
@@ -97,6 +106,8 @@ function Tools({state = 'ready', theme = 'dark'}: {state?: State; theme?: 'light
 export default {title: 'Library/Tools', component: Tools, parameters: {layout: 'fullscreen'}}
 export const Ready = {args: {state: 'ready'}}
 export const Light = {args: {theme: 'light'}}
+export const Glass = {args: {theme: 'glass'}}
+export const Flat = {args: {theme: 'flat'}}
 export const Plugin = {args: {theme: 'plugin'}}
 export const Loading = {args: {state: 'loading'}}
 export const Empty = {args: {state: 'empty'}}

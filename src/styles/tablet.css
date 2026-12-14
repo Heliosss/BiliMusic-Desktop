@@ -86,8 +86,9 @@
    1. Tablet Portrait & Unfolded Foldable (640px – 960px, compact = true)
    ========================================================================== */
 @media (min-width: 640px) and (max-width: 960px) {
+  :root[data-layout="mobile"] .app-shell { --mobile-header-height: 68px; }
   :root[data-layout="mobile"] .topbar {
-    height: 68px;
+    height: var(--mobile-header-height);
     padding: 0 24px;
   }
   :root[data-layout="mobile"] .stage-scroll {
@@ -333,9 +334,10 @@
   :root[data-android-tablet-insets] .app-shell > .content-stage { padding-top: 0; }
   :root[data-android-tablet-insets] .app-shell > .rail { padding-top: 18px; }
   :root[data-android-tablet-insets] .app-shell > .library-panel { padding-top: 22px; }
+  :root[data-layout="mobile"] .app-shell { --mobile-header-height: 70px; }
   :root[data-layout="mobile"] .topbar {
     grid-template-columns: auto minmax(260px, 440px) 1fr;
-    height: 70px;
+    height: var(--mobile-header-height);
     padding: 0 24px;
     gap: 16px;
   }

@@ -1,0 +1,236 @@
+/* Components own geometry. Only the surface owner paints, never its children. */
+:root[data-theme-paint~='canvas'] [data-material-role='canvas']:not([data-ui-page]) {
+  background: var(--bm-canvas-fill, transparent);
+}
+/* A stacked page must stay opaque even before artwork loads, with no cover,
+   and while a swipe exposes the route underneath. Tint a private backdrop. */
+[data-ui-page] > .theme-backdrop {
+  display: none;
+}
+:root[data-extension-theme][data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] {
+  isolation: isolate;
+  background: var(--base);
+}
+:root[data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] > .theme-backdrop {
+  display: block;
+}
+:root[data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--bm-canvas-fill, transparent);
+}
+:root[data-extension-theme][data-theme-paint~='canvas'] [data-material-role='canvas'][data-ui-page] > .mobile-page-header {
+  background: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface'] [data-material-role='surface'] {
+  background: var(--bm-surface-fill, var(--panel));
+  border-radius: var(--bm-surface-radius, var(--radius-panel, 14px));
+  box-shadow: var(--bm-surface-shadow, none);
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-featured'] [data-material-role='surface'][data-surface='featured'] {
+  background: var(--bm-surface-featured-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-featured-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-featured-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] {
+  background: var(--bm-surface-card-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-card-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-card-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] {
+  background: var(--bm-surface-group-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-group-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-group-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
+  background: var(--bm-surface-tile-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-tile-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-tile-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='surface-card'] .library-entry[data-material-role='surface'] > .playlist-card,
+:root[data-extension-theme][data-theme-paint~='surface'] .library-entry[data-material-role='surface'] > .playlist-card {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
+:root[data-theme-paint~='surface-group'] .settings-group-body > .settings-card + .settings-card,
+:root[data-theme-paint~='surface'] .settings-group-body > .settings-card + .settings-card {
+  border-top: var(--bm-surface-group-line, var(--bm-surface-line, 1px solid var(--line)));
+  box-shadow: none;
+}
+:root[data-extension-theme][data-theme-paint~='overlay'] [data-material-role='overlay']:not([data-host-trusted]) {
+  background: var(--bm-overlay-fill, var(--panel));
+  border-radius: var(--bm-overlay-radius, var(--radius-panel, 14px));
+  box-shadow: var(--bm-overlay-shadow, 0 8px 24px var(--line));
+  border-color: transparent;
+}
+:root[data-extension-theme][data-theme-paint~='overlay'] [data-ui-panel='sheet'][data-material-role='overlay']:not([data-host-trusted]),
+:root[data-extension-theme][data-theme-paint~='overlay'] .queue-sheet[data-material-role='overlay'],
+:root[data-extension-theme][data-theme-paint~='overlay'] .action-menu-sheet[data-material-role='overlay'] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:root[data-theme-paint~='overlay'] [data-material-role='overlay']:not([data-host-trusted]) > header {
+  background: transparent;
+  border-bottom: var(--bm-overlay-line, 0);
+}
+:root[data-theme-paint~='row'] [data-material-role='row']:not([data-current-row]) {
+  background: var(--bm-row-fill, transparent);
+  border-radius: var(--bm-row-radius, var(--radius-control));
+  box-shadow: var(--bm-row-shadow, none);
+  border-bottom-color: var(--bm-row-divider-color, var(--line));
+}
+:root[data-extension-theme][data-theme-paint~='control'] .segmented-tabs[data-material-role='control'],
+:root[data-theme-paint~='control'] [data-material-role='control'],
+:root[data-theme-paint~='control'] .ui-btn-ghost,
+:root[data-theme-paint~='control'] .ui-select,
+:root[data-theme-paint~='control'] .search-field {
+  background: var(--bm-control-fill, var(--panel-raised));
+  border-radius: var(--bm-control-radius, var(--radius-control));
+  box-shadow: var(--bm-control-shadow, none);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-extension-theme][data-theme-paint~='row-hovered'] [data-material-role='row']:hover {
+    background: var(--bm-row-hovered-fill);
+  }
+  :root[data-extension-theme][data-theme-paint~='surface-hovered'] button[data-material-role='surface']:hover {
+    background: var(--bm-surface-hovered-fill);
+  }
+  :root[data-extension-theme][data-theme-paint~='control-hovered'] [data-material-role='control']:hover {
+    background: var(--bm-control-hovered-fill);
+  }
+}
+:root[data-extension-theme][data-theme-paint~='row-selected'] [data-material-role='row'][aria-selected='true'],
+:root[data-extension-theme][data-theme-paint~='row-selected'] [data-material-role='row'][aria-pressed='true'],
+:root[data-extension-theme][data-theme-paint~='row-selected'] [data-material-role='row'][data-open='true'],
+:root[data-extension-theme][data-theme-paint~='row-selected'] [data-material-role='row'][data-current-row] {
+  background: var(--bm-row-selected-fill);
+}
+:root[data-extension-theme][data-theme-paint~='surface-selected'] button[data-material-role='surface'][aria-selected='true'],
+:root[data-extension-theme][data-theme-paint~='surface-selected'] button[data-material-role='surface'][aria-pressed='true'],
+:root[data-extension-theme][data-theme-paint~='surface-selected'] button[data-material-role='surface'][data-open='true'],
+:root[data-extension-theme][data-theme-paint~='surface-selected'] button[data-material-role='surface'][data-current-row] {
+  background: var(--bm-surface-selected-fill);
+}
+:root[data-extension-theme][data-theme-paint~='control-selected'] [data-material-role='control'][aria-selected='true'],
+:root[data-extension-theme][data-theme-paint~='control-selected'] [data-material-role='control'][aria-pressed='true'],
+:root[data-extension-theme][data-theme-paint~='control-selected'] [data-material-role='control'][data-open='true'],
+:root[data-extension-theme][data-theme-paint~='control-selected'] [data-material-role='control'][data-current-row] {
+  background: var(--bm-control-selected-fill);
+}
+:root[data-extension-theme][data-theme-paint~='row-pressed'] [data-material-role='row']:active,
+:root[data-extension-theme][data-theme-paint~='row-pressed'] [data-material-role='row'][data-pressed] {
+  background: var(--bm-row-pressed-fill);
+}
+:root[data-extension-theme][data-theme-paint~='surface-pressed'] button[data-material-role='surface']:active,
+:root[data-extension-theme][data-theme-paint~='surface-pressed'] button[data-material-role='surface'][data-pressed] {
+  background: var(--bm-surface-pressed-fill);
+}
+:root[data-extension-theme][data-theme-paint~='control-pressed'] [data-material-role='control']:active,
+:root[data-extension-theme][data-theme-paint~='control-pressed'] [data-material-role='control'][data-pressed] {
+  background: var(--bm-control-pressed-fill);
+}
+:root[data-extension-theme][data-theme-paint~='row-disabled'] [data-material-role='row']:disabled,
+:root[data-extension-theme][data-theme-paint~='row-disabled'] [data-material-role='row'][aria-disabled='true'] {
+  background: var(--bm-row-disabled-fill);
+}
+:root[data-extension-theme][data-theme-paint~='surface-disabled'] button[data-material-role='surface']:disabled,
+:root[data-extension-theme][data-theme-paint~='surface-disabled'] button[data-material-role='surface'][aria-disabled='true'] {
+  background: var(--bm-surface-disabled-fill);
+}
+:root[data-extension-theme][data-theme-paint~='control-disabled'] [data-material-role='control']:disabled,
+:root[data-extension-theme][data-theme-paint~='control-disabled'] [data-material-role='control'][aria-disabled='true'] {
+  background: var(--bm-control-disabled-fill);
+}
+
+/* The indicator follows the swipe. Keep tab dimensions and transforms owned by the host. */
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='control-selected'] .segmented-tabs > .segmented-tab-indicator {
+  background: var(--bm-control-selected-fill);
+}
+/* These values are supplied from the host's built-in palette, never from
+   a theme recipe. Protect the foreground, typography and action semantics. */
+:root[data-extension-theme][data-theme] [data-host-trusted][data-host-trusted],
+:root[data-extension-theme][data-theme] .settings-organized .settings-group-body > .settings-card[data-host-trusted] {
+  --ink: var(--trusted-ink);
+  --muted: var(--trusted-muted);
+  --base: var(--trusted-base);
+  --panel: var(--trusted-panel);
+  --panel-raised: var(--trusted-raised);
+  --cyan: var(--trusted-accent);
+  --brand-accent: var(--cyan);
+  --line: var(--trusted-line);
+  --coral: var(--trusted-danger);
+  --extension-theme-danger: var(--trusted-danger);
+  --extension-theme-accent-text: var(--trusted-action-text);
+  --extension-theme-focus: var(--cyan);
+  --extension-theme-font-ui: system-ui;
+  --extension-theme-font-mono: monospace;
+  --material-panel: var(--panel);
+  --material-overlay: var(--panel);
+  --material-overlay-filter: none;
+  --extension-theme-warning: var(--trusted-danger);
+  --extension-theme-success: var(--trusted-accent);
+  --extension-accent-foreground: var(--trusted-action-text);
+  --bm-surface-fill: var(--panel);
+  --bm-surface-shadow: none;
+  --bm-row-fill: transparent;
+  --bm-row-shadow: none;
+  --bm-row-selected-fill: var(--panel-raised);
+  --bm-row-pressed-fill: var(--panel-raised);
+  --bm-row-hovered-fill: var(--panel-raised);
+  --bm-row-disabled-fill: transparent;
+  --bm-control-fill: var(--panel-raised);
+  --bm-control-shadow: none;
+  --bm-control-radius: var(--radius-control);
+  --bm-control-hovered-fill: var(--panel-raised);
+  --bm-control-pressed-fill: var(--panel-raised);
+  --bm-control-selected-fill: var(--panel-raised);
+  --bm-control-disabled-fill: var(--panel-raised);
+  font-family: system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--panel);
+}
+:root[data-extension-theme] [data-host-trusted] * {
+  font-family: system-ui, sans-serif;
+}
+:root[data-extension-theme] [data-host-trusted] .collection-primary,
+:root[data-extension-theme] [data-host-trusted] .plugin-primary {
+  color: var(--trusted-action-text);
+  background: var(--trusted-accent);
+}
+
+/* Only the rim reflects light. Never lower the opacity of the content or
+   put a sampling filter on every card. */
+@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'] { --glass-rim: var(--bm-surface-rim); }
+  :root[data-theme-paint~='surface-featured'] [data-material-role='surface'][data-surface='featured'] { --glass-rim: var(--bm-surface-featured-rim); }
+  :root[data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] { --glass-rim: var(--bm-surface-card-rim); }
+  :root[data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] { --glass-rim: var(--bm-surface-group-rim); }
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon { --glass-rim: var(--bm-surface-tile-rim); }
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface],
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
+    position: relative;
+  }
+  :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface]::before,
+  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--glass-rim, none);
+    -webkit-mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+    mask-composite: exclude;
+  }
+}

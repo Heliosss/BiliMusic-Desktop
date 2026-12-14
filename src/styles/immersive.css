@@ -22,10 +22,12 @@
     -webkit-backdrop-filter:blur(12px);
     color:var(--ink);
   }
-  .player-dock [data-dock-track="lyrics"] .dock-track:not(:disabled):hover {
-    opacity:1;
-    background:color-mix(in srgb, var(--panel-raised) 76%, transparent);
-    border-color:color-mix(in srgb, var(--cyan) 32%, var(--line));
+  @media (hover: hover) and (pointer: fine) {
+    .player-dock [data-dock-track="lyrics"] .dock-track:not(:disabled):hover {
+      opacity:1;
+      background:color-mix(in srgb, var(--panel-raised) 76%, transparent);
+      border-color:color-mix(in srgb, var(--cyan) 32%, var(--line));
+    }
   }
   .player-dock [data-dock-track="lyrics"] .dock-track > :is(.dock-cover, .dock-track-copy) { display:none; }
   .player-dock [data-dock-track="lyrics"] .dock-lyrics-collapse {

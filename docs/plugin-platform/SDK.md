@@ -126,7 +126,7 @@ type RankedListModel = {
 
 `@bilimusic/plugin-sdk/theme` 导出主题类型、令牌和资源槽位。颜色使用六位十六进制值。字体使用 WOFF2，每个最多 512 KiB。图标使用含透明通道的 PNG，按当前控件颜色着色，支持 `play`、`pause`、`previous`、`next`、`queue`，每个最多 128 × 128 像素、64 KiB。背景使用 PNG，每幅最多 2048 × 2048 像素、768 KiB。配置与资源分别限制在 16 KiB 和 2 MiB。
 
-主题可在 JSON 中声明可选的 `material`，由宿主绘制播放封面、壁纸、固定栏、卡片和弹层。详见[主题材质与迁移示例](THEME_MATERIALS.md)。
+主题可在 JSON 中声明可选的 `material`，由宿主绘制播放封面、壁纸、固定栏、卡片和弹层。原字段保留，可按需添加内描边、圆角及渐变，或用配方复用。详见[主题材质与示例](THEME_MATERIALS.md)。
 
 ## 3. 生命周期、界面和开发工具
 

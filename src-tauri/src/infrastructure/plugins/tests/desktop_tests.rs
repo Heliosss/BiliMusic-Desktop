@@ -3,6 +3,60 @@ use std::io::Cursor;
 
 pub(super) const ID: &str = "demo.chapter-editor";
 
+#[test]
+fn preview_version_requires_an_isolated_desktop_session() {
+    let dir = TemporaryRegistry::new();
+    let session = "a".repeat(48);
+    let identifier = format!("app.resonance.plugin-dev-{session}");
+    let url = format!("http://127.0.0.1:41987/session-{session}/plugin-registry/");
+    let root = Some(SigningKey::new().public_key());
+    let current = Version::new(0, 6, 1);
+    let preview = Version::new(0, 6, 2);
+    let future = Version::new(0, 6, 3);
+    let make = |version: &Version, id: &str, origin: &str, key| {
+        PluginRegistry::for_development(
+            dir.0.clone(),
+            version.clone(),
+            Platform::Macos,
+            id,
+            Some(&session),
+            Some(origin),
+            key,
+        )
+    };
+    let ordinary = PluginRegistry::new(dir.0.clone(), current.clone(), "app.resonance");
+    for registry in [
+        ordinary,
+        make(&current, &identifier, &url, None),
+        make(&current, &identifier, "https://example.org/", root),
+        make(&current, "app.resonance.plugin-dev-invalid", &url, root),
+    ] {
+        assert!(!registry.development);
+        assert_eq!(registry.version, current);
+    }
+
+    let dev = make(&current, &identifier, &url, root);
+    let snapshot = dev.snapshot_from(None, false);
+    assert_eq!(snapshot.development, cfg!(debug_assertions));
+    assert_eq!(snapshot.app_version, dev.version);
+    let mut release = desktop_version(
+        "1.0.0",
+        json!([]),
+        "export function activate() {}",
+        &mut Files::new(),
+    );
+    release["minAppVersion"] = json!(preview);
+    let mut release: executable_package::DesktopRelease = serde_json::from_value(release).unwrap();
+    assert!(!release.compatible(dev.platform, &current, None));
+    assert_eq!(
+        release.compatible(dev.platform, &dev.version, None),
+        cfg!(debug_assertions)
+    );
+    release.min_app_version = future.clone();
+    assert!(!release.compatible(dev.platform, &dev.version, None));
+    assert_eq!(make(&future, &identifier, &url, root).version, future);
+}
+
 pub(super) fn desktop_version(
     version: &str,
     permissions: Value,

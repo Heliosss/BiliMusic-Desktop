@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles} = await build({entryPoints: ['src/domain/chapterSongs.ts'], bundle: true, format: 'esm', write: false})
-const {chapterPlayback, chapterLength, boundSong, songDraft, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const {chapterPlayback, chapterLength, boundSong, songDraft, parentVideoArtist, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 const list = [
   {startMs: 30000, title: '遇见 - 孙燕姿'},
   {startMs: 260000, title: '开场', endMs: 275000}
@@ -13,6 +13,23 @@ test('match queries use the chapter title and segment duration, not the compilat
   assert.equal(chapterLength(list, 0, 500), 230)
   assert.equal(chapterLength(list, 1, 500), 15)
   assert.equal(chapterLength(list, 1, 270), 10)
+})
+test('parent BV title is only used as fallback when chapter title has no artist', () => {
+  // Chapter already has an artist: parent BV title must NOT interfere.
+  const explicit = songDraft(list[0], false, undefined, '【周杰伦】经典20首合集')
+  assert.deepEqual([explicit.title, explicit.artist], ['遇见', '孙燕姿'])
+  // Bare chapter title under single-artist BV title disambiguates same-name songs (e.g. BY2 vs S.H.E 《爱上你》).
+  const disambiguated = songDraft({startMs: 0, title: '03 爱上你'}, false, undefined, '【BY2】青春回忆杀！经典必听15首连播')
+  assert.deepEqual([disambiguated.title, disambiguated.artist], ['爱上你', 'By2'])
+  // Chapter has only an unrecognized song name + single-artist compilation BV title: fallback extracts the single artist.
+  const singleArtistFallback = songDraft({startMs: 0, title: '01 未收录测试曲'}, false, undefined, '【林俊杰】经典20首连播 无损纯享')
+  assert.deepEqual([singleArtistFallback.title, singleArtistFallback.artist], ['未收录测试曲', '林俊杰'])
+  // Multi-artist compilation BV title must NOT guess an artist, while hot-song fallback still works.
+  assert.equal(parentVideoArtist('华语神曲串烧 周杰伦/林俊杰/邓紫棋'), '')
+  const multiArtistHot = songDraft({startMs: 0, title: '01 凑热闹'}, false, undefined, '华语神曲串烧 周杰伦/林俊杰/邓紫棋')
+  assert.deepEqual([multiArtistHot.title, multiArtistHot.artist], ['凑热闹', 'By2'])
+  const multiArtist = songDraft({startMs: 0, title: '01 未收录测试曲'}, false, undefined, '华语神曲串烧 周杰伦/林俊杰/邓紫棋')
+  assert.equal(multiArtist.artist, '')
 })
 test('edits isolate original and custom sources; ambiguous moves do not inherit lyrics', () => {
   const custom = songDraft(list[0], false)

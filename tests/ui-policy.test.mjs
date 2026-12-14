@@ -56,8 +56,9 @@ test('entry inventory compares in both directions and traces consumers of a depe
 
 test('surface controls and regression references must match source', () => {
   const path = 'src/shared/Select.tsx'
-  const registry = {Popover: {source: 'src/shared/Frames.tsx', example: path}}
+  const registry = {Popover: {source: 'src/shared/Frames.tsx', example: path, materialRole: 'overlay'}}
   const row = {id: 'select', files: {[path]: 'component'}, behavior: 'focus', regression: ['tests/select-menu.test.mjs'], controls: ['Popover']}
   assert.deepEqual(controlErrors([row], registry), [])
+  assert.deepEqual(controlErrors([row], {Popover: {...registry.Popover, materialRole: 'unknown'}}), ['Missing material role for Popover'])
   assert.deepEqual(controlErrors([{...row, controls: ['local'], regression: ['missing.test.mjs']}], registry), ['Missing regression missing.test.mjs', 'select uses Popover'])
 })

@@ -61,7 +61,7 @@ export function useLegacyMatchConfirmation() {
     setPending(false)
   }
   const dialog = summary && (
-    <CollectionDialog title="匹配前确认" mobileSheet stacked onClose={cancel} className="confirm-removal-dialog legacy-match-dialog">
+    <CollectionDialog trusted title="匹配前确认" mobileSheet stacked onClose={cancel} className="confirm-removal-dialog legacy-match-dialog">
       <p>{summary.protected > 0 ? `本次共选 ${summary.total} 首曲目：${summary.legacy} 首来自旧版本（无法区分手动或自动匹配），另有 ${summary.protected} 首已手动修改信息或歌词，将自动保留并跳过。` : `本次共选 ${summary.total} 首曲目，其中 ${summary.legacy} 首来自旧版本，无法区分是手动修改还是自动匹配。`}</p>
       <footer>
         <button type="button" className="ui-btn ui-btn-ghost" data-focus="legacy-match-cancel" onClick={cancel}>

@@ -69,7 +69,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
       )}
       <section className="settings-group" aria-labelledby="settings-appearance">
         <h3 id="settings-appearance">外观</h3>
-        <div className="settings-group-body">
+        <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <ThemeSettings />
           <TextSizeSettings />
           {isAndroid && <WidgetSettings />}
@@ -79,7 +79,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
       </section>
       <section className="settings-group" aria-labelledby="settings-features">
         <h3 id="settings-features">功能</h3>
-        <div className="settings-group-body">
+        <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <ExtensionSettingsEntry onOpen={onOpenExtensions} />
           <PluginSettingsEntry onOpen={onOpenPluginSettings} />
           <PluginBlobSettings />
@@ -87,7 +87,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
       </section>
       <section className="settings-group" aria-labelledby="settings-playback">
         <h3 id="settings-playback">播放与歌词</h3>
-        <div className="settings-group-body">
+        <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <WindowCloseSettings />
           <ResumeSettings />
           <LoudnessSettings />
@@ -99,7 +99,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
       </section>
       <section className="settings-group" aria-labelledby="settings-library">
         <h3 id="settings-library">音乐资料</h3>
-        <div className="settings-group-body">
+        <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <LocalDataSettings />
           <AutoMatchLinkedSetting />
           <SongRecognitionSettings />
@@ -155,7 +155,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
       </section>
       <section className="settings-group" aria-labelledby="settings-about">
         <h3 id="settings-about">关于 BiliMusic</h3>
-        <div className="settings-group-body">
+        <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <UpdateSettings />
           <DiagnosticsSettings />
           <FeedbackSettings />

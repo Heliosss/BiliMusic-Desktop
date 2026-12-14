@@ -118,6 +118,32 @@ async function library(page, name, out, id) {
   const bar = page.locator('.playlist-sticky-toolbar,.downloads-toolbar,.large-sticky-list-toolbar').first()
   await bar.waitFor()
   await settled(page)
+  if (name === 'playlist' || name === 'liked') {
+    const buttons = await bar.locator('.library-list-toolbar button:visible').evaluateAll(nodes =>
+      nodes.map(node => {
+        const {left, right, top, width, height} = node.getBoundingClientRect()
+        return {left, right, top, width, height}
+      })
+    )
+    assert.equal(buttons.length, 7)
+    for (const [i, button] of buttons.entries()) {
+      assert.ok(button.width >= 44 && button.height >= 44 && Math.abs(button.top - buttons[0].top) <= 1, JSON.stringify(buttons))
+      assert.ok(button.left >= (buttons[i - 1]?.right ?? 0) - 0.5 && button.right <= page.viewportSize().width, JSON.stringify(buttons))
+    }
+  }
+  if (name === 'playlist' && page.viewportSize().width === 375) {
+    await bar.getByRole('button', {name: '列表排序'}).click()
+    const sheet = page.locator('.list-sort-menu[data-touch-sheet]')
+    await sheet.waitFor()
+    await sheet.evaluate(el => (el.style.maxHeight = '240px'))
+    const header = sheet.locator('.touch-sheet-header')
+    const before = await header.boundingBox()
+    await sheet.getByRole('menuitemradio').last().focus()
+    assert.ok(await sheet.locator('.touch-sheet-body').evaluate(el => el.scrollTop > 0))
+    assert.deepEqual(await header.boundingBox(), before)
+    await sheet.getByRole('button', {name: '关闭设置'}).click()
+    await sheet.waitFor({state: 'detached'})
+  }
   await page.waitForFunction(() => {
     const root = document.querySelector('[data-scroll-root]')
     root.scrollTop = root.scrollHeight
@@ -242,6 +268,7 @@ const matrix = [
   ['covers', 393, 140, 'light'],
   ['icons', 393, 110, 'dark'],
   ['playlist', 393, 852, 'dark'],
+  ['playlist', 375, 812, 'light', 1.3],
   ['liked', 360, 760, 'light', 1.3],
   ['linked', 393, 852, 'plugin'],
   ['history', 784, 680, 'light'],

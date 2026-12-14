@@ -59,7 +59,7 @@
   border-radius: 8px;
   cursor: pointer;
 }
-.playlist-duplicate-row label:hover { background: var(--panel); }
+@media (hover: hover) and (pointer: fine) { .playlist-duplicate-row label:hover { background: var(--material-panel, var(--panel)); } }
 .playlist-duplicate-row label input {
   -webkit-appearance: none;
   appearance: none;

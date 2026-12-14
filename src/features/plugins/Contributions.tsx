@@ -1,3 +1,4 @@
+import {TrustedSurface} from '../../shared/trustedSurface'
 import {Artwork} from '../../shared/Artwork'
 import {useModalFocus} from '../../shared/useModalFocus'
 import {OverlayRoot} from '../../shared/Frames'
@@ -171,6 +172,8 @@ function ExtensionSlot({plugin, slot, active}: Readonly<{plugin: string; slot: S
         id={`extension-card-${key}`}
         data-focus={`extension-card-${key}`}
         className="explore-card extension-explore-card"
+        data-material-role="surface"
+        data-surface="card"
         disabled={!action}
         onClick={event => {
           if (!action) return
@@ -193,7 +196,7 @@ function ExtensionSlot({plugin, slot, active}: Readonly<{plugin: string; slot: S
   const visible = model?.layout?.initialVisibleRows ? rows.slice(0, model.layout.initialVisibleRows) : rows
   const retry = model?.retry
   return (
-    <section className="explore-hot-board" data-columns={model?.layout?.maxColumns ?? 1} data-span={rankingSpan(model?.layout)}>
+    <section className="explore-hot-board" data-material-role="surface" data-surface="card" data-columns={model?.layout?.maxColumns ?? 1} data-span={rankingSpan(model?.layout)}>
       <h2>
         {slot.icon && <ContributionIcon plugin={plugin} icon={slot.icon} />}
         {slot.title}
@@ -406,59 +409,62 @@ function ExtensionPrompt({prompt}: Readonly<{prompt: NonNullable<ReturnType<type
   const rawOptions: unknown[] = Array.isArray(prompt.options?.items) ? prompt.options.items : []
   const options = rawOptions.filter((item): item is {label: string; value: unknown} => typeof item === 'object' && item !== null && 'label' in item && typeof item.label === 'string' && 'value' in item)
   return (
-    <OverlayRoot ref={layer} className="extension-dialog-backdrop dialog-scroll-layer">
-      <form
-        className="extension-dialog dialog-scroll-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={prompt.title}
-        onSubmit={event => {
-          event.preventDefault()
-          if (pickingFiles) fileInput.current?.click()
-          else prompt.finish(prompt.kind === 'input' || prompt.kind === 'secret' ? value : true)
-        }}
-      >
-        <header>
-          <p className="extension-dialog-author">{prompt.plugin}</p>
-          <h2>{prompt.title}</h2>
-        </header>
-        <DialogScrollRegion label="插件请求内容">
-          {prompt.detail && <p>{prompt.detail}</p>}
-          {pickingFiles && (
-            <input
-              ref={fileInput}
-              hidden
-              type="file"
-              accept={typeof prompt.options?.accept === 'string' ? prompt.options.accept : undefined}
-              multiple={prompt.options?.multiple === true}
-              onChange={event => {
-                const selected = Array.from(event.currentTarget.files ?? [])
-                if (selected.length) prompt.finish(selected)
-              }}
-            />
-          )}
-          {(prompt.kind === 'input' || prompt.kind === 'secret') && <input type={prompt.kind === 'secret' ? 'password' : 'text'} aria-label={prompt.title} value={value} required maxLength={2048} onChange={event => setValue(event.target.value)} />}
-          {prompt.kind === 'select' && (
-            <div className="extension-dialog-options">
-              {options.map((item, index) => (
-                <button type="button" key={index} onClick={() => prompt.finish(item.value)}>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </DialogScrollRegion>
-        <div className="dialog-scroll-footer">
-          <button type="button" onClick={() => prompt.finish(null)}>
-            取消
-          </button>
-          {prompt.kind !== 'select' && (
-            <button type="submit" className="plugin-primary">
-              {pickingFiles ? '浏览文件' : '确认'}
+    <TrustedSurface.Provider value={true}>
+      <OverlayRoot ref={layer} className="extension-dialog-backdrop dialog-scroll-layer">
+        <form
+          className="extension-dialog dialog-scroll-panel"
+          data-host-trusted=""
+          role="dialog"
+          aria-modal="true"
+          aria-label={prompt.title}
+          onSubmit={event => {
+            event.preventDefault()
+            if (pickingFiles) fileInput.current?.click()
+            else prompt.finish(prompt.kind === 'input' || prompt.kind === 'secret' ? value : true)
+          }}
+        >
+          <header>
+            <p className="extension-dialog-author">{prompt.plugin}</p>
+            <h2>{prompt.title}</h2>
+          </header>
+          <DialogScrollRegion label="插件请求内容">
+            {prompt.detail && <p>{prompt.detail}</p>}
+            {pickingFiles && (
+              <input
+                ref={fileInput}
+                hidden
+                type="file"
+                accept={typeof prompt.options?.accept === 'string' ? prompt.options.accept : undefined}
+                multiple={prompt.options?.multiple === true}
+                onChange={event => {
+                  const selected = Array.from(event.currentTarget.files ?? [])
+                  if (selected.length) prompt.finish(selected)
+                }}
+              />
+            )}
+            {(prompt.kind === 'input' || prompt.kind === 'secret') && <input type={prompt.kind === 'secret' ? 'password' : 'text'} aria-label={prompt.title} value={value} required maxLength={2048} onChange={event => setValue(event.target.value)} />}
+            {prompt.kind === 'select' && (
+              <div className="extension-dialog-options">
+                {options.map((item, index) => (
+                  <button type="button" key={index} onClick={() => prompt.finish(item.value)}>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </DialogScrollRegion>
+          <div className="dialog-scroll-footer">
+            <button type="button" onClick={() => prompt.finish(null)}>
+              取消
             </button>
-          )}
-        </div>
-      </form>
-    </OverlayRoot>
+            {prompt.kind !== 'select' && (
+              <button type="submit" className="plugin-primary">
+                {pickingFiles ? '浏览文件' : '确认'}
+              </button>
+            )}
+          </div>
+        </form>
+      </OverlayRoot>
+    </TrustedSurface.Provider>
   )
 }

@@ -1,5 +1,7 @@
 # BiliMusic Plugin Tools
 
+1.4.0 使用 SDK 1.6.0 校验材质配方、角色绑定和玻璃效果。`bilimusic-plugin validate` 会分别报告浅色、深色在常规、Android 和静态模式下的材质结果。参见[在开发宿主中调试](https://github.com/licpp/BiliMusic-Desktop/blob/main/docs/plugin-platform/THEME_MATERIALS.md#在开发宿主中调试)。
+
 1.3.0 使用 SDK 1.5.0 校验主题材质配置，可构建带有材质声明的纯主题包。参见[主题材质与迁移示例](https://github.com/licpp/BiliMusic-Desktop/blob/main/docs/plugin-platform/THEME_MATERIALS.md)。
 
 1.2.0 可分别构建业务入口、标准页和 HTML。标准页的 `uiEntry` 引用输出路径，例如 `code/ui.js`，可从 `code/ui.tsx` 编译。项目安装 `@bilimusic/plugin-ui` 并按框架安装依赖。详见[入口配置](https://github.com/licpp/BiliMusic-Desktop/blob/main/docs/plugin-platform/DEVELOPER.md#页面与内容入口)。

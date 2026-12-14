@@ -15,6 +15,23 @@ test('all application selects use the shared primitive', async () => {
   }
 })
 
+test('touch WebViews reporting hover without a fine pointer keep their panel material', async () => {
+  for (const [path, text] of await sources('src/styles', /\.css$/)) {
+    const sheet = postcss.parse(text)
+    sheet.walkRules(rule => {
+      if (rule.selector.includes(':hover')) {
+        rule.walkDecls(/^background(-color)?$/, decl => {
+          if (!/var\(--(?:panel(?:-raised)?|base)\b/.test(decl.value)) return
+          let parent = rule.parent
+          while (parent && !(parent.name === 'media' && /\(hover:\s*hover\)\s+and\s+\(pointer:\s*fine\)/.test(parent.params))) parent = parent.parent
+          assert.ok(parent, path + ' ' + rule.selector)
+        })
+      }
+      if (rule.selector.includes('[data-theme-material')) assert.doesNotMatch(rule.selector, /:not\(:hover\)/, path)
+    })
+  }
+})
+
 const whiteExceptions = new Map([
   ['src/styles/global.css', ['.qr-login>svg|qr quiet zone']],
   ['src/styles/controls.css', ['.qr-frame|qr quiet zone']],
@@ -75,6 +92,14 @@ test('hand-drawn UI glyphs are theme fallbacks except for Bilibili profile badge
   ])
   for (const [path, text] of await sources('src', /\.tsx?$/)) {
     if (path === 'src/shared/icons.tsx' || path === 'src/features/account/ProfileBadges.tsx') continue
+    // A zero-size optical filter has no drawable glyphs.
+    if (path === 'src/features/plugins/ThemeBackdrop.tsx') {
+      assert.match(text, /<svg width="0" height="0" focusable="false">\s*<defs>/)
+      assert.match(text, /<feDisplacementMap /)
+      assert.doesNotMatch(text, /<(?:path|circle|line|use|image|rect|polygon|polyline|ellipse|text)\b/i)
+      assert.equal(text.match(/<svg\b/gi)?.length, 1)
+      continue
+    }
     const hasSvg = /<svg\b/i.test(text)
     if (fallbacks.has(path)) assert.ok(hasSvg && text.includes('<AppIcon name=') && text.includes(fallbacks.get(path)), path)
     else assert.ok(!hasSvg, path)

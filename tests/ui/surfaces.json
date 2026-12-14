@@ -111,6 +111,7 @@
       "src/styles/theme.css": "styles",
       "src/styles/tray-player.css": "styles",
       "src/features/plugins/ThemeBackdrop.tsx": "component",
+      "src/styles/material-roles.css": "styles",
       "src/styles/theme-material.css": "styles"
     },
     "routes": {

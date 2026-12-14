@@ -16,7 +16,8 @@
   .mobile-nav-label { display: block; font-size: var(--text-10); }
   .library-panel { display: none; }
   .history-buttons { display: none; }
-  .topbar { grid-template-columns: 38px minmax(0,1fr) auto; height: 64px; padding: 0 10px; gap: 7px; }
+  .app-shell { --mobile-header-height: 64px; }
+  .topbar { grid-template-columns: 38px minmax(0,1fr) auto; height: var(--mobile-header-height); padding: 0 10px; gap: 7px; }
   .topbar-actions { gap: 6px; }.search-field { padding: 0 9px; gap: 5px; }.search-field input { font-size: var(--text-14); }
   .stage-scroll { height: calc(100% - 64px); padding: 0 14px 24px; }
   .hero { min-height: 200px; }.hero-copy { padding: 25px 20px; }.hero h2 { font-size: var(--text-28); overflow-wrap: anywhere; }.hero p { max-width: 100%; line-height: 1.6; }.hero-cover-button { display: none; }
@@ -53,7 +54,7 @@
 /* Shared controls on macOS, Windows and Android. */
 .action-menu-trigger { display:inline-grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:0;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);cursor:pointer; }
 .action-menu-trigger:hover,.action-menu-trigger[aria-expanded="true"] { background:var(--line); }
-.action-menu-panel > label { display:grid;grid-template-columns:1fr auto;gap:9px;padding:12px 10px;font-size:var(--text-12);color:var(--muted); }
+.action-menu-panel > label,.touch-sheet-body > label { display:grid;grid-template-columns:1fr auto;gap:9px;padding:12px 10px;font-size:var(--text-12);color:var(--muted); }
 .action-menu-panel input { grid-column:1/-1;width:100%;height:24px;accent-color:var(--cyan); }
 .search-result-heading { display:flex;align-items:center;gap:0;padding-right:10px; }
 .search-result-heading .result-main { flex:1;min-width:0; }
@@ -165,7 +166,8 @@
   :root[data-layout="mobile"] .video-parts-list .video-part-play strong { white-space:normal;line-height:1.4;font-size:var(--text-14); }
   :root[data-layout="mobile"] .app-shell,
   :root[data-layout="mobile"] .app-shell.queue-visible {
-    grid-template-rows:minmax(0,1fr) 76px calc(54px + var(--safe-area-bottom));
+    --phone-dock:76px;--phone-nav:calc(54px + var(--safe-area-bottom));
+    grid-template-rows:minmax(0,1fr) var(--phone-dock) var(--phone-nav);
     padding-top:var(--safe-area-top);
   }
   :root[data-layout="mobile"]:not([data-ohos-edge-to-edge]) .app-shell:not(.lyrics-immersive) {
@@ -255,7 +257,7 @@
 }
 @media(max-width:960px) and (max-height:700px) {
   :root[data-layout="mobile"] .app-shell,
-  :root[data-layout="mobile"] .app-shell.queue-visible { grid-template-rows:minmax(0,1fr) 72px calc(50px + var(--safe-area-bottom)); }
+  :root[data-layout="mobile"] .app-shell.queue-visible { --phone-dock:72px;--phone-nav:calc(50px + var(--safe-area-bottom)); }
   :root[data-layout="mobile"] .player-dock { grid-template-rows:50px 14px; }
   :root[data-layout="mobile"] .rail { min-height:50px; }
   :root[data-layout="mobile"] .lyrics-view { bottom:calc(128px + var(--safe-area-bottom)); }

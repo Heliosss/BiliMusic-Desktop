@@ -1201,7 +1201,7 @@
           "count": 1
         },
         "css-matches-pseudo": {
-          "count": 3
+          "count": 2
         },
         "css-math-functions": {
           "count": 2
@@ -1229,7 +1229,7 @@
           "count": 1
         },
         "css-matches-pseudo": {
-          "count": 3
+          "count": 2
         },
         "flexbox-gap": {
           "count": 8
@@ -1952,6 +1952,34 @@
         }
       }
     },
+    "src/styles/material-roles.css": {
+      "chrome105": {
+        "css-unprefixed-mask": {
+          "count": 2
+        }
+      },
+      "chrome66": {
+        "css-logical-props": {
+          "count": 2
+        },
+        "css-unprefixed-mask": {
+          "count": 2
+        }
+      },
+      "chrome91": {
+        "css-unprefixed-mask": {
+          "count": 2
+        }
+      },
+      "safari13": {
+        "css-logical-props": {
+          "count": 2
+        },
+        "css-unprefixed-mask": {
+          "count": 2
+        }
+      }
+    },
     "src/styles/media-features.css": {
       "chrome105": {
         "css-color-mix": {
@@ -2128,7 +2156,7 @@
           "count": 1
         },
         "viewport-unit-variants": {
-          "count": 5
+          "count": 4
         }
       },
       "chrome91": {
@@ -2142,7 +2170,7 @@
           "count": 2
         },
         "viewport-unit-variants": {
-          "count": 5
+          "count": 4
         }
       },
       "safari13": {
@@ -2174,13 +2202,13 @@
           "count": 2
         },
         "flexbox-gap": {
-          "count": 9
+          "count": 8
         },
         "text-size-adjust": {
           "count": 1
         },
         "viewport-unit-variants": {
-          "count": 5
+          "count": 4
         }
       }
     },
@@ -2447,6 +2475,26 @@
         },
         "viewport-unit-variants": {
           "count": 2
+        }
+      }
+    },
+    "src/styles/theme-material.css": {
+      "chrome105": {
+        "css-unprefixed-mask": {
+          "count": 3
+        }
+      },
+      "chrome91": {
+        "css-unprefixed-mask": {
+          "count": 3
+        }
+      },
+      "safari13": {
+        "css-logical-props": {
+          "count": 6
+        },
+        "css-unprefixed-mask": {
+          "count": 3
         }
       }
     },

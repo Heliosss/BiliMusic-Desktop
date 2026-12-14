@@ -59,7 +59,7 @@ export function HistoryDeleteDialog({tracks, onClose, onDeleted, renderDialog}: 
   const body = <HistoryDeletePanel count={tracks.length} scope={scope} busy={busy} error={error} onCancel={close} onRemove={() => void remove()} onRetry={() => setRetry(attempt => attempt + 1)} />
   if (renderDialog) return <>{renderDialog(body, close)}</>
   return (
-    <CollectionDialog title="删除播放记录" mobileSheet canClose={() => !deleting.current} onClose={close}>
+    <CollectionDialog trusted title="删除播放记录" mobileSheet canClose={() => !deleting.current} onClose={close}>
       {body}
     </CollectionDialog>
   )

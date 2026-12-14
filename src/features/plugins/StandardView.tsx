@@ -46,7 +46,7 @@ function Frame({page, id}: Readonly<Target>) {
       )
     case 'Button':
       return (
-        <button type="button" className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>
+        <button type="button" data-material-role={value.props.tone === 'secondary' ? 'control' : undefined} className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>
           {value.props.icon && <ResourceIcon owner={page.owner} icon={value.props.icon} />}
           {value.props.label}
         </button>
@@ -57,6 +57,7 @@ function Frame({page, id}: Readonly<Target>) {
       const input = (
         <input
           className={css.input}
+          data-material-role="control"
           aria-label={above ? undefined : value.props.label}
           data-focus={focus}
           disabled={value.props.disabled}
@@ -81,9 +82,9 @@ function Frame({page, id}: Readonly<Target>) {
     }
     case 'Tabs':
       return (
-        <div role="group" className={css.tabs} data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>
+        <div role="group" className={css.tabs} data-material-role="surface" data-surface="group" data-compact={value.props.items.every(item => Array.from(item.label).length <= 2) || undefined}>
           {value.props.items.map(item => (
-            <button type="button" key={item.id} data-focus={focus + '-' + item.id} className="ui-btn ui-btn-ghost" aria-pressed={value.props.selected === item.id} onClick={() => emit('change', item.id)}>
+            <button type="button" data-material-role="control" key={item.id} data-focus={focus + '-' + item.id} className="ui-btn ui-btn-ghost" aria-pressed={value.props.selected === item.id} onClick={() => emit('change', item.id)}>
               {item.label}
             </button>
           ))}
@@ -193,7 +194,7 @@ export function StandardView({page}: Readonly<{page: StandardPage}>) {
     }
   }, [page, loading, route])
   return (
-    <div className={'stage-scroll ' + css.page} ref={host} data-detail-header={detail || undefined} data-virtual-scroll="" aria-label={page.declaration.title} aria-busy={loading}>
+    <div className={'stage-scroll ' + css.page} ref={host} data-material-role="canvas" data-detail-header={detail || undefined} data-virtual-scroll="" aria-label={page.declaration.title} aria-busy={loading}>
       {loading && <Skeleton variant={page.declaration.skeleton} />}
       {error && (
         <div className={css.status} role="alert">

@@ -2,6 +2,8 @@ import './shared/runtimeCompatibility'
 import {retryOnceUnlessBiliPaused} from './services/biliRequestStatus'
 import './styles/components/content-visibility.css'
 import {installAccountQueryScope} from './services/queryKeys'
+import {PageBackdrop} from './shared/MobilePage'
+import {PageThemeBackdrop} from './features/plugins/ThemeBackdrop'
 import {FloatingLyricsUnlockWindow} from './features/lyrics/FloatingLyricsUnlockWindow'
 import {SubtitleController} from './features/lyrics/useBiliSubtitles'
 import {FloatingLyricsWindow} from './features/lyrics/FloatingLyricsWindow'
@@ -80,7 +82,9 @@ function mount() {
           ) : (
             <>
               <SubtitleController />
-              <App />
+              <PageBackdrop.Provider value={<PageThemeBackdrop />}>
+                <App />
+              </PageBackdrop.Provider>
               <DiagnosticBoot />
             </>
           )}
@@ -124,6 +128,7 @@ import './features/settings/diagnostics.css'
 import './styles/desktop-titlebar.css'
 import './styles/extension-theme.css'
 import './styles/theme-material.css'
+import './styles/material-roles.css'
 
 import {ViewportProvider} from './shared/ViewportProvider'
 import './shared/viewport.css'

@@ -60,13 +60,20 @@
 :root[data-extension-theme][data-theme-material~="panel"] .hero,
 :root[data-extension-theme][data-theme-material~="panel"] .library-panel,
 :root[data-theme-material~="panel"] .playlist-card,
+:root[data-theme-material~="panel"] .account-entry,
+:root[data-extension-theme][data-theme-material~="panel"] .settings-statistics-entry,
 :root[data-theme-material~="panel"] .settings-group-body,
-:root[data-theme-material~="panel"] .quick-actions > button:not(:hover),
-:root[data-theme-material~="panel"] .now-card {
+:root[data-extension-theme][data-theme-material~="panel"] .quick-actions > button,
+:root[data-extension-theme][data-theme-material~="panel"] .now-card {
   background: var(--material-panel);
 }
-:root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-card:not(:hover) {
+:root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-card {
   background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme-material~="panel"] .settings-organized .settings-group-body > .settings-navigation:hover {
+    background: var(--playing-row-surface);
+  }
 }
 :root[data-extension-theme][data-theme-material~="overlay"] .queue-drawer,
 :root[data-extension-theme][data-theme-material~="overlay"] .action-menu-panel,
@@ -109,9 +116,9 @@
   --playlist-toolbar-background: transparent;
 }
 
-:root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .explore-landing .explore-card,
 :root[data-extension-theme][data-theme-material~="panel"] .explore-hot-board,
-:root[data-extension-theme][data-theme-material~="panel"] .search-history-strip .search-history-shortcuts > button:not(:hover),
+:root[data-extension-theme][data-theme-material~="panel"] .search-history-strip .search-history-shortcuts > button,
 :root[data-extension-theme][data-theme-material~="panel"] .search-field:not(:focus-within),
 :root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs {
   background: var(--material-panel);
@@ -122,4 +129,159 @@
 }
 :root[data-layout="mobile"][data-theme-material~="panel"] .segmented-tabs button[aria-selected="true"] {
   color: var(--cyan);
+}
+
+/* Dynamic compositing belongs to the standard window. Large screen uses static paints. */
+:root[data-extension-theme][data-theme-paint~="overlay"] [data-material-role="overlay"]:not([data-host-trusted]) {
+  -webkit-backdrop-filter: var(--bm-overlay-filter, none);
+  backdrop-filter: var(--bm-overlay-filter, none);
+}
+/* A single coordinate space for the dock and navigation. The player keeps
+   its own background during the immersive lyrics transition. */
+:root[data-extension-theme][data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock,
+:root[data-extension-theme][data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock {
+  --dock-fill: var(--bm-chrome-playback-fill, var(--bm-chrome-fill, var(--material-chrome-layer, var(--panel))));
+  --dock-shadow: var(--bm-chrome-playback-shadow, var(--bm-chrome-shadow, none));
+  --dock-divider: transparent;
+  --bar-filter: var(--bm-chrome-playback-filter, var(--bm-chrome-filter, none));
+}
+:root[data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-theme-paint~='chrome'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before,
+:root[data-theme-paint~='chrome-playback'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before {
+  -webkit-backdrop-filter: var(--bar-filter);
+  backdrop-filter: var(--bar-filter);
+}
+:root[data-extension-theme][data-theme-paint~='chrome'] .app-shell > .rail,
+:root[data-extension-theme][data-theme-paint~='chrome-navigation'] .app-shell > .rail {
+  background: var(--bm-chrome-navigation-fill, var(--bm-chrome-fill, var(--material-chrome-layer, var(--panel))));
+  box-shadow: var(--bm-chrome-navigation-shadow, var(--bm-chrome-shadow, none));
+  border-top-color: transparent;
+  -webkit-backdrop-filter: var(--bm-chrome-navigation-filter, var(--bm-chrome-filter, none));
+  backdrop-filter: var(--bm-chrome-navigation-filter, var(--bm-chrome-filter, none));
+}
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='chrome-continuous'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='chrome-continuous'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before,
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='chrome-continuous'] .app-shell:not(.lyrics-immersive) > .rail {
+  background-origin: border-box;
+  background-size: 100% calc(var(--phone-dock) + var(--phone-nav));
+  background-repeat: no-repeat;
+}
+:root[data-layout='mobile'][data-extension-theme][data-theme-paint~='chrome-continuous'] .app-shell > .rail {
+  background-position: bottom;
+}
+:root[data-extension-theme][data-theme-paint~='chrome-sidebar'] .app-shell .library-panel {
+  background: var(--bm-chrome-sidebar-fill, var(--bm-surface-fill, var(--panel)));
+  box-shadow: var(--bm-chrome-sidebar-shadow, none);
+  border-right: var(--bm-chrome-sidebar-line, 0);
+}
+:root[data-extension-theme][data-theme-paint~='chrome-header'] .app-shell .topbar,
+:root[data-layout='desktop'][data-theme-paint~='chrome'] .app-shell .topbar {
+  background: var(--bm-chrome-header-fill, var(--bm-chrome-fill, var(--panel)));
+  box-shadow: var(--bm-chrome-header-shadow, none);
+  border-bottom: var(--bm-chrome-header-line, var(--bm-chrome-line, 0));
+  -webkit-backdrop-filter: var(--bm-chrome-header-filter, var(--bm-chrome-filter, none));
+  backdrop-filter: var(--bm-chrome-header-filter, var(--bm-chrome-filter, none));
+}
+
+/* The route is clipped for swipe navigation. Paint the inset on the shell
+   using the same gradient coordinates, without moving the header or its hit targets. */
+:root[data-layout='mobile'][data-theme-paint~='chrome-header'] .app-shell:not(.lyrics-immersive)::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0 0 auto;
+  height: var(--ui-inset-top, 0px);
+  background: var(--bm-chrome-header-fill, var(--bm-chrome-fill, var(--panel)));
+  background-size: 100% calc(var(--ui-inset-top, 0px) + var(--mobile-header-height));
+}
+:root[data-layout='mobile'][data-theme-paint~='chrome-header'] .app-shell .topbar {
+  background-origin: border-box;
+  background-size: 100% calc(100% + var(--ui-inset-top, 0px));
+  background-position: bottom;
+}
+
+/* The featured card already looks through to the cover. A second tinted
+   copy above its fill would obscure the inner rim and change its contrast. */
+:root[data-theme-material~='background'][data-theme-paint~='surface-featured'] .hero-ambient {
+  display: none;
+}
+:root[data-layout='mobile'][data-theme-paint~='chrome-header'] .hero[data-surface='featured'] {
+  margin-block-start: 14px;
+}
+
+/* Sample beneath both controls only once. Never filter the controls or
+   individual scrolling rows. Engines without a compositor retain the tint. */
+.dock-glass { display: none; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (max-width: 960px) {
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) {
+      --glass-depth: calc(var(--phone-dock) + var(--phone-nav));
+    }
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .content-stage[data-dock-underlay] {
+      grid-row: 1 / 4;
+      isolation: isolate;
+    }
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .content-stage[data-dock-underlay] .stage-route-frame > .stage-scroll:not(.library-stage-pager),
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .content-stage[data-dock-underlay] .library-tab-content > [data-virtual-scroll] {
+      padding-bottom: calc(var(--glass-depth, 0px) + 24px);
+      scroll-padding-bottom: var(--glass-depth, 0px);
+    }
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .dock-glass {
+      display: block;
+      grid-area: 2 / 1 / 4 / 2;
+      z-index: 1;
+      pointer-events: none;
+      position: relative;
+      overflow: hidden;
+      border-radius: 20px 20px 0 0;
+      box-shadow: 0 -4px 20px var(--line);
+    }
+    .dock-glass::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      -webkit-backdrop-filter: var(--bm-glass-filter);
+      backdrop-filter: var(--bm-glass-filter);
+    }
+    :root[data-theme-paint~='chrome-refract'] .dock-glass::after {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      height: 20px;
+      backdrop-filter: url("#bm-edge-lens");
+      -webkit-mask-image: linear-gradient(currentColor 55%, transparent);
+      mask-image: linear-gradient(currentColor 55%, transparent);
+    }
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .rail,
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),
+    :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .player-dock[data-dock-crossfade]::before {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: none;
+      background: transparent;
+    }
+    .dock-glass > .dock-glass-tint {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border-radius: inherit;
+      background: var(--bm-chrome-fill);
+      box-shadow: var(--bm-chrome-shadow, none);
+    }
+    @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+      .dock-glass-tint::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--bm-chrome-rim) top / 100% 24px no-repeat;
+        padding: 1px 1px 0;
+        -webkit-mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+        mask-composite: exclude;
+      }
+    }
+  }
 }

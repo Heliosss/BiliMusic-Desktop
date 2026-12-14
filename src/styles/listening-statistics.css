@@ -140,7 +140,7 @@
   font-size:var(--text-11-5);font-weight:500;cursor:pointer;
   transition:background 140ms ease,color 140ms ease,border-color 140ms ease;
 }
-.listening-preference-filters button:hover { color:var(--ink);background:var(--panel-raised); }
+@media (hover: hover) and (pointer: fine) { .listening-preference-filters button:hover { color:var(--ink);background:var(--material-panel, var(--panel-raised)); } }
 .listening-preference-filters button[aria-pressed="true"] {
   color:var(--ink);font-weight:600;
   background:color-mix(in srgb,var(--cyan) 12%,var(--panel-raised));
@@ -195,7 +195,7 @@
 .preference-capsule span { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .preference-capsule[data-tier="1"] { font-weight:700; }
 .preference-capsule[data-tier="3"] { font-weight:500;color:var(--muted); }
-.preference-capsule:hover { color:var(--ink);border-color:color-mix(in srgb,var(--pref-accent,var(--cyan)) 44%,transparent);background:color-mix(in srgb,var(--pref-accent,var(--cyan)) 14%,var(--panel)); }
+@media (hover: hover) and (pointer: fine) { .preference-capsule:hover { color:var(--ink);border-color:color-mix(in srgb,var(--pref-accent,var(--cyan)) 44%,transparent);background:color-mix(in srgb,var(--pref-accent,var(--cyan)) 14%,var(--material-panel, var(--panel))); } }
 .preference-capsule[aria-pressed="true"] {
   color:var(--ink);
   border-color:var(--pref-accent,var(--cyan));
@@ -221,7 +221,7 @@
 /* Favorites ranking */
 .listening-statistics .listening-ranking { padding:0;margin:0;list-style:none;display:grid;gap:2px; }
 .listening-ranking>li { display:flex;align-items:center;gap:12px;min-height:70px;padding:10px 10px;border-radius:12px;border-bottom:1px solid color-mix(in srgb,var(--line) 75%,transparent);transition:background 140ms ease; }
-.listening-ranking>li:hover { background:color-mix(in srgb,var(--panel-raised) 72%,transparent); }
+@media (hover: hover) and (pointer: fine) { .listening-ranking>li:hover { background:color-mix(in srgb,var(--material-panel, var(--panel-raised)) 72%,transparent); } }
 .listening-ranking>li:last-child { border-bottom:0; }
 .listening-rank {
   display:inline-grid;place-items:center;

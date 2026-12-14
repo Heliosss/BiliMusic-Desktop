@@ -39,6 +39,7 @@ function unscoped(selector) {
   return selector.nodes.every(node => ['tag', 'universal', 'pseudo', 'combinator', 'attribute', 'comment'].includes(node.type))
 }
 
+const isMaterialOwner = file => file === 'src/styles/material-roles.css' || file.endsWith('/src/styles/material-roles.css')
 export function selectorIssue(file, selector) {
   const module = file.endsWith('.module.css')
   const ast = selectorParser().astSync(selector)
@@ -50,7 +51,9 @@ export function selectorIssue(file, selector) {
     })
     if (module && branch.toString().includes(':global')) issue = 'global-selector'
     if ((!module || issue) && ownerCheck(file, classes)) return 'cross-surface'
-    if (!classes.length && unscoped(branch)) issue = 'global-selector'
+    const materialScope =
+      (isMaterialOwner(file) || file.endsWith('src/styles/theme-material.css')) && branch.nodes.some(n => n.type === 'attribute' && ['data-theme-paint', 'data-extension-theme'].includes(n.attribute)) && branch.nodes.some(n => n.type === 'attribute' && ['data-material-role', 'data-host-trusted'].includes(n.attribute))
+    if (!classes.length && !materialScope && unscoped(branch)) issue = 'global-selector'
   }
   return issue
 }
@@ -65,7 +68,7 @@ export function inspectCSS(root, file, report) {
     for (const node of rule.nodes) {
       if (node.type !== 'decl') continue
       const value = normalize(node.value) + (node.important ? ' !important' : '')
-      const kind = issue ?? declaration(node.prop, value)
+      const kind = node.prop.startsWith('--bm-') && !isMaterialOwner(file) ? 'material-owner' : (issue ?? declaration(node.prop, value))
       if (kind) report(node, [kind, selector, node.prop, value])
     }
   })

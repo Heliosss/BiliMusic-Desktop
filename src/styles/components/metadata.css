@@ -32,7 +32,7 @@
 .metadata-match-result strong { font-size:var(--text-13);font-weight:600;line-height:1.5; }
 .metadata-match-result small { color:var(--muted);font-size:var(--text-11);line-height:1.5; }
 .metadata-editor-form .metadata-match-result[aria-pressed="true"] { background:color-mix(in srgb,var(--cyan) 7%,transparent); }
-.metadata-source-menu>button { justify-content:space-between; }
+.metadata-source-menu>button,.metadata-source-menu .touch-sheet-body>button { justify-content:space-between; }
 .metadata-editor-form>footer { display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;margin:0;padding:14px 24px;border-top:1px solid var(--line); }
 .metadata-editor-form>footer>button { min-height:40px;padding:10px 16px;border:0;border-radius:11px;background:var(--base);color:var(--muted);font:inherit;font-size:var(--text-12); }
 .metadata-editor-form>footer>.save-button { display:flex;align-items:center;gap:7px;background:var(--cyan);color:var(--extension-accent-foreground, var(--base));font-weight:600; }
@@ -49,7 +49,7 @@
 
 .metadata-restore-row { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:-8px 0 16px; }
 .metadata-editor-form .metadata-restore-button { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--muted);font:inherit;font-size:var(--text-12);cursor:pointer; }
-.metadata-editor-form .metadata-restore-button:hover:not(:disabled) { background:var(--panel-raised);color:var(--ink); }
+@media (hover: hover) and (pointer: fine) { .metadata-editor-form .metadata-restore-button:hover:not(:disabled) { background:var(--material-panel, var(--panel-raised));color:var(--ink); } }
 .metadata-editor-form .metadata-restore-button:focus-visible { outline:2px solid var(--cyan);outline-offset:2px; }
 .metadata-restore-row .inline-error { flex-basis:100%;margin:0; }
 .metadata-editor-form .metadata-restore-button:disabled { opacity:.55;cursor:default; }

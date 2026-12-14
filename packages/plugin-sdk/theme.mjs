@@ -1,3 +1,5 @@
+import { compileMaterials, expandValues, needsMaterialUpgrade } from './materials.mjs';
+export * from './materials.mjs';
 import { isPackagePath, PluginError } from './contract.mjs';
 export const THEME_TOKENS = Object.freeze(['background', 'surface', 'surfaceRaised', 'textPrimary', 'textMuted', 'border', 'accent', 'accentForeground', 'selection', 'focus', 'danger', 'warning', 'success']);
 export const THEME_ASSET_SLOTS = Object.freeze({
@@ -27,22 +29,87 @@ const layers = {
         blur: range(64),
         saturation: range(2)
     }),
-    chrome: fields({ opacity: alpha, blur: range(20) }),
-    panel: fields({ opacity: alpha }),
-    overlay: fields({ opacity: alpha, blur: range(32) })
+    chrome: () => true,
+    panel: () => true,
+    overlay: () => true
 };
 const validMaterial = fields({ ...layers, light: fields(layers), dark: fields(layers) });
 export function validateThemeDocument(document) {
     const channels = ['light', 'dark'];
     const types = Object.keys(THEME_ASSET_SLOTS);
+    if (document && typeof document === 'object' && 'values' in document)
+        document = expandValues(document, document.values);
     const source = document;
-    if (!map(document, [...channels, ...types, 'material'], () => true) ||
+    if (!map(document, [...channels, ...types, 'material', 'recipes', 'bindings', 'values'], () => true) ||
         (source.material !== undefined && !validMaterial(source.material)) ||
         channels.some(mode => source[mode] !== undefined && !map(source[mode], THEME_TOKENS, color)) ||
         types.some(kind => source[kind] !== undefined && !assetPaths(kind, THEME_ASSET_SLOTS[kind], source[kind]))) {
         throw new PluginError('invalid_argument', 'Invalid plugin theme document');
     }
-    return document;
+    const result = document;
+    compileMaterials(result, 'light');
+    compileMaterials(result, 'dark');
+    return result;
+}
+/** A normal JSON parse discards duplicate keys. Count decoded key occurrences
+ * before accepting the parsed value, including escaped spellings of a key. */
+export function parseThemeDocument(text) {
+    if (new TextEncoder().encode(text).length > THEME_LIMITS.document)
+        throw new PluginError('invalid_argument', 'Invalid plugin theme size');
+    let keys = 0;
+    const value = JSON.parse(text, (_, v) => {
+        if (v && typeof v === 'object' && !Array.isArray(v))
+            keys += Object.keys(v).length;
+        return v;
+    });
+    const count = Array.from(text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?/g)).filter(m => m[0].endsWith(':')).length;
+    if (keys !== count)
+        throw new PluginError('invalid_argument', 'Invalid plugin theme duplicate key');
+    return validateThemeDocument(value);
+}
+// Resolve authoring references in both modes. Intern repeated paints within
+// this document only. Old themes are never reserialized by the packager.
+export function packageTheme(doc) {
+    if (!needsMaterialUpgrade(doc))
+        return doc;
+    const { material, recipes, values, bindings, ...base } = doc;
+    const light = compileMaterials(doc, 'light'), dark = compileMaterials(doc, 'dark');
+    const output = { ...base };
+    const backgrounds = {};
+    if (material?.background)
+        backgrounds.background = material.background;
+    for (const mode of ['light', 'dark']) {
+        const background = material?.[mode]?.background;
+        if (background)
+            backgrounds[mode] = { background };
+    }
+    if (Object.keys(backgrounds).length)
+        output.material = backgrounds;
+    const groups = new Map();
+    for (const target of Object.keys({ ...light, ...dark })) {
+        const a = light[target], b = dark[target];
+        const id = JSON.stringify(JSON.stringify(a) === JSON.stringify(b) ? a : { light: a, dark: b });
+        const names = groups.get(id) ?? [];
+        names.push(target);
+        groups.set(id, names);
+    }
+    if (!groups.size)
+        return doc;
+    output.bindings = {};
+    let index = 0;
+    for (const [id, targets] of groups) {
+        const value = JSON.parse(id);
+        if (targets.length === 1) {
+            output.bindings[targets[0]] = value;
+            continue;
+        }
+        const name = 'paint' + index++;
+        output.recipes ??= {};
+        output.recipes[name] = value;
+        for (const target of targets)
+            output.bindings[target] = name;
+    }
+    return validateThemeDocument(output);
 }
 const pngHeader = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
 const uint32 = (bytes, index) => bytes[index] * 0x1000000 + bytes[index + 1] * 0x10000 + bytes[index + 2] * 0x100 + bytes[index + 3];

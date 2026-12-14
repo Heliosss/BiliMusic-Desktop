@@ -39,6 +39,7 @@ export function SegmentedTabs<T extends string>({tabs, value, onChange, idPrefix
       ref={listRef}
       className={`${className} segmented-tabs`}
       role="tablist"
+      data-material-role="control"
       tabIndex={-1}
       aria-label={label}
       style={{'--tab-index': selected, '--tab-count': tabs.length} as CSSProperties}

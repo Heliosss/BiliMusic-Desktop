@@ -63,6 +63,7 @@ export function PluginInstallPlan({target, version, onClose}: Readonly<{target: 
 
   return (
     <CollectionDialog
+      trusted
       title="确认安装计划"
       className="plugin-install-plan"
       onClose={onClose}

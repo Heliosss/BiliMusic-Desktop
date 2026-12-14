@@ -1,0 +1,6 @@
+{
+  "kind": "added",
+  "platforms": ["mac", "mac-intel", "windows", "windows-arm64", "linux-x64-appimage", "linux-x64-deb", "linux-arm64-deb", "linux-arm64-appimage"],
+  "summary": "桌面插件开发会话支持预览新版主题材质，正式版仍按实际应用版本检查插件兼容性。",
+  "detail": "关联 #101。开发工具 1.4.0 搭配 SDK 1.6.0，支持检查材质配方、角色绑定和玻璃效果。"
+}

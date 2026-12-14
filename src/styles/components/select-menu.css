@@ -31,7 +31,7 @@ button.ui-select[data-focus-visible] { outline: 2px solid var(--cyan); outline-o
 button.ui-select > svg { margin-left: 8px; color: var(--muted); transition: transform var(--motion-feedback) ease; }
 button.ui-select[aria-expanded="true"] > svg { transform: rotate(180deg); color: var(--cyan); }
 button.ui-select[aria-expanded="true"] { background: var(--panel-raised); border-color: var(--cyan); }
-@media (hover: hover) { button.ui-select:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--cyan); } }
+@media (hover: hover) and (pointer: fine) { button.ui-select:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--cyan); } }
 button.ui-select:disabled { opacity: .55; cursor: default; }
 button.ui-select:focus { outline: 2px solid var(--cyan); outline-offset: 2px; }
 @supports selector(:focus-visible) { button.ui-select:focus:not(:focus-visible) { outline: none; } }
@@ -66,8 +66,10 @@ button.ui-select:focus { outline: 2px solid var(--cyan); outline-offset: 2px; }
 }
 .ui-select-list svg { margin-left: 8px; }
 .ui-select-list button[role="option"][aria-selected="true"] { color: var(--cyan); background: var(--panel-raised); }
-.ui-select-list button[role="option"][data-active], .ui-select-list button[role="option"]:hover { background: var(--panel-raised); }
-.ui-select-list button[role="option"][data-active] { box-shadow: inset 0 0 0 1px var(--cyan); }
+@media (hover: hover) and (pointer: fine) {
+  .ui-select-list button[role="option"]:hover { background: var(--panel-raised); }
+}
+.ui-select-list button[role="option"][data-active] { background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--cyan); }
 .ui-select-list button[role="option"][aria-disabled="true"] { opacity: .55; cursor: default; }
 :root[data-layout="large"] button.ui-select, :root[data-layout="large"] .ui-select-list button[role="option"] { min-height: var(--large-target); }
 @media (max-width: 640px) { button.ui-select { font-size: var(--text-16); } }
@@ -75,4 +77,4 @@ button.ui-select:focus { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .settings-card button.ui-select { min-height: 44px; }
 :root[data-layout="large"] button.ui-select { justify-content: space-between; background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
 :root[data-layout="large"] button.ui-select[aria-expanded="true"] { background: var(--panel-raised); border-color: var(--cyan); }
-@media (hover: hover) { :root[data-layout="large"] button.ui-select:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--cyan); } }
+@media (hover: hover) and (pointer: fine) { :root[data-layout="large"] button.ui-select:hover:not(:disabled) { background: var(--panel-raised); border-color: var(--cyan); } }

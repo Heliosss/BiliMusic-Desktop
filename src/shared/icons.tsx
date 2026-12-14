@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- The shared module exports the icon slot list and the components created from it. */
-import {forwardRef, useSyncExternalStore, type ComponentType, type ReactNode, type Ref} from 'react'
+import {TrustedSurface} from './trustedSurface'
+import {useContext, forwardRef, useSyncExternalStore, type ComponentType, type ReactNode, type Ref} from 'react'
 import {
   Activity as LucideActivity,
   Album as LucideAlbum,
@@ -168,7 +169,7 @@ type AppIconProps = LucideProps & {
 
 export function AppIcon({name, fallback: Fallback, active, theme, ref, ...props}: AppIconProps) {
   const current = useExtensionIconTheme(state => (theme === undefined ? state.document : theme))
-  const shape = current?.icons[name]
+  const shape = useContext(TrustedSurface) ? undefined : current?.icons[name]
   if (!shape) return <Fallback ref={ref} {...props} />
 
   return <VectorIcon {...props} ref={ref} name={name} active={active} shape={shape} defaults={current?.defaults} originalName={Fallback.displayName} />

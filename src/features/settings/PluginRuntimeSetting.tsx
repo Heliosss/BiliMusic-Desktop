@@ -1,3 +1,4 @@
+import {TrustedSurface} from '../../shared/trustedSurface'
 import {useEffect, useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {ShieldCheck, Zap} from '../../shared/icons'
@@ -54,45 +55,47 @@ export function PluginRuntimeSetting({setting}: Readonly<{setting: keyof typeof 
     }
   }
   return (
-    <section className="settings-card plugin-runtime-setting">
-      <div className="settings-icon">
-        <Icon aria-hidden="true" />
-      </div>
-      <strong id={id}>{title}</strong>
-      <small id={id + '-hint'} aria-live="polite">
-        {description(enabled)}
-      </small>
-      {failed && enabled === undefined ? (
-        <button
-          type="button"
-          className="ui-btn ui-btn-ghost"
-          data-focus={id}
-          aria-label={'重新读取' + title}
-          onClick={() => {
-            setFailed(false)
-            retry(value => value + 1)
-          }}
-        >
-          重试
-        </button>
-      ) : (
-        <button
-          className="auto-resume-switch"
-          data-focus={id}
-          type="button"
-          role="switch"
-          aria-labelledby={id}
-          aria-describedby={id + '-hint'}
-          aria-checked={enabled ?? false}
-          aria-busy={busy || enabled === undefined}
-          aria-disabled={busy || enabled === undefined}
-          disabled={enabled === undefined}
-          onClick={() => void toggle()}
-        >
-          <span aria-hidden="true" />
-        </button>
-      )}
-      {failed && <small role="alert">{enabled === undefined ? '暂时无法读取' + title : '未能更改' + title + '，请重试'}</small>}
-    </section>
+    <TrustedSurface.Provider value={setting === 'safe-mode'}>
+      <section data-host-trusted={setting === 'safe-mode' ? '' : undefined} className="settings-card plugin-runtime-setting">
+        <div className="settings-icon">
+          <Icon aria-hidden="true" />
+        </div>
+        <strong id={id}>{title}</strong>
+        <small id={id + '-hint'} aria-live="polite">
+          {description(enabled)}
+        </small>
+        {failed && enabled === undefined ? (
+          <button
+            type="button"
+            className="ui-btn ui-btn-ghost"
+            data-focus={id}
+            aria-label={'重新读取' + title}
+            onClick={() => {
+              setFailed(false)
+              retry(value => value + 1)
+            }}
+          >
+            重试
+          </button>
+        ) : (
+          <button
+            className="auto-resume-switch"
+            data-focus={id}
+            type="button"
+            role="switch"
+            aria-labelledby={id}
+            aria-describedby={id + '-hint'}
+            aria-checked={enabled ?? false}
+            aria-busy={busy || enabled === undefined}
+            aria-disabled={busy || enabled === undefined}
+            disabled={enabled === undefined}
+            onClick={() => void toggle()}
+          >
+            <span aria-hidden="true" />
+          </button>
+        )}
+        {failed && <small role="alert">{enabled === undefined ? '暂时无法读取' + title : '未能更改' + title + '，请重试'}</small>}
+      </section>
+    </TrustedSurface.Provider>
   )
 }

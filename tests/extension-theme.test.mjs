@@ -70,13 +70,15 @@ const material = {
 test('the documented theme example packages unchanged and restores its shade at boot', async () => {
   const example = await readFile('docs/plugin-platform/examples/material.json')
   const official = await buildProject('plugins/desktop/bilimusic-examples.cover-glass', {write: false})
-  assert.equal(official.manifest.minAppVersion, '0.6.0')
+  assert.equal(official.manifest.version, '1.1.0')
+  assert.equal(official.manifest.minAppVersion, '0.6.2')
   assert.equal(isPureTheme(official.manifest), true)
   assert.deepEqual(official.manifest.permissions, [])
   const entry = official.manifest.contributes.themes[0].entry
-  const shipped = await readFile('plugins/packages/bilimusic-examples.cover-glass/1.0.0.bmplugin')
+  const shipped = await readFile('plugins/packages/bilimusic-examples.cover-glass/1.1.0.bmplugin')
   assert.deepEqual(Buffer.from(official.bytes), shipped)
-  assert.deepEqual(JSON.parse(readPluginArchive(shipped).files.get(entry)), JSON.parse(example))
+  const legacy = await readFile('plugins/packages/bilimusic-examples.cover-glass/1.0.0.bmplugin')
+  assert.deepEqual(JSON.parse(readPluginArchive(legacy).files.get(entry)), JSON.parse(example))
   const fixture = bootFixture([['bilimusic-theme', 'light']])
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', {value: fixture.localStorage, configurable: true})
@@ -528,7 +530,7 @@ test('appearance only renders a plugin theme picker when installed theme declara
   for (const large of [false, true]) {
     const html = renderToStaticMarkup(createElement(PluginThemeSetting, {large}))
     assert.match(html, /插件主题/)
-    assert.match(html, /^<details class="[^"]+">(<summary )/)
+    assert.match(html, /^<details class="[^"]+" data-host-trusted="">(<summary )/)
     assert.equal(html.includes('large-setting-row'), large)
     assert.doesNotMatch(html, /<button|role="combobox"/)
     assert.match(html, /data-focus="settings-plugin-theme"/)
@@ -754,4 +756,29 @@ test('the themed canvas and toolbars use a continuous background during startup 
   assert.doesNotMatch(css, /\.playlist-sticky-toolbar\s*\{[^}]*position:\s*static/)
   const toolbar = await readFile('src/styles/list-toolbar.css', 'utf8')
   assert.match(toolbar, /\.playlist-sticky-toolbar[^{}]*\{[^}]*position:sticky;[^}]*background:var\(--playlist-toolbar-background,var\(--base\)\)/)
+})
+
+test('recipe replacement is atomic and reset removes all role and trusted tokens', async () => {
+  const {root, properties, document: doc} = bootFixture()
+  const theme = createExtensionTheme(root, doc)
+  const document = JSON.parse(await readFile('docs/plugin-platform/examples/material-glass.json', 'utf8'))
+  const selected = {...candidate, theme: {...candidate.theme, document}}
+  root.dataset.theme = 'light'
+  theme.apply(selected, false, 'android')
+  assert.equal(properties.get('--bm-surface-radius'), '20px')
+  assert.equal(properties.get('--trusted-accent'), themePalette({}, 'light').accent)
+  assert.match(root.dataset.themePaint, /row-selected/)
+  const invalid = {...candidate, version: '7.0.0', theme: {...candidate.theme, document: {bindings: {row: {position: 'fixed'}}}}}
+  assert.equal(theme.apply(invalid, false, 'standard'), false)
+  assert.equal(properties.get('--bm-surface-radius'), '20px')
+  theme.apply(selected, false, 'static')
+  assert.equal(theme.backdropSource, undefined)
+  assert.equal(properties.get('--bm-overlay-filter'), 'none')
+  theme.apply(selected, true, 'off')
+  assert.equal(root.dataset.themePaint, undefined)
+  assert.equal(
+    [...properties.keys()].some(k => k.startsWith('--bm-') || k.startsWith('--trusted-')),
+    false
+  )
+  theme.clear()
 })

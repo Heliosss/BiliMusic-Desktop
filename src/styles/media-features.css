@@ -28,7 +28,7 @@
 .statistics-entry { margin:14px 0 20px; }
 
 .action-menu-panel:has(.playback-quality-settings):not(.action-menu-sheet) { width:300px; }
-.action-menu-panel > .lyrics-subtitle-menu-item small { margin-left:auto;color:var(--muted);font-size:var(--text-12); }
+.action-menu-panel .lyrics-subtitle-menu-item small { margin-left:auto;color:var(--muted);font-size:var(--text-12); }
 .lyrics-subtitle-menu-item[aria-checked="true"] { color:var(--cyan); }
 .playback-quality-settings[data-kind="audio"] { border-top:1px solid var(--line); }
 .danmaku-settings { display:grid;gap:8px;padding:10px;border-top:1px solid var(--line); }
@@ -59,11 +59,14 @@
 .action-menu-panel.action-menu-sheet[data-touch-sheet] {
   width: min(100%, 560px); margin-inline: auto; max-height: 84dvh; padding-top: 0;
   padding-bottom: calc(16px + max(env(safe-area-inset-bottom), var(--safe-area-bottom, var(--native-safe-bottom, 0px))));
-  overscroll-behavior: contain; transform:translateY(var(--panel-drag-y,0px)); animation: touch-sheet-enter 180ms ease-out; transition: transform 160ms ease-out;
+  display: flex; flex-direction: column; overflow: hidden;
+  transform:translateY(var(--panel-drag-y,0px)); animation: touch-sheet-enter 180ms ease-out; transition: transform 160ms ease-out;
 }
 .action-menu-panel.action-menu-sheet[data-panel-dragging] { animation: none; transition: none; }
 @keyframes touch-sheet-enter { from { transform: translateY(24px); opacity: .7; } }
-.touch-sheet-header { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+/* Paint the sheet once. Only the body scrolls, so rows cannot show through the header. */
+.touch-sheet-header { flex: none; }
+.touch-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .touch-sheet-header > div { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; }
 .touch-sheet-header button { color: var(--muted); background: transparent; border: 0; padding: 0; cursor: pointer; }
 .touch-sheet-header > div button { display: grid; place-items: center; width: 44px; height: 44px; }
@@ -88,10 +91,7 @@
 .touch-option-list { display: grid; gap: 4px; padding: 0 8px 8px; }
 .touch-option-list button { justify-content: space-between; text-align: start; }
 .touch-sheet-section { margin-top: 6px; padding: 12px 8px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-12); }
-.action-menu-panel[data-touch-sheet] > button { min-height: 48px; }
-@media (hover: none) {
-  .action-menu-panel[data-touch-sheet] > button:not(:focus-visible):hover { background: transparent; }
-}
+.action-menu-panel[data-touch-sheet] .touch-sheet-body > button { min-height: 48px; }
 @media (prefers-reduced-motion: reduce) {
   .action-menu-panel.action-menu-sheet[data-touch-sheet], .auto-resume-switch > span::after { animation: none; transition: none; }
 }
@@ -125,27 +125,27 @@
 .action-menu-panel.mobile-playback-settings[data-touch-sheet] { padding-inline:16px;padding-bottom:calc(12px + var(--safe-area-bottom, var(--native-safe-bottom, env(safe-area-inset-bottom,0px)))); }
 .mobile-playback-settings .touch-sheet-header > div { padding:0 0 8px; }
 .mobile-playback-settings .touch-sheet-header strong { font-size:var(--text-17); }
-.action-menu-panel.mobile-playback-settings > button,
+.action-menu-panel.mobile-playback-settings > .touch-sheet-body > button,
 .mobile-playback-settings .touch-option-trigger { display:flex;align-items:center;gap:12px;min-height:50px;width:100%;margin:0;padding:10px 4px;border:0;border-radius:10px;background:transparent;color:var(--ink);text-align:left;font-size:var(--text-14)!important; }
-.mobile-playback-settings > button > svg:first-child,
+.mobile-playback-settings > .touch-sheet-body > button > svg:first-child,
 .mobile-playback-settings .touch-option-trigger > svg:first-child { width:20px;height:20px;flex:0 0 20px;color:var(--muted); }
-.mobile-playback-settings > button > svg:last-child:not(:first-child),
+.mobile-playback-settings > .touch-sheet-body > button > svg:last-child:not(:first-child),
 .mobile-playback-settings .touch-option-trigger > svg:last-child { width:16px;height:16px;flex-shrink:0;color:var(--muted); }
-.mobile-playback-settings > button > small,
+.mobile-playback-settings > .touch-sheet-body > button > small,
 .mobile-playback-settings .touch-option-trigger > small { margin-inline-start:auto;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--text-12);font-weight:400; }
-.mobile-playback-settings > .playback-quality-settings { padding:0;gap:0; }
+.mobile-playback-settings > .touch-sheet-body > .playback-quality-settings { padding:0;gap:0; }
 .mobile-playback-settings .touch-sheet-section { margin:8px 0 4px;padding:12px 4px 4px;font-size:var(--text-11); }
-.mobile-playback-settings > .lyrics-subtitle-menu-item { margin-top:8px;padding-top:12px;border-top:1px solid var(--line);border-radius:0; }
+.mobile-playback-settings > .touch-sheet-body > .lyrics-subtitle-menu-item { margin-top:8px;padding-top:12px;border-top:1px solid var(--line);border-radius:0; }
 .playback-setting-switch { display:inline-flex;align-items:center;width:38px;height:23px;flex:0 0 38px;padding:3px;border-radius:20px;background:var(--range-track);margin-inline-start:auto; }
 .playback-setting-switch i { width:17px;height:17px;border-radius:50%;background:white /* theme-white: switch thumb */;box-shadow:0 1px 3px #0002;transition:transform 160ms ease; }
 .playback-setting-switch[data-enabled="true"] { background:var(--cyan); }
 .playback-setting-switch[data-enabled="true"] i { transform:translateX(15px); }
 .mobile-playback-settings .lyrics-subtitle-menu-item small + .playback-setting-switch { margin-inline-start:0; }
-.mobile-playback-settings > button:active,.mobile-playback-settings .touch-option-trigger:active { background:var(--panel-raised); }
+.mobile-playback-settings > .touch-sheet-body > button:active,.mobile-playback-settings .touch-option-trigger:active { background:var(--panel-raised); }
 .lyrics-song-actions { display:contents; }
 .action-menu-panel .lyrics-song-actions > button { display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:10px;border:0;border-radius:7px;background:transparent;color:inherit;text-align:left;font:inherit;font-size:var(--text-12);cursor:pointer; }
 .action-menu-panel .lyrics-song-actions > button:focus-visible { background:var(--line); }
-@media(hover:hover) {
+@media(hover:hover) and (pointer: fine) {
   .action-menu-panel .lyrics-song-actions > button:hover { background:var(--line); }
 }
 .mobile-playback-settings .lyrics-song-actions-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;padding:4px 0; }

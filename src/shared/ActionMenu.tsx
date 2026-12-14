@@ -134,6 +134,7 @@ export function ActionMenu({
             <div className={isSheet ? 'action-sheet-scrim' : `action-menu-no-scrim${floating ? ' action-menu-floating-scrim' : ''}`} role="presentation" onClick={close} />
             <div
               ref={menu}
+              data-material-role="overlay"
               data-overflow-panel
               data-touch-sheet={touch || undefined}
               className={`action-menu-panel ${panelClassName} ${isSheet ? 'action-menu-sheet' : ''}${floating ? ' action-menu-floating-panel' : ''}`}
@@ -171,7 +172,7 @@ export function ActionMenu({
               ) : (
                 isSheet && <div className="action-sheet-heading">{label}</div>
               )}
-              {children(close)}
+              {touch ? <div className="touch-sheet-body">{children(close)}</div> : children(close)}
               {isSheet && !touch && <button onClick={close}>取消</button>}
             </div>
           </div>,

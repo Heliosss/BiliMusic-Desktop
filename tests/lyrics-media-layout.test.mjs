@@ -203,7 +203,7 @@ test('iOS keeps the moving lyric row unfiltered and paints depth on original and
 
 test('chapter playback displays its own title, artist and lyrics while preserving the video', async () => {
   const render = await renderer(false)
-  const model = {items: [{startMs: 0, title: '序幕'}], directoryOpen: false, duration: 240, origin: 'official'}
+  const model = {items: [{startMs: 0, title: '序幕'}], directoryOpen: false, duration: 240, origin: 'official', songLibrary: {query: {}}}
   const markup = render(false, 'cover', false, {...model, song: {title: '遇见', artist: '孙燕姿', timed: true, lines: [{timeMs: 0, text: '听见冬天的离开'}]}})
   for (const text of ['遇见', '孙燕姿', '听见冬天的离开']) assert.ok(markup.includes(text), text)
   const restored = render(false, 'cover', false, model)

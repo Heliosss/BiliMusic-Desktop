@@ -31,6 +31,8 @@ export default tseslint.config(
       'packages/plugin-sdk/sdk.mjs',
       'packages/plugin-sdk/contract.mjs',
       'packages/plugin-sdk/theme.mjs',
+      'packages/plugin-sdk/materials.mjs',
+      'packages/plugin-sdk/material-render.mjs',
       'packages/plugin-sdk/view.mjs',
       'packages/plugin-sdk/webview.mjs',
       '**/node_modules/**',

@@ -53,6 +53,37 @@
       }
       return Uint8Array.from(bytes)
     }
+
+    encodeInto(input, destination) {
+      if (!(destination instanceof Uint8Array)) throw new TypeError('destination must be a Uint8Array')
+      const text = String(input)
+      let read = 0
+      let written = 0
+      for (const character of text) {
+        let value = character.codePointAt(0)
+        if (value >= 0xd800 && value <= 0xdfff) value = 0xfffd
+        const width = value < 0x80 ? 1 : value < 0x800 ? 2 : value < 0x10000 ? 3 : 4
+        if (written + width > destination.length) break
+        if (width === 1) {
+          destination[written] = value
+        } else if (width === 2) {
+          destination[written] = 0xc0 | value >> 6
+          destination[written + 1] = 0x80 | value & 0x3f
+        } else if (width === 3) {
+          destination[written] = 0xe0 | value >> 12
+          destination[written + 1] = 0x80 | value >> 6 & 0x3f
+          destination[written + 2] = 0x80 | value & 0x3f
+        } else {
+          destination[written] = 0xf0 | value >> 18
+          destination[written + 1] = 0x80 | value >> 12 & 0x3f
+          destination[written + 2] = 0x80 | value >> 6 & 0x3f
+          destination[written + 3] = 0x80 | value & 0x3f
+        }
+        read += character.length
+        written += width
+      }
+      return {read, written}
+    }
   }
 
   class TextDecoder {

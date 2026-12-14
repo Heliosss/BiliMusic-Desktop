@@ -61,7 +61,7 @@ function PreferenceSummary({preferences}: {readonly preferences?: ListeningPrefe
   const shareOf = (seconds: number) => Math.max(1, Math.round((seconds / totalSeconds) * 100))
 
   return (
-    <section className="listening-section listening-preferences">
+    <section className="listening-section listening-preferences" data-material-role="surface" data-surface="card">
       <header>
         <div>
           <h3>聆听偏好</h3>
@@ -311,7 +311,7 @@ function StatisticsBody() {
             {error}
           </p>
         )}
-        <section className="listening-overview" aria-label={`${labels[period]}聆听总览`}>
+        <section className="listening-overview" data-material-role="surface" data-surface="featured" aria-label={`${labels[period]}聆听总览`}>
           <div className="listening-overview-heading">
             <span className="listening-icon">
               <Headphones size={18} />
@@ -355,7 +355,7 @@ function StatisticsBody() {
         {period === 'total' ? (
           <PreferenceSummary preferences={data?.preferences} />
         ) : (
-          <section className="listening-trend listening-section">
+          <section className="listening-trend listening-section" data-material-role="surface" data-surface="card">
             <header>
               <div>
                 <h3>{calendar ? '聆听日历' : '聆听足迹'}</h3>
@@ -409,7 +409,7 @@ function StatisticsBody() {
             </div>
           )}
         </section>
-        <div className="listening-sync">
+        <div className="listening-sync" data-material-role="surface" data-surface="card">
           <span className="listening-sync-icon">
             <Cloud size={17} />
           </span>

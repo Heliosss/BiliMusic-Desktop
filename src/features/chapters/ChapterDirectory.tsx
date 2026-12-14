@@ -1,5 +1,5 @@
-import {useLayoutEffect, useRef, useState} from 'react'
-import {Repeat2, Pencil, X} from '../../shared/icons'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {Repeat2, Pencil, X, WandSparkles, Music2} from '../../shared/icons'
 import {chapterIndexAt, type PlaybackChapter} from '../../domain/playbackChapters'
 import {usePlayerStore} from '../player/playerStore'
 import {CollectionDialog} from '../../shared/CollectionDialog'
@@ -8,9 +8,9 @@ import {usePanelReveal} from '../../shared/usePanelReveal'
 import {formatDuration} from '../../shared/time'
 import {commandErrorMessage} from '../../services/desktopApi'
 import {ChapterEditor} from '../comments/ChapterEditor'
-import {Music2} from '../../shared/icons'
 import {ChapterSongEditor} from './ChapterSongEditor'
 import {boundSong} from '../../domain/chapterSongs'
+import {runChapterBatchMatch, type ChapterBatchProgress} from './chapterBatchMatch'
 import type {SongSnapshot} from '../../services/bindings.gen'
 import type {PlaybackChapters} from './usePlaybackChapters'
 
@@ -60,6 +60,60 @@ export function ChapterRows({
   )
 }
 
+function useChapterBatchMatch(model: PlaybackChapters, open: boolean) {
+  const {query} = model.songLibrary
+  const [batchState, setBatchState] = useState<ChapterBatchProgress | null>(null)
+  const [batchNotice, setBatchNotice] = useState<{origin: PlaybackChapters['origin']; text: string} | null>(null)
+  const batchController = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      batchController.current?.abort()
+    },
+    []
+  )
+  useEffect(() => {
+    if (!open) batchController.current?.abort()
+  }, [open, model.origin])
+  const matchAllChapters = async () => {
+    if (batchState) {
+      batchController.current?.abort()
+      return
+    }
+    const current = usePlayerStore.getState().current
+    const initialSnapshot = query.data
+    if (!current || !initialSnapshot || model.duration <= 0 || !model.isCurrent()) return
+    batchController.current?.abort()
+    const controller = new AbortController()
+    batchController.current = controller
+    const origin = model.origin
+    setBatchNotice(null)
+    try {
+      const text = await runChapterBatchMatch(current, model, initialSnapshot, controller.signal, setBatchState)
+      if (model.isCurrent()) setBatchNotice({origin, text})
+    } finally {
+      if (batchController.current === controller) {
+        batchController.current = null
+        setBatchState(null)
+      }
+    }
+  }
+  const canBatchMatch = model.duration > 0 && Boolean(query.data) && model.items.length > 0
+  const batchButton = canBatchMatch && (
+    <button type="button" className="chapter-batch-match" onClick={() => void matchAllChapters()} aria-busy={Boolean(batchState)} title={batchState ? '取消一键匹配' : '自动匹配所有未绑定章节的歌词'}>
+      <WandSparkles size={15} />
+      {batchState ? `取消 (${batchState.done}/${batchState.total})` : '一键匹配'}
+    </button>
+  )
+  const visibleNotice = open && batchNotice && batchNotice.origin === model.origin ? batchNotice.text : ''
+  const batchStatusText = batchState ? `正在匹配章节歌词 ${batchState.done}/${batchState.total}（已命中 ${batchState.matched} 首）…` : visibleNotice
+  const batchStatus = batchStatusText && (
+    <div className="chapter-batch-status" role="status">
+      {batchStatusText}
+    </div>
+  )
+  return {batchButton, batchStatus, batchState}
+}
+
 export function ChapterDirectory({model, mobile, open, fullscreen = false}: {readonly model: PlaybackChapters; readonly mobile: boolean; readonly open: boolean; readonly fullscreen?: boolean}) {
   const directory = useRef<HTMLElement>(null)
   const {query, save} = model.songLibrary
@@ -70,6 +124,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
   const [removing, setRemoving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const {batchButton, batchStatus, batchState} = useChapterBatchMatch(model, open)
   const closeEditor = () => {
     setEditor(undefined)
     setRemoving(false)
@@ -110,21 +165,27 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
       }}
     />
   )
-  const tools = model.canEdit && (
-    <button
-      type="button"
-      className="chapter-list-edit"
-      onClick={() => {
-        if (model.existingChapters) setEditor({rows: model.existingChapters, save: model.save})
-      }}
-    >
-      <Pencil size={15} />
-      编辑
-    </button>
+  const tools = (
+    <div className="chapter-header-actions">
+      {batchButton}
+      {model.canEdit && (
+        <button
+          type="button"
+          className="chapter-list-edit"
+          disabled={Boolean(batchState)}
+          onClick={() => {
+            if (model.existingChapters) setEditor({rows: model.existingChapters, save: model.save})
+          }}
+        >
+          <Pencil size={15} />
+          编辑
+        </button>
+      )}
+    </div>
   )
   const label = model.origin === 'official' ? 'B 站章节' : '自定义'
   const source = model.switchSource ? (
-    <button type="button" className="ui-btn ui-btn-ghost chapter-source" onClick={model.switchSource} aria-label={model.origin === 'official' ? '切换到自定义章节' : '切换到 B 站章节'}>
+    <button type="button" className="ui-btn ui-btn-ghost chapter-source" disabled={Boolean(batchState)} onClick={model.switchSource} aria-label={model.origin === 'official' ? '切换到自定义章节' : '切换到 B 站章节'}>
       {label}
       <Repeat2 size={15} />
     </button>
@@ -139,6 +200,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
             {source}
             {tools}
           </div>
+          {batchStatus}
           {rows}
         </CollectionDialog>
       ) : (
@@ -151,6 +213,7 @@ export function ChapterDirectory({model, mobile, open, fullscreen = false}: {rea
               <X size={18} />
             </button>
           </header>
+          {batchStatus}
           {rows}
         </aside>
       )}

@@ -29,6 +29,7 @@ export function useChapterSongs(enabled: boolean) {
     client.setQueryData<SongSnapshot>(key, old => (old?.revision === base.revision ? result : old))
     void client.invalidateQueries({queryKey: key})
     window.dispatchEvent(new Event('bilimusic-data-changed'))
+    return result
   }
   return {query, save}
 }

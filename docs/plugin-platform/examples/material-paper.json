@@ -1,0 +1,17 @@
+{
+  "light": {"background": "#f7f1e6", "surface": "#fffaf2", "surfaceRaised": "#fffdf9", "accent": "#8c422c"},
+  "dark": {"background": "#191412", "surface": "#261e19", "surfaceRaised": "#342720", "accent": "#f7ae87"},
+  "recipes": {
+    "paper": {
+      "radius": 12, "fill": [{"type": "solid", "color": "surface"}],
+      "stroke": {"width": 1, "color": {"mix": ["surface", "accent", 0.18]}},
+      "shadow": [{"x": 0, "y": 3, "blur": 9, "color": "#381909", "alpha": 0.06}]
+    }
+  },
+  "bindings": {
+    "surface": "paper", "overlay": "paper",
+    "chrome": {"opacity": 1, "divider": {"width": 1, "color": "accent", "alpha": 0.2}},
+    "control": {"opacity": 1, "radius": 10},
+    "row.hovered": {"fill": [{"type": "solid", "color": "accent", "alpha": 0.1}]}
+  }
+}

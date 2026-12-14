@@ -81,7 +81,7 @@ import {usePlaylistImport} from '../services/playlistImport'
 import {ActionMenu} from '../shared/ActionMenu'
 import type {Playlist} from '../domain/library'
 import {PlayingMark} from '../shared/PlayingMark'
-import {ThemeBackdrop} from '../features/plugins/ThemeBackdrop'
+import {DockGlass, ThemeBackdrop} from '../features/plugins/ThemeBackdrop'
 import {Artwork} from '../shared/Artwork'
 import {useThemeStore, systemThemeSupported} from '../services/theme'
 import {themeActionLabel, themePreferenceLabel} from '../domain/theme'
@@ -962,6 +962,7 @@ export function App() {
       <PluginPermissionDialog />
       <div hidden={miniMode} className={`app-shell ${queueOpen ? 'queue-visible' : ''} ${desktopLyrics ? 'desktop-lyrics-present' : immersivePresent && !compactPlayer ? 'lyrics-immersive frame-browser' : ''}`}>
         <ThemeBackdrop cover={current?.coverUrl} />
+        {isMobile && <DockGlass />}
         {isMobile && immersivePresent && !compactPlayer && <LyricsBackdrop cover={current?.coverUrl} className="immersive-backdrop" open={lyricsOpen} />}
         <aside inert={browseInert || (queueSheet && queueOpen)} className="rail" aria-label="主导航">
           <button
@@ -1011,7 +1012,7 @@ export function App() {
           </nav>
         </aside>
 
-        <aside inert={browseInert || (queueSheet && queueOpen)} id="library-navigation" className="library-panel" aria-label="收藏库导航">
+        <aside inert={browseInert || (queueSheet && queueOpen)} id="library-navigation" className="library-panel" data-material-role="surface" aria-label="收藏库导航">
           <header className="library-brand">
             <h1>BiliMusic</h1>
           </header>
@@ -1095,7 +1096,7 @@ export function App() {
         </aside>
         {!isMobile && <SidebarResizeHandle />}
 
-        <main inert={browseInert || (queueSheet && queueOpen)} className="content-stage" data-stage-route={pageKey} data-edge-back={isMobile && backPreview ? '' : undefined}>
+        <main inert={browseInert || (queueSheet && queueOpen)} className="content-stage" data-dock-underlay={(isMobile && !embeddedActive && !extensionsActive && !detailActive) || undefined} data-stage-route={pageKey} data-edge-back={isMobile && backPreview ? '' : undefined}>
           {isMobile && <div className="stage-back-preview" ref={previewHost} aria-hidden="true" inert />}
           <div ref={stageFrame} className="stage-route-frame" data-edge-track>
             {embeddedActive && embeddedView ? (
@@ -1240,7 +1241,7 @@ export function App() {
               </div>
             </div>
             <RetainedStagePage key={`home:${pageAccount}`} active={homeActive} swipe>
-              <section className="hero">
+              <section className="hero" data-material-role="surface" data-surface="featured">
                 {current?.coverUrl && (
                   <div className="hero-ambient" aria-hidden="true">
                     <img src={current.coverUrl.replace(/^(?:http:)?\/\//, 'https://')} alt="" decoding="async" referrerPolicy="no-referrer" />
@@ -1421,6 +1422,7 @@ export function App() {
           role={queueSheet ? 'dialog' : undefined}
           aria-label="播放队列"
           aria-modal={(queueSheet && queueOpen) || undefined}
+          data-material-role="overlay"
           className={`queue-drawer${queueSheet ? ' queue-sheet' : ''}`}
           aria-hidden={!queueOpen}
           inert={!queueOpen}
@@ -1466,7 +1468,7 @@ export function App() {
               </button>
             </div>
           </header>
-          <div className="now-card">
+          <div className="now-card" data-material-role="surface" data-surface="featured">
             <Artwork src={current?.coverUrl} className="now-art" />
             <div className="now-meta">
               <div>
