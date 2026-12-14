@@ -55,7 +55,7 @@ impl ToolExecutor for HostExecutor {
         cancellation: CancellationToken,
     ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
         Box::pin(async move {
-            let ToolOwner::Plugin(plugin_id) = tool.owner() else {
+            let ToolOwner::Plugin { id: plugin_id, .. } = tool.owner() else {
                 return Err(McpError::invalid_params("内置工具尚未接入", None));
             };
             let input = arguments.map_or(Value::Null, Value::Object);
@@ -134,7 +134,13 @@ mod tests {
     fn plugin_tool() -> RegisteredTool {
         let tools = ToolRegistry::new();
         tools
-            .register_plugin("sunsy30.know", &[], descriptor("sunsy30.know.search"))
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &[],
+                descriptor("sunsy30.know.search"),
+                || true,
+            )
             .unwrap();
         tools.get("sunsy30.know.search").unwrap()
     }
