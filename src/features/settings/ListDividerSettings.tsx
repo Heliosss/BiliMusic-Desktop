@@ -5,8 +5,6 @@ import {SettingsDisclosure} from './SettingsDisclosure'
 
 const labels: Record<ListDivider, string> = {on: '显示', off: '隐藏'}
 
-/** 测试开关：列表里每首歌之间的 1px 分割线。宿主的 border 令牌写不出透明，
- * 这里用 data-list-divider 让样式层单独关掉这一条线。 */
 export function ListDividerSettings() {
   const [value, setValue] = useState<ListDivider>(() => readListDivider())
   const choose = (next: ListDivider) => {
@@ -22,7 +20,7 @@ export function ListDividerSettings() {
           </button>
         ))}
       </div>
-      <p className="settings-disclosure-note">关掉后歌曲之间不再有细线；卡片边与播放栏顶边不受影响。</p>
+      <p className="settings-disclosure-note">隐藏后歌曲列表与工具栏之间不再显示细线；卡片描边与播放栏顶边不受影响。</p>
     </SettingsDisclosure>
   )
 }

@@ -328,39 +328,10 @@
 @media (max-width:360px) {
   :root[data-layout="mobile"] .queue-drawer.queue-sheet > header { gap:2px;padding-left:12px;padding-right:12px; }
 }
-@media (max-width: 960px) {
-  :root[data-layout="mobile"][data-list-divider="off"] .library-track {
-    border-bottom-color: transparent !important;
-  }
-}
-/* 测试：让列表工具条跟随内容滚动，不再吸顶停靠 */
-@media (max-width: 960px) {
-  :root[data-layout="mobile"] .playlist-sticky-toolbar,
-  :root[data-layout="mobile"] .downloads-toolbar {
-    position: static !important;
-    top: auto !important;
-    z-index: auto !important;
-  }
-}
-/* 工具条背景透明（不再吸顶后无内容从其下穿过） */
-@media (max-width: 960px) {
-  :root[data-layout="mobile"] .playlist-sticky-toolbar,
-  :root[data-layout="mobile"] .downloads-toolbar {
-    background: transparent !important;
-  }
-}
-/* 工具条底部的 1px 白线交给「列表分割线」开关控制 */
-@media (max-width: 960px) {
-  :root[data-layout="mobile"][data-list-divider="off"] .playlist-sticky-toolbar,
-  :root[data-layout="mobile"][data-list-divider="off"] .downloads-toolbar {
-    border-bottom-color: transparent !important;
-  }
-}
-/* 工具条上方那条线（列表容器内 header 的 border-bottom）同样受开关控制。
-   用显式选择器代替 :has()，保证 chrome91 / safari13 兼容基线。 */
-@media (max-width: 960px) {
-  :root[data-layout="mobile"][data-list-divider="off"] .library-view > header,
-  :root[data-layout="mobile"][data-list-divider="off"] .downloads-view > header {
-    border-bottom-color: transparent !important;
-  }
+:root[data-layout="mobile"] .playlist-sticky-toolbar,
+:root[data-layout="mobile"] .downloads-toolbar {
+  position: static;
+  top: auto;
+  z-index: auto;
+  background: transparent;
 }
