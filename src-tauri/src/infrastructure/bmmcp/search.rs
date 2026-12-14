@@ -155,10 +155,22 @@ mod tests {
         let mut know = descriptor("sunsy30.know.search");
         know.required_permissions = vec!["library.read".to_owned()];
         tools
-            .register_plugin("sunsy30.know", &["library.read".to_owned()], know)
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["library.read".to_owned()],
+                know,
+                || true,
+            )
             .unwrap();
         tools
-            .register_plugin("sunsy30.notes", &[], descriptor("sunsy30.notes.search"))
+            .register_plugin(
+                "sunsy30.notes",
+                "one",
+                &[],
+                descriptor("sunsy30.notes.search"),
+                || true,
+            )
             .unwrap();
 
         let grants = Grants {

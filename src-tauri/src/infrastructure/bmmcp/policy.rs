@@ -44,7 +44,7 @@ pub(crate) trait GrantLookup: Send + Sync + 'static {
     fn visible(&self, tool: &RegisteredTool) -> bool {
         match tool.owner() {
             ToolOwner::Builtin => true,
-            ToolOwner::Plugin(plugin_id) => {
+            ToolOwner::Plugin { id: plugin_id, .. } => {
                 self.enabled(plugin_id)
                     && tool
                         .descriptor()
@@ -146,7 +146,7 @@ impl PolicyInvoker {
         arguments: Option<Map<String, Value>>,
         cancellation: CancellationToken,
     ) -> (Result<CallToolResponse, McpError>, AuditDecision) {
-        if let ToolOwner::Plugin(plugin_id) = tool.owner() {
+        if let ToolOwner::Plugin { id: plugin_id, .. } = tool.owner() {
             if !self.grants.enabled(plugin_id) {
                 return (
                     Ok(denied("permission_denied", "插件未启用")),
@@ -214,7 +214,7 @@ impl PolicyInvoker {
 fn owner_label(owner: &ToolOwner) -> String {
     match owner {
         ToolOwner::Builtin => "builtin".to_owned(),
-        ToolOwner::Plugin(plugin_id) => plugin_id.clone(),
+        ToolOwner::Plugin { id, .. } => id.clone(),
     }
 }
 
@@ -348,8 +348,10 @@ mod tests {
         tools
             .register_plugin(
                 "sunsy30.know",
+                "one",
                 &["library.read".to_owned()],
                 plugin_descriptor,
+                || true,
             )
             .unwrap();
         let executor = Arc::new(Recorder {
