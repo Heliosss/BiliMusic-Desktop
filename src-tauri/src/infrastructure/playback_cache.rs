@@ -1,5 +1,6 @@
 //! Bounded, disposable, device-local audio chunks. No signed URLs or library metadata.
 use super::repositories::offline_subtitle::SubtitleSources;
+use super::storage_governance::{StorageErrorKind, classify_io_error};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -112,6 +113,16 @@ fn now() -> i64 {
         .as_millis()
         .min(i64::MAX as u128) as i64
 }
+fn cache_io_message(error: &std::io::Error, fallback: &str) -> String {
+    match classify_io_error(error) {
+        StorageErrorKind::DiskFull => "缓存空间不足".into(),
+        StorageErrorKind::QuotaExceeded => "缓存空间配额不足".into(),
+        StorageErrorKind::PermissionDenied => "没有写入播放缓存的权限".into(),
+        StorageErrorKind::PathUnavailable => "无法访问播放缓存目录".into(),
+        StorageErrorKind::Other => fallback.into(),
+    }
+}
+
 impl PlaybackCache {
     pub fn open(root: PathBuf, config_path: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&root).map_err(|_| "无法创建播放缓存")?;
@@ -368,11 +379,14 @@ impl PlaybackCache {
             return Err("缓存音源已变化，请重新播放".into());
         }
         let directory = self.root.join(&variant.key);
-        std::fs::create_dir_all(&directory).map_err(|_| "缓存空间不足")?;
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| cache_io_message(&error, "无法创建播放缓存"))?;
         let path = self.path(&variant.key, index);
         let temporary = directory.join(format!("{index}.tmp"));
-        std::fs::write(&temporary, bytes).map_err(|_| "缓存空间不足")?;
-        std::fs::rename(&temporary, &path).map_err(|_| "无法保存播放缓存")?;
+        std::fs::write(&temporary, bytes)
+            .map_err(|error| cache_io_message(&error, "无法保存播放缓存"))?;
+        std::fs::rename(&temporary, &path)
+            .map_err(|error| cache_io_message(&error, "无法保存播放缓存"))?;
         self.file_revision.fetch_add(1, Ordering::Relaxed);
         c.execute("INSERT INTO variants(key,track_id,bvid,cid,quality,fingerprint,mime,total,accessed) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(key) DO UPDATE SET accessed=excluded.accessed",params![variant.key,variant.track_id,variant.bvid,variant.cid,variant.quality,variant.fingerprint,variant.mime,total,now()]).map_err(|_|"无法保存缓存索引")?;
         c.execute("INSERT INTO chunks(variant,idx,bytes,accessed) VALUES(?1,?2,?3,?4) ON CONFLICT(variant,idx) DO UPDATE SET bytes=excluded.bytes,accessed=excluded.accessed",params![variant.key,index,bytes.len(),now()]).map_err(|_|"无法保存缓存索引")?;
@@ -813,5 +827,26 @@ mod tests {
         );
         drop(cache);
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod storage_error_tests {
+    use super::*;
+
+    #[test]
+    fn playback_cache_reports_permission_and_path_errors_separately() {
+        let full = std::io::Error::new(std::io::ErrorKind::StorageFull, "full");
+        assert_eq!(cache_io_message(&full, "fallback"), "缓存空间不足");
+        let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
+        let denied = cache_io_message(&denied, "fallback");
+        assert!(denied.contains("权限"));
+        assert!(!denied.contains("空间不足"));
+        let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        let missing = cache_io_message(&missing, "fallback");
+        assert!(missing.contains("目录"));
+        assert!(!missing.contains("空间不足"));
+        let other = std::io::Error::other("other");
+        assert_eq!(cache_io_message(&other, "fallback"), "fallback");
     }
 }

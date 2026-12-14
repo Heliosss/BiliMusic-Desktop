@@ -123,6 +123,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::interface::playback_cache::playback_cache_clear,
             crate::interface::playback_cache::playback_cache_limit,
             crate::interface::playback_cache::playback_cache_status,
+            crate::interface::storage::storage_overview,
             crate::interface::playlist_import::external_playlist_read,
             crate::interface::playlist_import::playlist_import_archive,
             crate::interface::playlist_import::playlist_import_commit,

@@ -1,0 +1,205 @@
+.storage-overview {
+  display: grid;
+  gap: 14px;
+}
+.storage-overview-state {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-12);
+}
+.storage-overview-state > svg {
+  margin-right: 8px;
+  flex: none;
+}
+.storage-overview-error {
+  padding: 0;
+}
+.storage-volumes,
+.storage-consumers {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.storage-volume {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--base);
+}
+.storage-volume-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+}
+.storage-volume-head strong {
+  font-size: var(--text-12);
+  overflow-wrap: anywhere;
+}
+.storage-volume-state {
+  flex: none;
+  color: var(--cyan);
+  font-size: var(--text-10);
+  font-weight: 600;
+}
+.storage-volume[data-state='warning'] .storage-volume-state {
+  color: var(--coral);
+}
+.storage-volume[data-state='danger'] .storage-volume-state {
+  color: var(--coral);
+}
+.storage-volume progress {
+  width: 100%;
+  height: 6px;
+  margin: 2px 0 0;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--line);
+}
+.storage-volume progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.storage-volume progress::-webkit-progress-value {
+  background: var(--cyan);
+  border-radius: 3px;
+}
+.storage-volume progress::-moz-progress-bar {
+  background: var(--cyan);
+  border-radius: 3px;
+}
+.storage-volume[data-state='warning'] progress::-webkit-progress-value {
+  background: var(--coral);
+}
+.storage-volume[data-state='warning'] progress::-moz-progress-bar {
+  background: var(--coral);
+}
+.storage-volume[data-state='danger'] progress::-webkit-progress-value {
+  background: var(--coral);
+}
+.storage-volume[data-state='danger'] progress::-moz-progress-bar {
+  background: var(--coral);
+}
+.storage-volume small {
+  color: var(--muted);
+  font-size: var(--text-10);
+  font-variant-numeric: tabular-nums;
+}
+.storage-total {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-raised);
+}
+.storage-total span {
+  color: var(--muted);
+  font-size: var(--text-11);
+}
+.storage-total strong {
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
+}
+.storage-consumers > li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 14px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--base);
+}
+.storage-consumer-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.storage-consumer-copy strong {
+  font-size: var(--text-11);
+  overflow-wrap: anywhere;
+}
+.storage-consumer-copy small {
+  color: var(--muted);
+  font-size: var(--text-10);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.storage-consumer-size {
+  font-size: var(--text-11);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.storage-overview-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+}
+.storage-overview-actions > button.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+}
+.storage-overview-actions > button.ui-btn > svg {
+  margin-right: 6px;
+  flex: none;
+}
+.storage-overview-actions small {
+  color: var(--muted);
+  font-size: var(--text-10);
+  line-height: 1.5;
+}
+@media (max-width: 560px) {
+  .storage-consumers > li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .storage-consumer-size {
+    white-space: normal;
+  }
+  .storage-overview-actions {
+    grid-template-columns: 1fr;
+  }
+  .storage-overview-actions > button.ui-btn {
+    width: 100%;
+  }
+}
+:root[data-layout='large'] .storage-volumes,
+:root[data-layout='large'] .storage-consumers {
+  gap: 14px;
+}
+:root[data-layout='large'] .storage-volume,
+:root[data-layout='large'] .storage-consumers > li,
+:root[data-layout='large'] .storage-total {
+  padding: 16px;
+}
+:root[data-layout='large'] .storage-volume-head strong,
+:root[data-layout='large'] .storage-total strong,
+:root[data-layout='large'] .storage-consumer-size {
+  font-size: var(--text-rem-1);
+}
+:root[data-layout='large'] .storage-volume-state,
+:root[data-layout='large'] .storage-volume small,
+:root[data-layout='large'] .storage-total span,
+:root[data-layout='large'] .storage-consumer-copy strong,
+:root[data-layout='large'] .storage-consumer-copy small,
+:root[data-layout='large'] .storage-overview-actions small {
+  font-size: var(--text-rem-0-9);
+}
+:root[data-layout='large'] .storage-overview-actions > button.ui-btn {
+  min-height: var(--large-target);
+  font-size: var(--text-rem-0-95);
+}

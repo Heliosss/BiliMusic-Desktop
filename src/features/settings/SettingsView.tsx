@@ -23,6 +23,7 @@ import {DiagnosticsSettings} from './DiagnosticsSettings'
 import {FeedbackSettings} from './FeedbackSettings'
 import {UpdateSettings} from './UpdateSettings'
 import {PlaybackCacheSettings} from './PlaybackCacheSettings'
+import {StorageOverviewSettings} from './StorageOverviewSettings'
 import {ResumeSettings} from './ResumeSettings'
 import {SyncSettings} from '../sync/SyncSettings'
 import {isMobile, isIOS, isOHOS, isAndroid} from '../../services/platform'
@@ -116,6 +117,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
           <SettingsDisclosure icon={<HardDrive />} title="播放缓存" description="管理缓存容量，清理已听片段">
             <PlaybackCacheSettings embedded />
           </SettingsDisclosure>
+          <StorageOverviewSettings />
           {isOHOS && (
             <div className="settings-card">
               <div className="settings-icon">
