@@ -108,6 +108,31 @@ fn real_app_worker_interrupts_one_plugin_without_affecting_another() {
 }
 
 #[test]
+fn real_app_worker_encodes_long_strings_into_a_subarray() {
+    let (_worker, mut input, mut output) = Worker::launch();
+    write_frame(
+        &mut input,
+        json!({
+            "type":"start", "protocol":1, "activation":{"reason":"command"},
+            "source": r#"
+                export function activate() {
+                    const text = 'a'.repeat(64) + '🐈';
+                    const bytes = new Uint8Array(70).fill(255);
+                    const target = bytes.subarray(1, 69);
+                    const result = new TextEncoder().encodeInto(text, target);
+                    return [result.read, result.written, bytes[0], bytes[69],
+                        new TextDecoder().decode(target) === text];
+                }
+            "#
+        }),
+    );
+    assert_eq!(
+        read_frame(&mut output)["outcome"]["Ok"],
+        json!([66, 68, 255, 255, true])
+    );
+}
+
+#[test]
 fn real_app_worker_prepares_storage_without_activating_or_entering_live_mode() {
     let (_worker, mut input, mut output) = Worker::launch();
     write_frame(
