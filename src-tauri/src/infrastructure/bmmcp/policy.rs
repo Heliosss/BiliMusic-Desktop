@@ -13,7 +13,9 @@
 //! is exercised with fakes until then. Audit records land with MCP-06b.
 
 use super::audit::{AuditDecision, AuditEntry, AuditLog};
-use super::registry::{RegisteredTool, ToolConfirm, ToolDescriptor, ToolOwner, ToolRisk};
+use super::registry::{
+    RegisteredTool, ToolConfirm, ToolDescriptor, ToolOwner, ToolRegistry, ToolRisk,
+};
 use super::transport::ToolInvoker;
 use rmcp::{
     ErrorData as McpError,
@@ -84,6 +86,7 @@ pub(crate) trait ToolExecutor: Send + Sync + 'static {
 }
 
 pub(crate) struct PolicyInvoker {
+    tools: Arc<ToolRegistry>,
     grants: Arc<dyn GrantLookup>,
     confirmer: Arc<dyn Confirmer>,
     executor: Arc<dyn ToolExecutor>,
@@ -93,11 +96,13 @@ pub(crate) struct PolicyInvoker {
 
 impl PolicyInvoker {
     pub(crate) fn new(
+        tools: Arc<ToolRegistry>,
         grants: Arc<dyn GrantLookup>,
         confirmer: Arc<dyn Confirmer>,
         executor: Arc<dyn ToolExecutor>,
     ) -> Self {
         Self {
+            tools,
             grants,
             confirmer,
             executor,
@@ -124,19 +129,15 @@ impl PolicyInvoker {
         cancellation: CancellationToken,
     ) -> Result<CallToolResponse, McpError> {
         let started = Instant::now();
-        let tool_name = tool.name().to_owned();
-        let owner = owner_label(tool.owner());
-        let risk = tool.descriptor().risk;
+        let mut audit = AuditGuard::new(
+            self.audit.clone(),
+            tool.name().to_owned(),
+            owner_label(tool.owner()),
+            tool.descriptor().risk,
+            started,
+        );
         let (result, decision) = self.evaluate(tool, arguments, cancellation).await;
-        self.audit.record(AuditEntry {
-            at_ms: 0,
-            tool: tool_name,
-            owner,
-            risk,
-            decision,
-            error: result.as_ref().err().map(|error| error.code.0),
-            duration_ms: started.elapsed().as_millis() as u64,
-        });
+        audit.finish(decision, result.as_ref().err().map(|error| error.code.0));
         result
     }
 
@@ -146,6 +147,9 @@ impl PolicyInvoker {
         arguments: Option<Map<String, Value>>,
         cancellation: CancellationToken,
     ) -> (Result<CallToolResponse, McpError>, AuditDecision) {
+        if cancellation.is_cancelled() {
+            return cancelled_call();
+        }
         if let ToolOwner::Plugin { id: plugin_id, .. } = tool.owner() {
             if !self.grants.enabled(plugin_id) {
                 return (
@@ -176,8 +180,13 @@ impl PolicyInvoker {
                 owner: tool.owner().clone(),
                 arguments: arguments.clone(),
             };
-            match tokio::time::timeout(self.confirm_timeout, self.confirmer.confirm(request)).await
-            {
+            let confirmation = self.confirmer.confirm(request);
+            let outcome = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return cancelled_call(),
+                outcome = tokio::time::timeout(self.confirm_timeout, confirmation) => outcome,
+            };
+            match outcome {
                 Ok(true) => {}
                 Ok(false) => {
                     return (
@@ -192,23 +201,121 @@ impl PolicyInvoker {
                     );
                 }
             }
+            // The approval belongs to the registration the user was shown.
+            if let Some(refusal) = self.recheck_after_confirmation(&tool) {
+                return refusal;
+            }
+            if cancellation.is_cancelled() {
+                return cancelled_call();
+            }
         }
 
         // A cancelled call returns immediately; the executor's pending result
         // is dropped instead of being sent late.
         let result = tokio::select! {
-            _ = cancellation.cancelled() => {
-                return (
-                    Ok(denied("cancelled", "调用已取消")),
-                    AuditDecision::Cancelled,
-                );
-            }
+            biased;
+            _ = cancellation.cancelled() => return cancelled_call(),
             result = self
                 .executor
                 .execute(tool, arguments, cancellation.clone()) => result,
         };
         (result, AuditDecision::Allowed)
     }
+
+    /// Re-reads the registration after the user approved. A stopped instance,
+    /// a re-registered tool or a revoked grant invalidates the approval.
+    fn recheck_after_confirmation(
+        &self,
+        tool: &RegisteredTool,
+    ) -> Option<(Result<CallToolResponse, McpError>, AuditDecision)> {
+        let Some(current) = self.tools.get(tool.name()) else {
+            return Some((
+                Ok(denied(
+                    "stale_registration",
+                    "工具注册已变化，请重新发起调用",
+                )),
+                AuditDecision::StaleRegistration,
+            ));
+        };
+        if current.owner() != tool.owner() || current.descriptor() != tool.descriptor() {
+            return Some((
+                Ok(denied(
+                    "stale_registration",
+                    "工具注册已变化，请重新发起调用",
+                )),
+                AuditDecision::StaleRegistration,
+            ));
+        }
+        if !self.grants.visible(&current) {
+            return Some((
+                Ok(denied(
+                    "permission_denied",
+                    "实例或权限已变化，请重新授权后调用",
+                )),
+                AuditDecision::PermissionDenied,
+            ));
+        }
+        None
+    }
+}
+
+/// Records exactly one audit entry even if the transport drops the invocation
+/// while it is waiting for confirmation or execution. Without the guard a
+/// cancellation would release the future before `run` reaches `record`.
+struct AuditGuard {
+    audit: Arc<AuditLog>,
+    entry: AuditEntry,
+    started: Instant,
+    recorded: bool,
+}
+
+impl AuditGuard {
+    fn new(
+        audit: Arc<AuditLog>,
+        tool: String,
+        owner: String,
+        risk: ToolRisk,
+        started: Instant,
+    ) -> Self {
+        Self {
+            audit,
+            entry: AuditEntry {
+                at_ms: 0,
+                tool,
+                owner,
+                risk,
+                decision: AuditDecision::Cancelled,
+                error: None,
+                duration_ms: 0,
+            },
+            started,
+            recorded: false,
+        }
+    }
+
+    fn finish(&mut self, decision: AuditDecision, error: Option<i32>) {
+        self.entry.decision = decision;
+        self.entry.error = error;
+        self.entry.duration_ms = self.started.elapsed().as_millis() as u64;
+        self.audit.record(self.entry.clone());
+        self.recorded = true;
+    }
+}
+
+impl Drop for AuditGuard {
+    fn drop(&mut self) {
+        if !self.recorded {
+            self.entry.duration_ms = self.started.elapsed().as_millis() as u64;
+            self.audit.record(self.entry.clone());
+        }
+    }
+}
+
+fn cancelled_call() -> (Result<CallToolResponse, McpError>, AuditDecision) {
+    (
+        Ok(denied("cancelled", "调用已取消")),
+        AuditDecision::Cancelled,
+    )
 }
 
 fn owner_label(owner: &ToolOwner) -> String {
@@ -246,7 +353,11 @@ fn denied(code: &str, message: &str) -> CallToolResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::bmmcp::{registry::ToolRegistry, test_support::descriptor};
+    use crate::infrastructure::bmmcp::{
+        registry::ToolRegistry,
+        test_support::{Harness, descriptor},
+    };
+    use serde_json::json;
     use std::{
         future::ready,
         sync::{
@@ -342,7 +453,7 @@ mod tests {
 
     #[tokio::test]
     async fn plugin_calls_recheck_enabled_state_and_grants() {
-        let tools = ToolRegistry::new();
+        let tools = Arc::new(ToolRegistry::new());
         let mut plugin_descriptor = descriptor("sunsy30.know.search");
         plugin_descriptor.required_permissions = vec!["library.read".to_owned()];
         tools
@@ -364,6 +475,7 @@ mod tests {
         });
 
         let disabled = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: false,
                 granted: vec!["library.read".to_owned()],
@@ -383,6 +495,7 @@ mod tests {
         assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
 
         let revoked = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: Vec::new(),
@@ -402,6 +515,7 @@ mod tests {
         assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
 
         let allowed = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: vec!["library.read".to_owned()],
@@ -425,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn confirmation_policy_follows_risk_and_defaults_to_deny() {
-        let tools = ToolRegistry::new();
+        let tools = Arc::new(ToolRegistry::new());
         tools
             .register_builtin(descriptor("bm.tool_search"))
             .unwrap();
@@ -447,6 +561,7 @@ mod tests {
         });
         let audit = Arc::new(AuditLog::new());
         let invoker = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: Vec::new(),
@@ -475,6 +590,7 @@ mod tests {
 
         // `risk` asks for writes and above; reads run without asking.
         let read = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: Vec::new(),
@@ -506,7 +622,7 @@ mod tests {
 
     #[tokio::test]
     async fn confirmation_timeouts_and_cancellation_discard_the_call() {
-        let tools = ToolRegistry::new();
+        let tools = Arc::new(ToolRegistry::new());
         tools
             .register_builtin(descriptor("bm.tool_search"))
             .unwrap();
@@ -520,6 +636,7 @@ mod tests {
         });
         let audit = Arc::new(AuditLog::new());
         let invoker = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: Vec::new(),
@@ -549,8 +666,8 @@ mod tests {
             .await
             .unwrap();
         assert!(text(&response).starts_with("cancelled"));
-        // The executor may be polled once before the cancelled branch wins.
-        assert!(executor.calls.load(Ordering::SeqCst) <= 1);
+        // Cancellation is checked before the executor is even polled.
+        assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
         let decisions: Vec<AuditDecision> =
             audit.entries().iter().map(|entry| entry.decision).collect();
         assert_eq!(
@@ -561,13 +678,14 @@ mod tests {
 
     #[tokio::test]
     async fn audit_records_decisions_without_arguments_or_results() {
-        let tools = ToolRegistry::new();
+        let tools = Arc::new(ToolRegistry::new());
         let mut write = descriptor("bm.tool_write");
         write.risk = ToolRisk::Write;
         write.confirm = ToolConfirm::Always;
         tools.register_builtin(write).unwrap();
         let audit = Arc::new(AuditLog::new());
         let invoker = PolicyInvoker::new(
+            tools.clone(),
             Arc::new(Grants {
                 enabled: true,
                 granted: Vec::new(),
@@ -603,5 +721,300 @@ mod tests {
         let serialized = serde_json::to_string(&entries).unwrap();
         assert!(!serialized.contains("secret"));
         assert!(!serialized.contains("token-xyz"));
+    }
+
+    struct MutableGrants {
+        enabled: bool,
+        granted: Mutex<Vec<String>>,
+    }
+
+    impl GrantLookup for MutableGrants {
+        fn enabled(&self, _plugin_id: &str) -> bool {
+            self.enabled
+        }
+
+        fn granted(&self, _plugin_id: &str, permission: &str) -> bool {
+            self.granted
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .iter()
+                .any(|item| item == permission)
+        }
+    }
+
+    struct SwappingConfirmer {
+        tools: Arc<ToolRegistry>,
+        descriptor: ToolDescriptor,
+    }
+
+    impl Confirmer for SwappingConfirmer {
+        fn confirm(
+            &self,
+            _request: ConfirmRequest,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            self.tools.unregister_instance("sunsy30.know", "one");
+            self.tools
+                .register_plugin(
+                    "sunsy30.know",
+                    "two",
+                    &["library.read".to_owned()],
+                    self.descriptor.clone(),
+                    || true,
+                )
+                .unwrap();
+            Box::pin(ready(true))
+        }
+    }
+
+    struct RevokingConfirmer {
+        grants: Arc<MutableGrants>,
+    }
+
+    impl Confirmer for RevokingConfirmer {
+        fn confirm(
+            &self,
+            _request: ConfirmRequest,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            self.grants
+                .granted
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            Box::pin(ready(true))
+        }
+    }
+
+    struct BlockingConfirmer {
+        started: tokio::sync::Notify,
+    }
+
+    impl Confirmer for BlockingConfirmer {
+        fn confirm(
+            &self,
+            _request: ConfirmRequest,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            self.started.notify_one();
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn approval_is_bound_to_the_registration_that_was_shown() {
+        let tools = Arc::new(ToolRegistry::new());
+        let mut write = descriptor("sunsy30.know.search");
+        write.required_permissions = vec!["library.read".to_owned()];
+        write.risk = ToolRisk::Write;
+        write.confirm = ToolConfirm::Always;
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["library.read".to_owned()],
+                write.clone(),
+                || true,
+            )
+            .unwrap();
+        let executor = Arc::new(Recorder {
+            calls: AtomicUsize::new(0),
+            delay: None,
+        });
+        let audit = Arc::new(AuditLog::new());
+        let invoker = PolicyInvoker::new(
+            tools.clone(),
+            Arc::new(Grants {
+                enabled: true,
+                granted: vec!["library.read".to_owned()],
+            }),
+            Arc::new(SwappingConfirmer {
+                tools: tools.clone(),
+                descriptor: write,
+            }),
+            executor.clone(),
+        )
+        .with_audit(audit.clone());
+
+        let response = invoker
+            .run(
+                tool(&tools, "sunsy30.know.search"),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(text(&response).starts_with("stale_registration"));
+        assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            audit.entries()[0].decision,
+            AuditDecision::StaleRegistration
+        );
+    }
+
+    #[tokio::test]
+    async fn approval_does_not_survive_a_revoked_grant() {
+        let tools = Arc::new(ToolRegistry::new());
+        let mut write = descriptor("sunsy30.know.search");
+        write.required_permissions = vec!["library.read".to_owned()];
+        write.risk = ToolRisk::Write;
+        write.confirm = ToolConfirm::Always;
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["library.read".to_owned()],
+                write,
+                || true,
+            )
+            .unwrap();
+        let grants = Arc::new(MutableGrants {
+            enabled: true,
+            granted: Mutex::new(vec!["library.read".to_owned()]),
+        });
+        let executor = Arc::new(Recorder {
+            calls: AtomicUsize::new(0),
+            delay: None,
+        });
+        let audit = Arc::new(AuditLog::new());
+        let invoker = PolicyInvoker::new(
+            tools.clone(),
+            grants.clone(),
+            Arc::new(RevokingConfirmer {
+                grants: grants.clone(),
+            }),
+            executor.clone(),
+        )
+        .with_audit(audit.clone());
+
+        let response = invoker
+            .run(
+                tool(&tools, "sunsy30.know.search"),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(text(&response).starts_with("permission_denied"));
+        assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(audit.entries()[0].decision, AuditDecision::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn cancellation_while_waiting_for_confirmation_is_audited_once() {
+        let tools = Arc::new(ToolRegistry::new());
+        let mut write = descriptor("bm.tool_write");
+        write.risk = ToolRisk::Write;
+        write.confirm = ToolConfirm::Always;
+        tools.register_builtin(write).unwrap();
+        let confirmer = Arc::new(BlockingConfirmer {
+            started: tokio::sync::Notify::new(),
+        });
+        let executor = Arc::new(Recorder {
+            calls: AtomicUsize::new(0),
+            delay: None,
+        });
+        let audit = Arc::new(AuditLog::new());
+        let invoker = Arc::new(
+            PolicyInvoker::new(
+                tools.clone(),
+                Arc::new(Grants {
+                    enabled: true,
+                    granted: Vec::new(),
+                }),
+                confirmer.clone(),
+                executor.clone(),
+            )
+            .with_audit(audit.clone()),
+        );
+        let cancellation = CancellationToken::new();
+        let task = {
+            let invoker = invoker.clone();
+            let call = tool(&tools, "bm.tool_write");
+            let cancellation = cancellation.clone();
+            tokio::spawn(async move { invoker.run(call, None, cancellation).await.unwrap() })
+        };
+        confirmer.started.notified().await;
+        cancellation.cancel();
+        let response = task.await.unwrap();
+        assert!(text(&response).starts_with("cancelled"));
+        assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
+        let entries = audit.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].decision, AuditDecision::Cancelled);
+    }
+
+    struct BlockingExecutor {
+        started: tokio::sync::Notify,
+        dropped: CancellationToken,
+        calls: AtomicUsize,
+    }
+
+    impl ToolExecutor for BlockingExecutor {
+        fn execute<'a>(
+            &'a self,
+            _tool: RegisteredTool,
+            _arguments: Option<Map<String, Value>>,
+            cancellation: CancellationToken,
+        ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move {
+                let _guard = self.dropped.clone().drop_guard();
+                self.started.notify_one();
+                cancellation.cancelled().await;
+                Ok(CallToolResult::success(vec![ContentBlock::text("late")]).into())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_over_http_records_one_entry_and_releases_the_executor() {
+        let tools = Arc::new(ToolRegistry::new());
+        tools.register_builtin(descriptor("bm.wait")).unwrap();
+        let executor = Arc::new(BlockingExecutor {
+            started: tokio::sync::Notify::new(),
+            dropped: CancellationToken::new(),
+            calls: AtomicUsize::new(0),
+        });
+        let audit = Arc::new(AuditLog::new());
+        let invoker = Arc::new(
+            PolicyInvoker::new(
+                tools.clone(),
+                Arc::new(Grants {
+                    enabled: true,
+                    granted: Vec::new(),
+                }),
+                Arc::new(FixedConfirmer {
+                    approved: true,
+                    seen: Mutex::new(Vec::new()),
+                }),
+                executor.clone(),
+            )
+            .with_audit(audit.clone()),
+        );
+        let harness = Harness::start_with(tools.clone(), invoker).await;
+        let call =
+            harness.call_without_reply(2, "tools/call", json!({"name":"bm.wait","arguments":{}}));
+        tokio::pin!(call);
+        let cancel = async {
+            executor.started.notified().await;
+            let notification = json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": {"requestId": 2}
+            });
+            harness.notify(notification).await;
+            executor.dropped.cancelled().await;
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                () = cancel => (),
+                _ = &mut call => executor.dropped.cancelled().await,
+            }
+        })
+        .await
+        .expect("in-flight tool was not released on cancellation");
+
+        let entries = audit.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].decision, AuditDecision::Cancelled);
+        assert_eq!(executor.calls.load(Ordering::SeqCst), 1);
     }
 }

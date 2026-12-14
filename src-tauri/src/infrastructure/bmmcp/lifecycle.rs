@@ -9,6 +9,7 @@
 
 use super::{
     gateway::Gateway,
+    policy::GrantLookup,
     transport::{ToolInvoker, service},
 };
 use std::{
@@ -63,6 +64,7 @@ enum Status {
 pub(crate) struct McpService {
     tools: Arc<super::registry::ToolRegistry>,
     invoker: Arc<dyn ToolInvoker>,
+    grants: Arc<dyn GrantLookup>,
     gateway: Arc<Gateway>,
     status: RwLock<Status>,
     transition: Mutex<()>,
@@ -72,11 +74,13 @@ impl McpService {
     pub(crate) fn new(
         tools: Arc<super::registry::ToolRegistry>,
         invoker: Arc<dyn ToolInvoker>,
+        grants: Arc<dyn GrantLookup>,
         gateway: Arc<Gateway>,
     ) -> Self {
         Self {
             tools,
             invoker,
+            grants,
             gateway,
             status: RwLock::new(Status::Disabled),
             transition: Mutex::new(()),
@@ -126,12 +130,19 @@ impl McpService {
             }
         };
         let addr = listener.local_addr()?;
+        let cancel = CancellationToken::new();
         let router = super::gateway::protect(
-            axum::Router::new()
-                .route_service("/mcp", service(self.tools.clone(), self.invoker.clone())),
+            axum::Router::new().route_service(
+                "/mcp",
+                service(
+                    self.tools.clone(),
+                    self.invoker.clone(),
+                    self.grants.clone(),
+                    cancel.clone(),
+                ),
+            ),
             self.gateway.clone(),
         );
-        let cancel = CancellationToken::new();
         let stop = cancel.clone();
         let handle = tokio::spawn(async move {
             if let Err(error) = axum::serve(listener, router)
@@ -194,9 +205,11 @@ mod tests {
     use crate::infrastructure::bmmcp::{
         gateway::DEFAULT_RATE_WINDOW,
         registry::ToolRegistry,
-        test_support::{Echo, descriptor},
+        test_support::{AllowAll, Echo, descriptor},
     };
-    use serde_json::json;
+    use rmcp::{ErrorData as McpError, model::CallToolResponse};
+    use serde_json::{Map, Value, json};
+    use std::{future::Future, pin::Pin, sync::Mutex};
 
     fn gateway() -> Arc<Gateway> {
         Gateway::new(60, DEFAULT_RATE_WINDOW)
@@ -209,7 +222,7 @@ mod tests {
             .unwrap();
         let gateway = gateway();
         (
-            McpService::new(tools, Arc::new(Echo), gateway.clone()),
+            McpService::new(tools, Arc::new(Echo), Arc::new(AllowAll), gateway.clone()),
             gateway,
         )
     }
@@ -279,5 +292,113 @@ mod tests {
         assert_eq!(second.state().await, ServiceState::Stopped);
 
         first.stop().await;
+    }
+
+    #[derive(Default)]
+    struct Waiting {
+        started: tokio::sync::Notify,
+        token: Mutex<Option<CancellationToken>>,
+    }
+
+    impl ToolInvoker for Waiting {
+        fn invoke<'a>(
+            &'a self,
+            _tool: super::super::registry::RegisteredTool,
+            _arguments: Option<Map<String, Value>>,
+            cancellation: CancellationToken,
+        ) -> Pin<Box<dyn Future<Output = Result<CallToolResponse, McpError>> + Send + 'a>> {
+            *self
+                .token
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(cancellation);
+            self.started.notify_one();
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn stopping_the_service_cancels_inflight_calls() {
+        let tools = Arc::new(ToolRegistry::new());
+        tools
+            .register_builtin(descriptor("bm.tool_search"))
+            .unwrap();
+        let invoker = Arc::new(Waiting::default());
+        let gateway = gateway();
+        let token = gateway.token().expect("token");
+        let service = McpService::new(tools, invoker.clone(), Arc::new(AllowAll), gateway.clone());
+        let addr = service.start(None).await.unwrap();
+
+        let client = reqwest::Client::new();
+        let url = format!("http://{addr}/mcp");
+        let initialize = client
+            .post(&url)
+            .header("Accept", "application/json, text/event-stream")
+            .header("Content-Type", "application/json")
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "bmmcp-test", "version": "0.0.0"}
+                }
+            }))
+            .send()
+            .await
+            .unwrap();
+        let session = initialize
+            .headers()
+            .get("Mcp-Session-Id")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        client
+            .post(&url)
+            .header("Accept", "application/json, text/event-stream")
+            .header("Content-Type", "application/json")
+            .header("Authorization", format!("Bearer {token}"))
+            .header("Mcp-Session-Id", &session)
+            .json(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .send()
+            .await
+            .unwrap();
+        let call = tokio::spawn({
+            let client = client.clone();
+            let url = url.clone();
+            let token = token.clone();
+            let session = session.clone();
+            async move {
+                client
+                    .post(&url)
+                    .header("Accept", "application/json, text/event-stream")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", format!("Bearer {token}"))
+                    .header("Mcp-Session-Id", &session)
+                    .json(&json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": "bm.tool_search", "arguments": {}}
+                    }))
+                    .send()
+                    .await
+            }
+        });
+        invoker.started.notified().await;
+        service.stop().await;
+        assert!(
+            invoker
+                .token
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .is_cancelled(),
+            "service stop did not cancel the in-flight call token"
+        );
+        call.abort();
     }
 }

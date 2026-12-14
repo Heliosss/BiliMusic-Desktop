@@ -10,7 +10,10 @@
 //! [`super::gateway`]; binding and the service state machine land with
 //! MCP-11, so until then the transport is exercised by tests only.
 
-use super::registry::{MAX_PAGE_SIZE, RegisteredTool, ToolRegistry};
+use super::{
+    policy::GrantLookup,
+    registry::{MAX_PAGE_SIZE, RegisteredTool, ToolRegistry},
+};
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
     model::{
@@ -46,11 +49,23 @@ pub(crate) trait ToolInvoker: Send + Sync + 'static {
 pub(crate) struct ToolServer {
     tools: Arc<ToolRegistry>,
     invoker: Arc<dyn ToolInvoker>,
+    grants: Arc<dyn GrantLookup>,
+    shutdown: CancellationToken,
 }
 
 impl ToolServer {
-    pub(crate) fn new(tools: Arc<ToolRegistry>, invoker: Arc<dyn ToolInvoker>) -> Self {
-        Self { tools, invoker }
+    pub(crate) fn new(
+        tools: Arc<ToolRegistry>,
+        invoker: Arc<dyn ToolInvoker>,
+        grants: Arc<dyn GrantLookup>,
+        shutdown: CancellationToken,
+    ) -> Self {
+        Self {
+            tools,
+            invoker,
+            grants,
+            shutdown,
+        }
     }
 }
 
@@ -65,10 +80,13 @@ impl ServerHandler for ToolServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let after = request.and_then(|params| params.cursor);
-        // Every registered tool is visible at this layer: plugin tools only
-        // exist while their instance runs (MCP-02b), and client-level
-        // filtering joins with the token scopes in MCP-05.
-        let page = self.tools.list(|_| true, after.as_deref(), MAX_PAGE_SIZE);
+        // Listing and search share the same visibility rule: a plugin tool
+        // disappears as soon as its instance stops or a grant is revoked.
+        let page = self.tools.list(
+            |tool| self.grants.visible(tool),
+            after.as_deref(),
+            MAX_PAGE_SIZE,
+        );
         let mut result = ListToolsResult::with_all_items(page.tools.iter().map(mcp_tool).collect());
         result.next_cursor = page.next;
         Ok(result)
@@ -88,11 +106,29 @@ impl ServerHandler for ToolServer {
         if context.ct.is_cancelled() {
             return Err(McpError::internal_error("调用已取消", None));
         }
+        // The invoker receives a token that follows both the request and the
+        // service lifetime. Stopping the service must also release a call that
+        // is still waiting for the user or running in an executor.
+        let call_cancel = self.shutdown.child_token();
+        let bridge_token = call_cancel.clone();
+        let request_token = context.ct.clone();
+        let bridge = tokio::spawn(async move {
+            request_token.cancelled().await;
+            bridge_token.cancel();
+        });
         let response = tokio::select! {
             biased;
-            _ = context.ct.cancelled() => return Err(McpError::internal_error("调用已取消", None)),
-            result = self.invoker.invoke(tool, request.arguments, context.ct.clone()) => result?,
+            _ = context.ct.cancelled() => {
+                bridge.abort();
+                return Err(McpError::internal_error("调用已取消", None));
+            }
+            _ = self.shutdown.cancelled() => {
+                bridge.abort();
+                return Err(McpError::internal_error("服务已停止", None));
+            }
+            result = self.invoker.invoke(tool, request.arguments, call_cancel) => result?,
         };
+        bridge.abort();
         let size = serde_json::to_vec(&ServerResult::from(response.clone()))
             .map_err(|error| McpError::internal_error(error.to_string(), None))?
             .len();
@@ -135,9 +171,18 @@ pub(crate) fn mcp_tool(tool: &RegisteredTool) -> Tool {
 pub(crate) fn service(
     tools: Arc<ToolRegistry>,
     invoker: Arc<dyn ToolInvoker>,
+    grants: Arc<dyn GrantLookup>,
+    shutdown: CancellationToken,
 ) -> StreamableHttpService<ToolServer, LocalSessionManager> {
     StreamableHttpService::new(
-        move || Ok(ToolServer::new(tools.clone(), invoker.clone())),
+        move || {
+            Ok(ToolServer::new(
+                tools.clone(),
+                invoker.clone(),
+                grants.clone(),
+                shutdown.clone(),
+            ))
+        },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .with_max_request_body_bytes(MAX_MESSAGE_BYTES)
@@ -149,11 +194,11 @@ pub(crate) fn service(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{Harness, descriptor};
+    use super::super::test_support::{Echo, Harness, descriptor};
     use super::*;
     use rmcp::model::{CallToolResult, ContentBlock};
     use serde_json::json;
-    use std::future::ready;
+    use std::{future::ready, sync::Mutex};
 
     #[derive(Default)]
     struct Waiting {
@@ -315,5 +360,69 @@ mod tests {
             .unwrap();
         let listed = harness.call(3, "tools/list", json!({})).await;
         assert_eq!(listed["result"]["tools"][0]["name"], "bm.tool_search");
+    }
+
+    struct Visibility {
+        enabled: Mutex<bool>,
+        granted: Mutex<bool>,
+    }
+
+    impl GrantLookup for Visibility {
+        fn enabled(&self, _plugin_id: &str) -> bool {
+            *self.enabled.lock().unwrap()
+        }
+
+        fn granted(&self, _plugin_id: &str, _permission: &str) -> bool {
+            *self.granted.lock().unwrap()
+        }
+    }
+
+    fn listed_names(value: &serde_json::Value) -> Vec<String> {
+        value["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tools_list_hides_tools_the_search_cannot_see() {
+        let tools = Arc::new(ToolRegistry::new());
+        tools
+            .register_builtin(descriptor("bm.tool_search"))
+            .unwrap();
+        let mut plugin = descriptor("sunsy30.know.search");
+        plugin.required_permissions = vec!["library.read".to_owned()];
+        tools
+            .register_plugin(
+                "sunsy30.know",
+                "one",
+                &["library.read".to_owned()],
+                plugin,
+                || true,
+            )
+            .unwrap();
+        let visibility = Arc::new(Visibility {
+            enabled: Mutex::new(false),
+            granted: Mutex::new(true),
+        });
+        let harness =
+            Harness::start_with_grants(tools.clone(), Arc::new(Echo), visibility.clone()).await;
+
+        let hidden = harness.call(2, "tools/list", json!({})).await;
+        assert_eq!(listed_names(&hidden), ["bm.tool_search"]);
+
+        *visibility.enabled.lock().unwrap() = true;
+        *visibility.granted.lock().unwrap() = false;
+        let revoked = harness.call(3, "tools/list", json!({})).await;
+        assert_eq!(listed_names(&revoked), ["bm.tool_search"]);
+
+        *visibility.granted.lock().unwrap() = true;
+        let visible = harness.call(4, "tools/list", json!({})).await;
+        assert_eq!(
+            listed_names(&visible),
+            ["bm.tool_search", "sunsy30.know.search"]
+        );
     }
 }

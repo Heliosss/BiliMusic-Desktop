@@ -25,6 +25,8 @@ pub(crate) enum AuditDecision {
     PermissionDenied,
     ConfirmationDenied,
     ConfirmationTimeout,
+    /// The user approved a registration that changed before execution.
+    StaleRegistration,
     Cancelled,
 }
 

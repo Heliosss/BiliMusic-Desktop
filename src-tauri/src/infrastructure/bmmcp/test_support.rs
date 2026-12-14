@@ -2,6 +2,7 @@
 
 use super::{
     gateway::Gateway,
+    policy::GrantLookup,
     registry::{RegisteredTool, ToolConfirm, ToolDescriptor, ToolRegistry, ToolRisk},
     transport::{ToolInvoker, service},
 };
@@ -16,6 +17,19 @@ use std::{
     sync::Arc,
 };
 use tokio_util::sync::CancellationToken;
+
+/// 不做过滤的可见性实现，供不关心权限的传输/边界测试使用。
+pub(crate) struct AllowAll;
+
+impl GrantLookup for AllowAll {
+    fn enabled(&self, _plugin_id: &str) -> bool {
+        true
+    }
+
+    fn granted(&self, _plugin_id: &str, _permission: &str) -> bool {
+        true
+    }
+}
 
 /// 回显 `echo` 参数的工具实现。
 pub(crate) struct Echo;
@@ -62,14 +76,22 @@ pub(crate) struct Harness {
 
 impl Harness {
     pub(crate) async fn start(tools: Arc<ToolRegistry>) -> Self {
-        Self::launch(tools, Arc::new(Echo), None).await
+        Self::launch(tools, Arc::new(Echo), Arc::new(AllowAll), None).await
     }
 
     pub(crate) async fn start_with(
         tools: Arc<ToolRegistry>,
         invoker: Arc<dyn ToolInvoker>,
     ) -> Self {
-        Self::launch(tools, invoker, None).await
+        Self::launch(tools, invoker, Arc::new(AllowAll), None).await
+    }
+
+    pub(crate) async fn start_with_grants(
+        tools: Arc<ToolRegistry>,
+        invoker: Arc<dyn ToolInvoker>,
+        grants: Arc<dyn GrantLookup>,
+    ) -> Self {
+        Self::launch(tools, invoker, grants, None).await
     }
 
     pub(crate) async fn start_behind(
@@ -77,16 +99,18 @@ impl Harness {
         invoker: Arc<dyn ToolInvoker>,
         gateway: Arc<Gateway>,
     ) -> Self {
-        Self::launch(tools, invoker, Some(gateway)).await
+        Self::launch(tools, invoker, Arc::new(AllowAll), Some(gateway)).await
     }
 
     async fn launch(
         tools: Arc<ToolRegistry>,
         invoker: Arc<dyn ToolInvoker>,
+        grants: Arc<dyn GrantLookup>,
         gateway: Option<Arc<Gateway>>,
     ) -> Self {
         let cancel = CancellationToken::new();
-        let mut router = axum::Router::new().route_service("/mcp", service(tools, invoker));
+        let mut router = axum::Router::new()
+            .route_service("/mcp", service(tools, invoker, grants, cancel.clone()));
         if let Some(gateway) = &gateway {
             router = super::gateway::protect(router, gateway.clone());
         }
