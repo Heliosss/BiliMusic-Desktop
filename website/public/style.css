@@ -417,14 +417,32 @@ h2 { font-size: clamp(27px, 3vw, 35px); line-height: 1.35; letter-spacing: -.9px
 .plugin-capabilities h3 + p { color: var(--muted); }
 .plugin-capabilities code { color: var(--text); font-size: .92em; }
 .plugin-ecosystem-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px 24px;
+  display: grid;
+  gap: 8px;
   margin-top: 20px;
+  min-width: 0;
 }
-.plugin-ecosystem-actions .command-copy { flex: 1 1 470px; }
+.plugin-command-groups { min-width: 0; }
+.plugin-command-panels { min-width: 0; max-width: 860px; }
+.plugin-command-panels .command-copy { width: 100%; }
+.plugin-action-links { margin-top: 4px; }
+.plugin-command-tablist { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-command-tablist [role='tab'] {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.plugin-command-tablist [role='tab']:hover { color: var(--text); }
+.plugin-command-tablist [role='tab'][aria-selected='true'] { border-color: var(--accent); background: var(--surface); color: var(--text); }
+.plugin-command-tablist [role='tab']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.plugin-command-groups [role='tabpanel'][hidden] { display: none; }
 .plugin-action-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .plugin-action-links .quiet-link { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; }
 .plugin-action-links .quiet-link:hover { color: var(--text); text-decoration: underline; }
@@ -1165,8 +1183,9 @@ dialog::backdrop {
   .plugin-ecosystem { padding-bottom: 52px; }
   .plugin-capabilities { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .plugin-capabilities article { padding: 18px; }
-  .plugin-ecosystem-actions .plugin-action-links { display: grid; grid-template-columns: auto auto; }
-  .plugin-ecosystem-actions .primary { grid-column: 1 / -1; justify-self: start; }
+  .plugin-ecosystem-actions .plugin-action-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
+  .plugin-ecosystem-actions .primary { grid-column: 1 / -1; justify-self: stretch; text-align: center; }
+  .plugin-ecosystem-actions .quiet-link { font-size: 12px; white-space: normal; }
   .command-copy { flex-direction: column; align-items: stretch; padding: 12px; }
   .command-copy .button { align-self: flex-end; }
   .section-heading { display: block; margin-bottom: 24px; }

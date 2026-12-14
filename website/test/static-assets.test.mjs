@@ -156,9 +156,16 @@ test('home and market serve the new plugin sections with versioned assets', asyn
     assert.match(home, /开放插件生态/)
     assert.match(home, /隔离沙箱中按声明授权运行/)
     assert.match(home, /官方与社区插件清晰署名/)
-    assert.match(home, /官方推荐使用 Vite 打包/)
+    assert.match(home, /用官方 Vite 工具链创建和打包/)
     assert.match(home, /发布 GitHub Release 后，可用 <code>publish<\/code> 投稿/)
     assert.match(home, /data-copy-command/)
+    assert.match(home, /role="tablist" aria-label="插件开发方式"/)
+    assert.match(home, /aria-controls="plugin-panel-vite" aria-selected="true">推荐 · 带页面 \/ TypeScript/)
+    assert.match(home, /aria-controls="plugin-panel-light" aria-selected="false" tabindex="-1">轻量 · 纯主题 \/ 图标包 \/ 脚本/)
+    assert.match(home, /pnpm create bmplugin@latest my-plugin --template standard-preact[\s\S]*cd my-plugin &amp;&amp; pnpm run dev/)
+    assert.match(home, /id="plugin-panel-light" aria-labelledby="plugin-tab-light" hidden/)
+    assert.match(home, /npx bilimusic-plugin init my-plugin/)
+    assert.match(home, /工具链源码/)
 
     const market = await (await fetch(`${url}/plugins`)).text()
     assert.match(market, /清晰区分官方与社区来源，附维护者、源码仓库与独立反馈入口/)
@@ -170,8 +177,8 @@ test('home and market serve the new plugin sections with versioned assets', asyn
     assert.deepEqual(commands, ['npm install @bilimusic/plugin-sdk @bilimusic/plugin-tools', 'npx bilimusic-plugin init my-plugin --id author.my-plugin --min-app-version 0.5.0', 'npx bilimusic-plugin validate my-plugin', 'npx bilimusic-plugin build my-plugin'])
 
     for (const [page, asset, content] of [
-      [home, 'style.css?v=qq-group-2', /\.plugin-capabilities/],
-      [home, 'app.js?v=mirrors-4', /copy-command\.js\?v=1/],
+      [home, 'style.css?v=plugin-tabs-3', /\.plugin-command-tablist/],
+      [home, 'app.js?v=mirrors-5', /plugin-command-tabs\.js\?v=1/],
       [market, 'style.css?v=contributors-3', /\.command-copy/],
       [market, 'plugins.css?v=8', /\.plugin-ownership-badge/],
       [market, 'plugins.js?v=10', /plugin-community-note/]
@@ -187,6 +194,11 @@ test('home and market serve the new plugin sections with versioned assets', asyn
     const copy = await fetch(`${url}/copy-command.js?v=1`)
     assert.equal(copy.status, 200)
     assert.match(await copy.text(), /navigator\.clipboard\.writeText/)
+    const tabScript = await fetch(`${url}/plugin-command-tabs.js?v=1`)
+    assert.equal(tabScript.status, 200)
+    const tabSource = await tabScript.text()
+    assert.match(tabSource, /aria-selected/)
+    assert.match(tabSource, /ArrowRight/)
   } finally {
     proc.kill('SIGTERM')
   }
