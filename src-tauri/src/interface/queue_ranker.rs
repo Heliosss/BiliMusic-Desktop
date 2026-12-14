@@ -27,7 +27,13 @@ fn worker(queue: std::sync::mpsc::Receiver<Job>) {
         loop {
             let (input, reply) = job;
             if !reply.is_closed() {
-                let end = Instant::now() + Duration::from_secs(3);
+                // 仅为 Windows 调试测试留出余量，实际运行仍使用 3 秒预算。
+                let budget = if cfg!(all(test, windows, debug_assertions)) {
+                    Duration::from_secs(30)
+                } else {
+                    Duration::from_secs(3)
+                };
+                let end = Instant::now() + budget;
                 runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > end)));
                 let result = context
                     .with(|ctx| -> rquickjs::Result<String> {

@@ -1,0 +1,7 @@
+{
+  "kind": "internal",
+  "pr": 187,
+  "platforms": ["windows", "windows-arm64"],
+  "summary": "修复 Windows 本地 debug 测试的两个环境性失败：稀疏文件刷盘与 QuickJS 中断预算。",
+  "detail": "media_proxy 的大文件范围测试在 Windows 上写入远端偏移后未刷盘，新句柄会先读到零，补 sync_all。queue_ranker 的 3 秒 QuickJS 中断预算在 debug 构建下会被正常计算触发，仅在 Windows debug 单元测试中改为 30 秒，实际运行仍为 3 秒。两处都只影响本地测试，不改变发布行为。"
+}

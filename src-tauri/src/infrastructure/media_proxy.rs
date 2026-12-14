@@ -3328,6 +3328,8 @@ mod tests {
         file.seek(std::io::SeekFrom::Start(start)).await.unwrap();
         let payload = vec![17; length];
         file.write_all(&payload).await.unwrap();
+        // Windows 上稀疏文件远端写入要显式刷盘，否则新句柄可能先读到零。
+        file.sync_all().await.unwrap();
         drop(file);
 
         let proxy = MediaProxy::start().await.unwrap();
