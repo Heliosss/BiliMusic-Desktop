@@ -1,16 +1,327 @@
 {
-  "light": {"background": "#f2f5fa", "surface": "#ffffff", "accent": "#075868"},
-  "dark": {"background": "#071019", "surface": "#0b1721", "accent": "#51dbea"},
+  "light": {
+    "background": "#f1f6fc",
+    "surface": "#ffffff",
+    "surfaceRaised": "#f7fbff",
+    "accent": "#066e82",
+    "textPrimary": "#112236",
+    "textMuted": "#4a5e75"
+  },
+  "dark": {
+    "background": "#060c15",
+    "surface": "#101b29",
+    "surfaceRaised": "#19283b",
+    "accent": "#54e2f2",
+    "textPrimary": "#eef6ff",
+    "textMuted": "#9bb2c9"
+  },
+  "values": {
+    "glaze": "#ffffff",
+    "glacier": "#a8e0f5",
+    "nightDock": "#07101c",
+    "nightHeader": "#08111e",
+    "dayShadow": "#0f273d",
+    "nightShadow": "#02060d",
+    "cardRadius": 18,
+    "dockBlur": 10
+  },
   "material": {
     "background": {
       "source": "nowPlaying",
-      "shade": [0.73, 0.58, 0.71],
-      "blur": 32,
-      "saturation": 1.35
+      "shade": [0.68, 0.61, 0.65],
+      "blur": 46,
+      "saturation": 1.42
     },
-    "chrome": {"opacity": 0.62, "blur": 10},
-    "panel": {"opacity": 0.7},
-    "overlay": {"opacity": 0.86, "blur": 14},
-    "dark": {"background": {"shade": 0.71}}
+    "dark": {
+      "background": {
+        "shade": [0.75, 0.69, 0.71],
+        "saturation": 1.34
+      }
+    },
+    "panel": {"use": "crystal"}
+  },
+  "recipes": {
+    "crystal": {
+      "glass": {"rim": 0.96},
+      "opacity": 0.44,
+      "radius": "$cardRadius",
+      "stroke": {"width": 1, "color": "$glaze", "alpha": 0.22},
+      "divider": {"width": 1, "color": "$glaze", "alpha": 0.44},
+      "dark": {
+        "glass": {"rim": 0.46},
+        "opacity": 0.48,
+        "stroke": {"width": 1, "color": "$glacier", "alpha": 0.08},
+        "divider": {"width": 1, "color": "$glacier", "alpha": 0.11}
+      }
+    },
+    "prism": {
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 132,
+          "stops": [
+            {"at": 0, "color": "$glaze", "alpha": 0.34},
+            {"at": 0.42, "color": "$glaze", "alpha": 0.04},
+            {"at": 1, "color": {"mix": ["surface", "accent", 0.12]}, "alpha": 0.18}
+          ]
+        },
+        {"type": "solid", "color": "surface"}
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 134,
+            "stops": [
+              {"at": 0, "color": "#e6f7ff", "alpha": 0.12},
+              {"at": 0.46, "color": "$glaze", "alpha": 0},
+              {"at": 1, "color": {"mix": ["surface", "accent", 0.18]}, "alpha": 0.12}
+            ]
+          },
+          {"type": "solid", "color": "surface"}
+        ]
+      }
+    },
+    "mist": {
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 136,
+          "stops": [
+            {"at": 0, "color": "$glaze", "alpha": 0.26},
+            {"at": 0.46, "color": "$glaze", "alpha": 0.03},
+            {"at": 1, "color": "$glaze", "alpha": 0.13}
+          ]
+        },
+        {"type": "solid", "color": "surface"}
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 138,
+            "stops": [
+              {"at": 0, "color": "$glacier", "alpha": 0.08},
+              {"at": 0.48, "color": "$glaze", "alpha": 0},
+              {"at": 1, "color": "$glacier", "alpha": 0.04}
+            ]
+          },
+          {"type": "solid", "color": "surface"}
+        ]
+      }
+    },
+    "dock": {
+      "glass": {"rim": 1, "refraction": true},
+      "blur": "$dockBlur",
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 180,
+          "stops": [
+            {"at": 0, "color": "surface", "alpha": 0.08},
+            {"at": 0.44, "color": "surface", "alpha": 0.28},
+            {"at": 1, "color": "surface", "alpha": 0.36}
+          ]
+        }
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 180,
+            "stops": [
+              {"at": 0, "color": "$nightDock", "alpha": 0.26},
+              {"at": 0.5, "color": "$nightDock", "alpha": 0.54},
+              {"at": 1, "color": "$nightDock", "alpha": 0.72}
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "bindings": {
+    "canvas": {
+      "fill": [{"type": "solid", "color": "surface", "alpha": 0.07}],
+      "dark": {"fill": [{"type": "solid", "color": "$nightDock", "alpha": 0.06}]}
+    },
+    "chrome": "dock",
+    "chrome.header": {
+      "blur": 10,
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 180,
+          "stops": [
+            {"at": 0, "color": "surface", "alpha": 0.3},
+            {"at": 1, "color": "surface", "alpha": 0.16}
+          ]
+        }
+      ],
+      "divider": {"width": 1, "color": "$glaze", "alpha": 0.18},
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 180,
+            "stops": [
+              {"at": 0, "color": "$nightHeader", "alpha": 0.44},
+              {"at": 1, "color": "$nightHeader", "alpha": 0.24}
+            ]
+          }
+        ],
+        "divider": {"width": 1, "color": "$glacier", "alpha": 0.06}
+      }
+    },
+    "chrome.sidebar": {
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 180,
+          "stops": [
+            {"at": 0, "color": "surface", "alpha": 0.44},
+            {"at": 1, "color": {"mix": ["surface", "background", 0.4]}, "alpha": 0.36}
+          ]
+        }
+      ],
+      "divider": {"width": 1, "color": "$glaze", "alpha": 0.36},
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 180,
+            "stops": [
+              {"at": 0, "color": "$nightDock", "alpha": 0.48},
+              {"at": 1, "color": "$nightDock", "alpha": 0.58}
+            ]
+          }
+        ],
+        "divider": {"width": 1, "color": "$glacier", "alpha": 0.1}
+      }
+    },
+    "surface.featured": {
+      "use": "prism",
+      "radius": 26,
+      "opacity": 0.48,
+      "shadow": [{"x": 0, "y": 10, "blur": 26, "color": "$dayShadow", "alpha": 0.085}],
+      "dark": {
+        "opacity": 0.46,
+        "shadow": [{"x": 0, "y": 10, "blur": 28, "color": "$nightShadow", "alpha": 0.34}]
+      }
+    },
+    "surface.card": {
+      "use": "mist",
+      "opacity": 0.4,
+      "shadow": [{"x": 0, "y": 4, "blur": 16, "color": "$dayShadow", "alpha": 0.05}],
+      "dark": {
+        "opacity": 0.44,
+        "shadow": [{"x": 0, "y": 4, "blur": 16, "color": "$nightShadow", "alpha": 0.22}]
+      }
+    },
+    "surface.group": {
+      "use": "mist",
+      "radius": 20,
+      "opacity": 0.4,
+      "shadow": [{"x": 0, "y": 4, "blur": 16, "color": "$dayShadow", "alpha": 0.045}],
+      "dark": {
+        "opacity": 0.48,
+        "shadow": [{"x": 0, "y": 4, "blur": 18, "color": "$nightShadow", "alpha": 0.22}]
+      }
+    },
+    "surface.tile": {
+      "radius": 12,
+      "opacity": 1,
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 135,
+          "stops": [
+            {"at": 0, "color": "$glaze", "alpha": 0.56},
+            {"at": 1, "color": "$glaze", "alpha": 0.26}
+          ]
+        }
+      ],
+      "dark": {
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 135,
+            "stops": [
+              {"at": 0, "color": "$glacier", "alpha": 0.1},
+              {"at": 1, "color": "$glacier", "alpha": 0.03}
+            ]
+          },
+          {"type": "solid", "color": "surface", "alpha": 0.24}
+        ]
+      }
+    },
+    "overlay": {
+      "use": "crystal",
+      "opacity": 0.72,
+      "radius": 24,
+      "blur": 26,
+      "fill": [
+        {
+          "type": "linear",
+          "angle": 160,
+          "stops": [
+            {"at": 0, "color": "$glaze", "alpha": 0.24},
+            {"at": 0.5, "color": "$glaze", "alpha": 0.04},
+            {"at": 1, "color": "$glaze", "alpha": 0.1}
+          ]
+        },
+        {"type": "solid", "color": "surface"}
+      ],
+      "shadow": [{"x": 0, "y": 14, "blur": 32, "color": "$dayShadow", "alpha": 0.16}],
+      "dark": {
+        "opacity": 0.78,
+        "fill": [
+          {
+            "type": "linear",
+            "angle": 160,
+            "stops": [
+              {"at": 0, "color": "$glacier", "alpha": 0.08},
+              {"at": 0.5, "color": "$glaze", "alpha": 0},
+              {"at": 1, "color": "$glacier", "alpha": 0.03}
+            ]
+          },
+          {"type": "solid", "color": "surface"}
+        ],
+        "shadow": [{"x": 0, "y": 14, "blur": 32, "color": "$nightShadow", "alpha": 0.45}]
+      }
+    },
+    "control": {
+      "radius": 14,
+      "opacity": 0.32,
+      "stroke": {"width": 1, "color": "$glaze", "alpha": 0.28},
+      "dark": {
+        "opacity": 1,
+        "fill": [{"type": "solid", "color": "surfaceRaised", "alpha": 0.42}],
+        "stroke": {"width": 1, "color": "$glacier", "alpha": 0.12}
+      }
+    },
+    "control.hovered": {
+      "fill": [{"type": "solid", "color": "$glaze", "alpha": 0.38}],
+      "dark": {"fill": [{"type": "solid", "color": "$glacier", "alpha": 0.12}]}
+    },
+    "control.pressed": {
+      "fill": [{"type": "solid", "color": {"mix": ["surface", "accent", 0.14]}, "alpha": 0.34}],
+      "dark": {"fill": [{"type": "solid", "color": "$glacier", "alpha": 0.16}]}
+    },
+    "control.selected": {
+      "opacity": 0.68,
+      "dark": {"fill": [{"type": "solid", "color": "$glacier", "alpha": 0.18}]}
+    },
+    "row.hovered": {
+      "fill": [{"type": "solid", "color": "$glaze", "alpha": 0.24}],
+      "dark": {"fill": [{"type": "solid", "color": "$glacier", "alpha": 0.07}]}
+    },
+    "row.pressed": {
+      "fill": [{"type": "solid", "color": {"mix": ["surface", "accent", 0.16]}, "alpha": 0.2}],
+      "dark": {"fill": [{"type": "solid", "color": "$glacier", "alpha": 0.11}]}
+    },
+    "row.selected": {
+      "fill": [{"type": "solid", "color": "accent", "alpha": 0.13}],
+      "dark": {"fill": [{"type": "solid", "color": "accent", "alpha": 0.16}]}
+    }
   }
 }

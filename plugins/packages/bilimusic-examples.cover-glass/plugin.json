@@ -12,6 +12,15 @@
     {
       "format": "bmplugin/1",
       "hostApiVersion": 1,
+      "version": "1.1.0",
+      "minAppVersion": "0.6.2",
+      "platforms": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
+      "permissions": [],
+      "changelog": ["升级 0.6.2 扩展材质：为卡片与主视觉加入方向性玻璃边缘高光与斜向光泽层，底栏支持实时透色与边缘折射，细化明暗冰晶配色、侧栏与交互反馈。"]
+    },
+    {
+      "format": "bmplugin/1",
+      "hostApiVersion": 1,
       "version": "1.0.0",
       "minAppVersion": "0.6.0",
       "platforms": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
