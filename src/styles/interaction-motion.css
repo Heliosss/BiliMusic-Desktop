@@ -261,9 +261,15 @@
   touch-action:pan-y pinch-zoom;
 }
 .swipe-track { position:relative;transform:translate3d(calc(var(--swipe-index) * -100%),0,0); }
+.swipe-pages[data-navigation-drag] > .swipe-track,
+.swipe-pages[data-swipe-settling] > .swipe-track,
+.swipe-pages[data-navigation-drag] > .segmented-tabs > .segmented-tab-indicator,
+.swipe-pages[data-swipe-settling] > .segmented-tabs > .segmented-tab-indicator { will-change:transform; }
 .swipe-pane { position:relative;left:calc(var(--pane-index) * 100%);width:100%;min-width:0; }
 .swipe-pane[inert],.swipe-pages-fill .swipe-pane { position:absolute;top:0; }
 .swipe-pages:not([data-navigation-drag]) .swipe-pane[inert] { visibility:hidden; }
+.swipe-pages[data-navigation-drag="next"] .swipe-pane[data-swipe-position="-1"],
+.swipe-pages[data-navigation-drag="previous"] .swipe-pane[data-swipe-position="1"] { visibility:hidden; }
 .swipe-pages .swipe-pane[data-distant] { visibility:hidden; }
 .swipe-pane-body { position:relative; }
 .swipe-pane-placeholder { padding-top:10px;visibility:hidden; }

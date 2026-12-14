@@ -22,6 +22,7 @@
   right: var(--material-bleed);
   background: var(--extension-theme-backgrounds-app, none) center / cover;
   filter: var(--material-filter);
+  transform: translate3d(0, 0, 0);
 }
 .theme-backdrop-image img {
   width: 100%;
@@ -312,6 +313,7 @@
       pointer-events: none;
       position: relative;
       overflow: hidden;
+      transform: translate3d(0, 0, 0);
       border-radius: 20px 20px 0 0;
       box-shadow: 0 -4px 20px var(--line);
     }
@@ -330,6 +332,9 @@
       backdrop-filter: url("#bm-edge-lens");
       -webkit-mask-image: linear-gradient(currentColor 55%, transparent);
       mask-image: linear-gradient(currentColor 55%, transparent);
+    }
+    :root[data-swipe-active][data-theme-paint~='chrome-refract'] .dock-glass::after {
+      display: none;
     }
     :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .rail,
     :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),

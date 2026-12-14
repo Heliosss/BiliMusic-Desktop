@@ -269,4 +269,10 @@
     mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
     mask-composite: exclude;
   }
+  /* Repeated card glass rims use offscreen mask-composite passes; skip them
+     while a swipe track is translating so mobile WebViews stay at 60/120fps. */
+  :root[data-theme-paint~='surface-glass'] .swipe-pages[data-navigation-drag] [data-material-role='surface'][data-surface='card']::before,
+  :root[data-theme-paint~='surface-glass'] .swipe-pages[data-swipe-settling] [data-material-role='surface'][data-surface='card']::before {
+    display: none;
+  }
 }

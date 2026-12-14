@@ -455,7 +455,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
         const started = valid ? actionAt : now
         const pendingAt = embedded ? started : undefined
         const timing = embedded ? skeletonTiming(instance, started) : undefined
-        const attach = embedded ? beginEmbeddedView({instance, title: declaration.title, decoration, skeleton: declaration.skeleton, retry, onSkeleton: timing?.painted}) : undefined
+        const attach = embedded ? beginEmbeddedView({instance, title: declaration.title, decoration, skeleton: declaration.skeleton, retry, onSkeleton: timing ? () => timing.painted() : undefined}) : undefined
         let view: string
         try {
           view = await invoke<string>('extension_open_view', {instance, id, initialState, appearance: appearance(), pendingAt})
