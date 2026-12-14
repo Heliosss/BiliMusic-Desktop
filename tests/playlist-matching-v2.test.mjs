@@ -99,7 +99,8 @@ test('MV intro/outro is soft duration evidence, but unrelated song and gross dur
     high = choice(undefined, 277, {cid: 4, playCount: 1e6})
   const ranked = a.rankImportSongCandidates(song, [low.evidence, high.evidence]).ranked
   assert.equal(ranked[0].candidate.cid, 4)
-  assert.ok(ranked[0].popularityScore <= 12)
+  assert.ok(ranked[0].popularityScore <= 22)
+  assert.equal(ranked[1].coldPenalty, 10)
 })
 
 test('comment engagement breaks a fidelity and play-count tie', () => {
@@ -108,7 +109,7 @@ test('comment engagement breaks a fidelity and play-count tie', () => {
   const discussed = choice(undefined, 277, {cid: 2, playCount: 10_000, commentCount: 500})
   const [best, second] = a.rankImportSongCandidates(song, [reupload.evidence, discussed.evidence]).ranked
   assert.equal(best.candidate, discussed.evidence)
-  assert.equal(best.commentScore, Math.log10(501) * 1.15)
+  assert.equal(best.commentScore, Math.log10(501) * 2.1)
   assert.equal(best.popularityScore, second.popularityScore + best.commentScore)
   assert.equal(second.commentScore, 0)
   assert.ok(best.reasons.includes('互动热度高'))
@@ -161,18 +162,41 @@ test('saturated popularity and uploader affinity cannot rescue a conflicting upl
     assert.equal(rejected.automaticEligible, false, title)
     assert.ok(rejected.score < best.score, title)
     assert.equal(rejected.uploaderAffinityScore, 0, title)
-    assert.equal(rejected.popularityScore, 12, title)
+    assert.equal(rejected.popularityScore, 22, title)
     assert.equal(a.chooseImportMatch(source, [conflict, studio], options), studio, title)
   }
 })
 
-test('engagement and affinity cannot outrank an equally titled upload with all artist credits', () => {
+test('popular well-engaged upload beats a 0-play cold upload, while equal-engagement full credits still win', () => {
   const a = setup()
   const source = {title: '夜航星', artists: ['不才', '三无'], durationSeconds: 240}
-  const full = choice('不才 / 三无《夜航星》', 240)
-  const partial = choice('不才《夜航星》', 240, {cid: 2, uploaderId: 7, playCount: 1e9, commentCount: 1e9})
-  const options = {uploaderAffinities: new Map([['id:7', 1e9]])}
-  assert.equal(a.chooseImportMatch(source, [partial, full], options), full)
+  const coldFull = choice('不才 / 三无《夜航星》', 240, {cid: 1, playCount: 20, commentCount: 0})
+  const hotPartial = choice('不才《夜航星》', 240, {cid: 2, playCount: 500_000, commentCount: 1_200})
+  assert.equal(a.chooseImportMatch(source, [coldFull, hotPartial]), hotPartial)
+  // When both have comparable healthy engagement, full artist credits win cleanly.
+  const hotFull = choice('不才 / 三无《夜航星》', 240, {cid: 3, playCount: 200_000, commentCount: 800})
+  assert.equal(a.chooseImportMatch(source, [hotPartial, hotFull]), hotFull)
+})
+
+test('relative cold fallback spares niche songs and Hi-Res bonus ignores low-play clickbait', () => {
+  const a = setup()
+  // Niche song with only a 120-play upload: no coldPenalty, still accepted.
+  const niche = choice('苏打绿《再遇见》', 277, {cid: 1, playCount: 120, commentCount: 0})
+  const [nicheHit] = a.rankImportSongCandidates(song, [niche.evidence]).ranked
+  assert.equal(nicheHit.coldPenalty, 0)
+  assert.equal(a.chooseImportMatch(song, [niche]), niche)
+
+  // Hi-Res / lossless bonus breaks close races for well-engaged uploads, but 50-play clickbait gets 0 Hi-Res bonus.
+  const regular = choice('苏打绿《再遇见》', 277, {cid: 2, playCount: 80_000, commentCount: 200})
+  const lossless = choice('苏打绿《再遇见》Hi-Res无损音质', 277, {cid: 3, playCount: 60_000, commentCount: 180})
+  const clickbait = choice('苏打绿《再遇见》Hi-Res FLAC无损母带', 277, {cid: 4, playCount: 50, commentCount: 0})
+  const ranked = a.rankImportSongCandidates(song, [clickbait.evidence, regular.evidence, lossless.evidence]).ranked
+  assert.equal(ranked[0].candidate.cid, 3)
+  assert.equal(ranked[0].hiresScore, 3.5)
+  assert.ok(ranked[0].reasons.includes('标注无损 / Hi-Res'))
+  const clickbaitHit = ranked.find(item => item.candidate.cid === 4)
+  assert.equal(clickbaitHit.hiresScore, 0)
+  assert.equal(clickbaitHit.coldPenalty, 10)
 })
 
 test('automatic import ranks with cached affinity and retains search counts when detail omits them', async () => {

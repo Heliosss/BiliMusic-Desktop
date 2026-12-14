@@ -1,7 +1,7 @@
 import type {ChapterSong} from '../services/bindings.gen'
 import type {PlaybackChapter} from './playbackChapters'
 import type {LyricCandidate, LyricLine} from './lyrics'
-import {firstSongQuery} from './songIdentity'
+import {assessSongRecognition} from './songIdentity'
 import {hasTimedLyrics, parseLrc, attachSupplementalLyrics} from './lrc'
 
 export function chapterLength(items: readonly PlaybackChapter[], index: number, duration: number) {
@@ -17,10 +17,34 @@ export function boundSong(songs: readonly ChapterSong[], items: readonly Playbac
   return matches.find(s => s.startMs === chapter.startMs) ?? (matches.length === 1 && items.filter(i => i.title === chapter.title).length === 1 ? matches[0] : undefined)
 }
 
-export function songDraft(chapter: PlaybackChapter, official: boolean, saved?: ChapterSong): ChapterSong {
+/** Extract an unambiguous single artist from the parent BV title as fallback only. */
+export function parentVideoArtist(parentTitle?: string): string {
+  const clean = parentTitle?.trim()
+  if (!clean) return ''
+  const assessed = assessSongRecognition({title: clean})
+  if (assessed.detectedArtists?.length === 1) return assessed.detectedArtists[0]
+  if (!assessed.compilation && assessed.queries[0]?.artist) return assessed.queries[0].artist
+  return ''
+}
+
+function cleanChapterTitle(title: string) {
+  const normalized = title.normalize('NFKC').trim()
+  const withoutPart = /^[Pp] ?\d+[.、．)）]/.test(normalized) ? normalized.replace(/^[Pp] ?/, '') : normalized
+  const withoutIndex = withoutPart.replace(/^\d+[.、．)）]\s*/, '')
+  return withoutIndex.replace(/^0\d\s+/, '').trim()
+}
+
+export function songDraft(chapter: PlaybackChapter, official: boolean, saved?: ChapterSong, parentTitle?: string): ChapterSong {
   if (saved) return {...saved, startMs: chapter.startMs}
-  const parsed = firstSongQuery({title: chapter.title})
-  return {official, startMs: chapter.startMs, chapterTitle: chapter.title, title: parsed?.title || chapter.title, artist: parsed?.artist || '', lyrics: '', translation: '', romanization: '', biasMs: 0}
+  const cleaned = cleanChapterTitle(chapter.title) || chapter.title
+  const assessed = assessSongRecognition({title: cleaned})
+  const parsed = assessed.queries[0]
+  const parsedArtist = parsed?.artist || ''
+  // Keep the artist when the chapter title itself mentions one (direct text or alias);
+  // otherwise prefer an unambiguous single artist from the parent BV title over a generic hot-song guess.
+  const chapterNamedArtist = Boolean(parsedArtist) && (Boolean(assessed.detectedArtists?.length) || cleaned.toLowerCase().includes(parsedArtist.toLowerCase()))
+  const artist = chapterNamedArtist ? parsedArtist : parentVideoArtist(parentTitle) || parsedArtist
+  return {official, startMs: chapter.startMs, chapterTitle: chapter.title, title: parsed?.title || cleaned, artist, lyrics: '', translation: '', romanization: '', biasMs: 0}
 }
 
 export function applyChapterLyrics(draft: ChapterSong, candidate: LyricCandidate, metadata: boolean): ChapterSong {
@@ -36,12 +60,13 @@ export function replaceChapterSong(songs: readonly ChapterSong[], previous: Chap
 }
 
 // Keep the player and all seek operations on the original video clock.
-export function chapterPlayback(songs: readonly ChapterSong[], items: readonly PlaybackChapter[], index: number, official: boolean, duration: number) {
+export function chapterPlayback(songs: readonly ChapterSong[], items: readonly PlaybackChapter[], index: number, official: boolean, duration: number, biasOverrideMs?: number) {
   const song = boundSong(songs, items, index, official)
   if (!song) return
   const start = items[index].startMs
   const end = start + chapterLength(items, index, duration) * 1000
-  const offset = start + song.biasMs
+  const biasMs = biasOverrideMs ?? song.biasMs
+  const offset = start + biasMs
   const timed = parseLrc(song.lyrics)
   const clamp = (ms: number) => Math.max(start, Math.min(end, ms + offset))
   const lines: LyricLine[] = timed.length
@@ -52,5 +77,5 @@ export function chapterPlayback(songs: readonly ChapterSong[], items: readonly P
         .split(/\r?\n/)
         .filter(Boolean)
         .map((text, i) => ({text, timeMs: start + i * 4000}))
-  return {index, title: song.title, artist: song.artist, timed: timed.length > 0, lines}
+  return {index, title: song.title, artist: song.artist, biasMs, timed: timed.length > 0, lines}
 }

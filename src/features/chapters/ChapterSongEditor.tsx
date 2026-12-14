@@ -11,12 +11,13 @@ import {usePlayerStore} from '../player/playerStore'
 import type {useChapterSongs} from './useChapterSongs'
 import type {PlaybackChapters} from './usePlaybackChapters'
 
-export function ChapterSongEditor({index, model, base, save, onClose}: {readonly index: number; readonly model: PlaybackChapters; readonly base: SongSnapshot; readonly save: ReturnType<typeof useChapterSongs>['save']; readonly onClose: () => void}) {
+export function ChapterSongEditor({index, model, base, save, onEditWholeVideo, onClose}: {readonly index: number; readonly model: PlaybackChapters; readonly base: SongSnapshot; readonly save: ReturnType<typeof useChapterSongs>['save']; readonly onEditWholeVideo?: () => void; readonly onClose: () => void}) {
   const current = usePlayerStore(state => state.current)
   const chapter = model.items[index],
     official = model.origin === 'official'
   const existing = boundSong(base.songs, model.items, index, official)
-  const [draft, setDraft] = useState(() => songDraft(chapter, official, existing))
+  const parentTitle = current?.videoTitle || current?.title
+  const [draft, setDraft] = useState(() => songDraft(chapter, official, existing, parentTitle))
   const [picker, setPicker] = useState(false)
   const [busy, setBusy] = useState(false)
   const [matching, setMatching] = useState(false)
@@ -35,7 +36,7 @@ export function ChapterSongEditor({index, model, base, save, onClose}: {readonly
     setMatching(true)
     setError('')
     try {
-      const result = await searchLyrics(track.title, track.artist || undefined, false, undefined, {durationSeconds, signal: controller.signal, resolvedQuery: true})
+      const result = await searchLyrics(track.title, track.artist || undefined, false, undefined, {durationSeconds, signal: controller.signal, resolvedQuery: Boolean(track.artist)})
       if (!valid()) return
       const best = chooseAutomaticLyrics(track, result.candidates, {title: track.title, artist: track.artist})
       if (!best) throw new Error('未找到合适版本，可手动选择或导入歌词')
@@ -90,9 +91,16 @@ export function ChapterSongEditor({index, model, base, save, onClose}: {readonly
   return (
     <CollectionDialog className="chapter-song-dialog" title="章节歌曲" stacked canClose={() => !busy} onClose={onClose} scrollLayout={{label: '编辑章节歌曲', footer}}>
       <div className="chapter-song-form">
-        <small>
-          {formatDuration(chapter.startMs / 1000)} · {chapter.title}
-        </small>
+        <div className="chapter-song-context">
+          <small>
+            当前章节 · {formatDuration(chapter.startMs / 1000)} · {chapter.title}
+          </small>
+          {onEditWholeVideo && (
+            <button type="button" className="ui-btn ui-btn-ghost chapter-song-whole" disabled={disabled} onClick={onEditWholeVideo}>
+              改为整段视频歌词
+            </button>
+          )}
+        </div>
         <label>
           歌名
           <input type="text" value={draft.title} maxLength={256} disabled={disabled} onChange={e => setDraft({...draft, title: e.target.value})} />

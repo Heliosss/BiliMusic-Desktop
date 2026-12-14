@@ -56,7 +56,7 @@ export function LyricsBiasControl({
   readonly enabled: boolean
   readonly error: boolean
   readonly autoBusy: boolean
-  readonly onAutoAlign: () => void
+  readonly onAutoAlign?: () => void
   readonly onAdjust: (delta: number) => void
   readonly onClose: () => void
   readonly onActivity: () => void
@@ -66,10 +66,12 @@ export function LyricsBiasControl({
       <button type="button" className="bias-trigger" aria-label="关闭歌词时间调整" title="关闭" onClick={onClose}>
         <X size={16} />
       </button>
-      <button type="button" className="bias-auto" disabled={!enabled || autoBusy} aria-label="自动对齐歌词" title="使用视频字幕自动对齐歌词" aria-busy={autoBusy} onClick={onAutoAlign}>
-        {autoBusy ? <LoaderCircle size={16} className="spin" /> : <WandSparkles size={16} />}
-        <span>{autoBusy ? '对齐中' : '自动'}</span>
-      </button>
+      {onAutoAlign && (
+        <button type="button" className="bias-auto" disabled={!enabled || autoBusy} aria-label="自动对齐歌词" title="使用视频字幕自动对齐歌词" aria-busy={autoBusy} onClick={onAutoAlign}>
+          {autoBusy ? <LoaderCircle size={16} className="spin" /> : <WandSparkles size={16} />}
+          <span>{autoBusy ? '对齐中' : '自动'}</span>
+        </button>
+      )}
       <Step delta={500} onAdjust={onAdjust} disabled={!enabled || autoBusy} />
       <output aria-live="polite" className={error ? 'bias-save-error' : undefined} title={error ? '偏移保存失败，请重试' : '点选歌词可对齐到当前播放'}>
         {value > 0 ? '+' : ''}
