@@ -1,0 +1,7 @@
+{
+  "pr": 214,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "提供播放器外壳只读订阅与界面命令入口，清零播放模块外状态直写。",
+  "detail": "在 playerStore 与 playerShell 暴露队列开合、按序号消退提示与清错命令及只读订阅，迁移普通版与大屏外壳全部 7 处 usePlayerStore.setState，并删除对应架构例外。"
+}

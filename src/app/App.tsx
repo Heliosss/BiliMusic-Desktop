@@ -52,6 +52,7 @@ import {currentDisplayVersion} from '../shared/version'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {UserRound, X, ArrowLeft, ArrowDownUp, Check, ChevronDown, ChevronRight, Heart, Home, Library, ListFilter, ListMusic, ListPlus, LoaderCircle, Trash2, Pause, Play, Plus, Search, SkipBack, SkipForward, Sparkles, Waves, Sun, Moon} from '../shared/icons'
 import {startPlaybackOnLaunch, updatePlaybackFavorites, usePlayerStore} from '../features/player/playerStore'
+import {clearPlaybackError, closeQueuePanel, dismissQueueFeedback, getPlayerReadonlyState, openQueuePanel} from '../features/player/playerShell'
 import {installWindowShortcuts} from './windowShortcuts'
 import {connectMediaSession} from '../features/player/mediaSession'
 import {SearchView} from '../features/search/SearchView'
@@ -477,7 +478,7 @@ export function App() {
   const queuePanel = useRef<HTMLElement>(null)
   const [queueLocateHost, setQueueLocateHost] = useState<HTMLSpanElement | null>(null)
   const queueTrigger = useRef<HTMLButtonElement>(null)
-  const closeQueue = () => usePlayerStore.setState({queueOpen: false})
+  const closeQueue = () => closeQueuePanel()
   const queueDrag = useVerticalDismiss(queuePanel, queueOpen && queueSheet, closeQueue)
   useOverlayDismiss(queuePanel, queueOpen && !miniMode, closeQueue)
   useLayoutEffect(() => {
@@ -486,7 +487,7 @@ export function App() {
     queuePanel.current?.querySelector('button')?.focus({preventScroll: true})
     return () => {
       requestAnimationFrame(() => {
-        if (usePlayerStore.getState().queueOpen || document.activeElement !== document.body) return
+        if (getPlayerReadonlyState().queueOpen || document.activeElement !== document.body) return
         const target = opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : queueTrigger.current
         if (!target?.closest('[inert]')) target?.focus({preventScroll: true})
       })
@@ -497,7 +498,7 @@ export function App() {
     const outside = (event: PointerEvent) => {
       const target = event.target as Element | null
       if (event.button !== 0 || target?.closest('.queue-drawer, .queue-control, .player-dock, [aria-modal="true"], [role="menu"], .action-menu-panel, .track-context-menu')) return
-      usePlayerStore.setState({queueOpen: false})
+      closeQueuePanel()
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -508,11 +509,12 @@ export function App() {
   }, [queueOpen, queue.length])
   const queueSource = usePlayerStore(state => state.queueSource)
   const queueFeedback = usePlayerStore(state => state.queueFeedback)
+  const queueFeedbackSerial = queueFeedback?.serial
   useEffect(() => {
-    if (!queueFeedback) return
-    const timer = window.setTimeout(() => usePlayerStore.setState({queueFeedback: undefined}), 2400)
+    if (queueFeedbackSerial === undefined) return
+    const timer = window.setTimeout(() => dismissQueueFeedback(queueFeedbackSerial), 2400)
     return () => window.clearTimeout(timer)
-  }, [queueFeedback])
+  }, [queueFeedbackSerial])
   const queueReversed = usePlayerStore(state => state.queueReversed)
   const reverseQueue = usePlayerStore(state => state.reverseQueue)
   const toggle = usePlayerStore(state => state.toggle)
@@ -561,7 +563,7 @@ export function App() {
       if (active) setLyricsOpen(false)
       else {
         setLyricsOpen(lyrics || (!queue && miniRestoreLyrics.current))
-        if (queue) usePlayerStore.setState({queueOpen: true})
+        if (queue) openQueuePanel()
       }
       return active === enabled
     } catch (cause) {
@@ -1513,7 +1515,7 @@ export function App() {
               <button
                 onClick={() => {
                   setActionError('')
-                  usePlayerStore.setState({error: null})
+                  clearPlaybackError()
                 }}
               >
                 关闭
@@ -1597,7 +1599,7 @@ export function App() {
           <button
             onClick={() => {
               setActionError('')
-              usePlayerStore.setState({error: null})
+              clearPlaybackError()
             }}
             aria-label="关闭提示"
           >

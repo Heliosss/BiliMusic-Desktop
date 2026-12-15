@@ -63,7 +63,7 @@ export type QueueSource = {
   collectionRef?: string
   playlistKey?: string
 }
-type PlayerState = {
+export type PlayerState = {
   queueId: string
   occurrences?: EntryQueue
   editOccurrences: EntryPlayer['change']
@@ -105,6 +105,9 @@ type PlayerState = {
   moveInQueue: (id: string, direction: -1 | 1) => void
   toggle: () => Promise<void>
   toggleQueue: () => void
+  setQueueOpen: (open: boolean) => void
+  dismissQueueFeedback: (serial?: number) => void
+  clearError: () => void
   next: (fromEnded?: boolean) => Promise<void>
   previous: () => Promise<void>
   seek: (seconds: number) => void
@@ -1138,6 +1141,14 @@ export const usePlayerStore = create<PlayerState>()(
         else await get().play(current, resumeAt(), false, undefined, !!active)
       },
       toggleQueue: () => set(({queueOpen}) => ({queueOpen: !queueOpen})),
+      setQueueOpen: open => set(state => (state.queueOpen === open ? state : {queueOpen: open})),
+      dismissQueueFeedback: serial =>
+        set(state => {
+          if (!state.queueFeedback) return state
+          if (serial !== undefined && state.queueFeedback.serial !== serial) return state
+          return {queueFeedback: undefined}
+        }),
+      clearError: () => set(state => (state.error === null ? state : {error: null})),
       next: async (fromEnded = false) => {
         if (accountResetting) return
         if (!isMobile && (desktopSleep.check() || (fromEnded && get().sleep.expired))) return

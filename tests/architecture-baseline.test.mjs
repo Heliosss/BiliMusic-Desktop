@@ -112,7 +112,7 @@ test('architecture baseline records stable graph, assembly and writer facts', as
     assert.ok(isSorted(assembly.onDemand, compareText))
   }
   const externalPlayerWriters = baseline.stateWriters.filter(writer => writer.store === 'usePlayerStore' && writer.external)
-  assert.equal(externalPlayerWriters.length, 7)
+  assert.equal(externalPlayerWriters.length, 0)
 })
 
 test('architecture baseline compatibility entries reference existing files', async () => {
@@ -155,18 +155,18 @@ test('harmless comments and legal imports keep architecture baseline validation 
     const original = await generateArchitectureBaseline(root)
     validateArchitectureBaseline(original, root)
     const originalSignatures = writerSignatures(original)
-    const appPath = 'src/app/App.tsx'
-    const originalLines = writerLines(original, appPath)
+    const writerPath = 'src/features/settings/ExtensionsSettings.tsx'
+    const originalLines = writerLines(original, writerPath)
     assert.ok(originalLines.length > 0)
 
-    const appFile = join(root, appPath)
-    const appSource = await readFile(appFile, 'utf8')
-    await writeFile(appFile, `// harmless contrast comment\n${appSource}`, 'utf8')
+    const writerFile = join(root, writerPath)
+    const writerSource = await readFile(writerFile, 'utf8')
+    await writeFile(writerFile, `// harmless contrast comment\n${writerSource}`, 'utf8')
     const commented = await generateArchitectureBaseline(root)
     validateArchitectureBaseline(commented, root)
     assert.deepEqual(writerSignatures(commented), originalSignatures)
     assert.deepEqual(
-      writerLines(commented, appPath),
+      writerLines(commented, writerPath),
       originalLines.map(line => line + 1)
     )
     assert.equal(JSON.stringify(await generateArchitectureBaseline(root)), JSON.stringify(commented))
