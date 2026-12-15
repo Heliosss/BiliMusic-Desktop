@@ -29,10 +29,10 @@ export function defaultBuiltInOrigin(sourceId: string): QueueOrigin {
   return {plugin: 'builtin', digest: 'builtin', query: {directory: sourceId}, listRevision: 'v1', orderDigest: sourceId}
 }
 
-export function admitCatalogSnapshot(snapshot: CatalogSnapshotInput): BuiltListPlayback | null {
+export function admitCatalogSnapshot(snapshot: CatalogSnapshotInput, visible?: ListPlaybackInput['allowed']): BuiltListPlayback | null {
   const entries = snapshot.sourceId === undefined ? snapshot.entries : snapshot.entries.map(entry => (entry.sourceId === undefined ? {...entry, sourceId: snapshot.sourceId} : entry))
   const origins = snapshot.origins ?? (snapshot.sourceId ? {[snapshot.sourceId]: snapshot.origin ?? snapshot.adapter?.origin ?? defaultBuiltInOrigin(snapshot.sourceId)} : undefined)
-  return buildListPlayback({...snapshot, entries, origins})
+  return buildListPlayback({...snapshot, entries, origins}, visible)
 }
 
 export function isBuiltInResolution(q: EntryQueue, row: Occurrence, source?: QueueSourceAdapter): boolean {

@@ -74,7 +74,7 @@ function defaultStatus(entry: ListPlaybackEntry): Occurrence['status'] {
   return entry.track ? 'ready' : 'pending'
 }
 
-function buildOccurrence(entry: ListPlaybackEntry, input: ListPlaybackInput, nextId: QueueIdGenerator): Occurrence {
+function buildOccurrence(entry: ListPlaybackEntry, input: ListPlaybackInput, nextId: QueueIdGenerator, visible?: ListPlaybackInput['allowed']): Occurrence {
   const status = defaultStatus(entry)
   if ((status === 'ready') !== Boolean(entry.track)) throw new Error('队列来源与状态不匹配')
   const occurrence: Occurrence = {
@@ -87,7 +87,8 @@ function buildOccurrence(entry: ListPlaybackEntry, input: ListPlaybackInput, nex
   if (entry.content !== undefined) occurrence.content = entry.content
   if (entry.track !== undefined) occurrence.track = entry.track
   if (entry.manual !== undefined) occurrence.manual = entry.manual
-  if (entryHidden(entry, input.allowed)) occurrence.hidden = true
+  if (entryHidden(entry, input.allowed)) occurrence.sourceHidden = true
+  if (occurrence.sourceHidden || (visible && !visible(entry))) occurrence.hidden = true
   return occurrence
 }
 
@@ -214,10 +215,10 @@ function resolveSelection(rows: Occurrence[], target: ListSelectionTarget, input
   }
 }
 
-export function buildListPlayback(input: ListPlaybackInput): BuiltListPlayback | null {
+export function buildListPlayback(input: ListPlaybackInput, visible?: ListPlaybackInput['allowed']): BuiltListPlayback | null {
   const mode = input.mode ?? 'play'
   const nextId = input.nextId ?? requireRandomUuid
-  const occurrences = input.entries.map(entry => buildOccurrence(entry, input, nextId))
+  const occurrences = input.entries.map(entry => buildOccurrence(entry, input, nextId, visible))
   const queue = newQueue(occurrences, undefined, input.origins ?? {}, nextId)
   const selection = resolveSelection(occurrences, input.selection ?? {kind: 'first'}, input, mode)
   if (!selection) return null

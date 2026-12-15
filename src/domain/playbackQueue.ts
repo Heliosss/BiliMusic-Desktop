@@ -29,6 +29,8 @@ export type Occurrence = {
   content?: ContentEntry
   track?: Track
   manual?: boolean
+  // Source exclusions survive offline and user visibility changes.
+  sourceHidden?: boolean
   hidden?: boolean
 }
 export type EntryQueue = {
