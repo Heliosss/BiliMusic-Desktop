@@ -1,0 +1,7 @@
+{
+  "pr": 196,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "MCP 工具调用增加调用时策略：插件状态与权限重校验、风险确认、超时默认拒绝与取消丢弃迟到结果。",
+  "detail": "调用时重新检查插件实例是否运行、requiredPermissions 是否仍全部授予，未通过时返回带 permission_denied 码的工具级错误且不执行。按描述符的 confirm 策略决定是否请求用户确认：never 直接执行，always 每次询问，risk 在 write、destructive、external 时询问；确认超时或用户拒绝都按拒绝处理，不产生副作用。确认期间工具被注销或重新注册时，原确认失效。请求取消、调用报错或服务停止时同步取消关联任务。"
+}

@@ -20,7 +20,7 @@ use serde_json::Value;
 use std::{
     collections::BTreeMap,
     sync::{
-        RwLock,
+        Arc, RwLock,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -97,10 +97,16 @@ impl ToolOwner {
 #[derive(Clone, Debug)]
 pub(crate) struct RegisteredTool {
     owner: ToolOwner,
-    descriptor: ToolDescriptor,
+    descriptor: Arc<ToolDescriptor>,
 }
 
 impl RegisteredTool {
+    // Each registration owns a fresh descriptor allocation. Only snapshots
+    // of that registration share it, even if a replacement has identical fields.
+    pub(crate) fn same_registration(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.descriptor, &other.descriptor)
+    }
+
     pub(crate) fn owner(&self) -> &ToolOwner {
         &self.owner
     }
@@ -260,7 +266,13 @@ impl ToolRegistry {
             });
         }
         let name = descriptor.name.clone();
-        tools.insert(name, RegisteredTool { owner, descriptor });
+        tools.insert(
+            name,
+            RegisteredTool {
+                owner,
+                descriptor: Arc::new(descriptor),
+            },
+        );
         self.bump();
         Ok(())
     }
