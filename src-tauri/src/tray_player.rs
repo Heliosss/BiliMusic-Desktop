@@ -40,55 +40,111 @@ pub struct Snapshot {
     pub theme: String,
 }
 
+/// 托盘菜单标题的最大显示宽度，按半角列计。
+/// 与「Lemon - 米津玄師 · 歌手未知」这一行的宽度相当，超过就截断并加省略号。
+const TRACK_TITLE_MAX_WIDTH: usize = 28;
+
+fn char_width(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
+fn track_label(title: &str, artist: &str) -> String {
+    format!("{title} · {artist}").replace(['\r', '\n', '\0'], " ")
+}
+
+fn truncate_title(full: &str, limit: usize, measure: fn(char) -> usize) -> String {
+    let mut out = String::new();
+    let mut width = 0;
+    for ch in full.chars() {
+        let next = width + measure(ch);
+        if next > limit {
+            while width + measure('…') > limit {
+                let Some(last) = out.pop() else { return out };
+                width -= measure(last);
+            }
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+        width = next;
+    }
+    out
+}
+
+fn fit_track_title(title: &str, artist: &str) -> String {
+    truncate_title(
+        &track_label(title, artist),
+        TRACK_TITLE_MAX_WIDTH,
+        char_width,
+    )
+    .replace('&', "&&")
+}
+
+fn windows_tooltip(label: &str) -> String {
+    // NOTIFYICONDATAW.szTip 共 128 个 UTF-16 单元，末尾要留给 NUL。
+    truncate_title(label, 127, char::len_utf16)
+}
+
+fn track_tooltip(snapshot: &Snapshot) -> String {
+    if snapshot.id.is_none() {
+        return "BiliMusic".into();
+    }
+    let label = track_label(&snapshot.title, &snapshot.artist);
+    if cfg!(target_os = "windows") {
+        windows_tooltip(&label)
+    } else {
+        label.chars().take(200).collect()
+    }
+}
+
+/// 重建整份托盘菜单：Windows 原生菜单第一次测量后的宽度不会因文字变短而回缩，
+/// 所以标题或播放状态变化时重新创建菜单，而不是原地 set_text。
+fn build_menu(app: &AppHandle, snapshot: Option<&Snapshot>) -> tauri::Result<Menu<tauri::Wry>> {
+    let active = snapshot.filter(|snapshot| snapshot.id.is_some());
+    let title = match active {
+        Some(snapshot) => fit_track_title(&snapshot.title, &snapshot.artist),
+        None => "未在播放".into(),
+    };
+    let playing = active.is_some_and(|snapshot| snapshot.playing);
+    let enabled = active.is_some();
+    let track = MenuItem::with_id(app, "tray-track", title, false, None::<&str>)?;
+    let show = MenuItem::with_id(app, "tray-show", "打开 BiliMusic", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(
+        app,
+        "tray-toggle",
+        if playing { "暂停" } else { "播放" },
+        enabled,
+        None::<&str>,
+    )?;
+    let previous = MenuItem::with_id(app, "tray-previous", "上一首", enabled, None::<&str>)?;
+    let next = MenuItem::with_id(app, "tray-next", "下一首", enabled, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "退出", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[&track, &separator, &previous, &toggle, &next, &show, &quit],
+    )
+}
+
 struct TrayPlayer {
     snapshot: Mutex<Snapshot>,
-    track: MenuItem<tauri::Wry>,
-    toggle: MenuItem<tauri::Wry>,
-    previous: MenuItem<tauri::Wry>,
-    next: MenuItem<tauri::Wry>,
+    menu_enabled: bool,
 }
 
 impl TrayPlayer {
-    fn update_menu(&self, snapshot: &Snapshot) -> tauri::Result<()> {
-        let track = snapshot.id.is_some();
-        let title = if track {
-            format!("{} · {}", snapshot.title, snapshot.artist)
-                .chars()
-                .take(90)
-                .collect::<String>()
-                .replace(['\r', '\n'], " ")
-                .replace('&', "&&")
-        } else {
-            "未在播放".into()
+    fn update_menu(&self, app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
+        let Some(tray) = app.tray_by_id("bilimusic") else {
+            return Ok(());
         };
-        self.track.set_text(title)?;
-        self.toggle
-            .set_text(if snapshot.playing { "暂停" } else { "播放" })?;
-        self.toggle.set_enabled(track)?;
-        self.previous.set_enabled(track)?;
-        self.next.set_enabled(track)
+        if self.menu_enabled {
+            tray.set_menu(Some(build_menu(app, Some(snapshot))?))?;
+        }
+        tray.set_tooltip(Some(track_tooltip(snapshot)))?;
+        Ok(())
     }
 }
 
 pub fn initialize(app: &AppHandle) -> tauri::Result<()> {
-    let track = MenuItem::with_id(app, "tray-track", "未在播放", false, None::<&str>)?;
-    let show = MenuItem::with_id(app, "tray-show", "打开 BiliMusic", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "tray-toggle", "播放", false, None::<&str>)?;
-    let previous = MenuItem::with_id(app, "tray-previous", "上一首", false, None::<&str>)?;
-    let next = MenuItem::with_id(app, "tray-next", "下一首", false, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "tray-quit", "退出", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(
-        app,
-        &[&track, &separator, &previous, &toggle, &next, &show, &quit],
-    )?;
-    app.manage(TrayPlayer {
-        snapshot: Mutex::new(Snapshot::default()),
-        track,
-        toggle,
-        previous,
-        next,
-    });
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let panel_available = create_panel(app)
         .inspect_err(|error| {
@@ -97,6 +153,12 @@ pub fn initialize(app: &AppHandle) -> tauri::Result<()> {
         .is_ok();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let panel_available = false;
+    // AppKit 的托盘由面板提供全部操作，不挂菜单；其余平台（以及面板创建失败时）用托盘菜单。
+    let menu_enabled = !panel_available || !cfg!(target_os = "macos");
+    app.manage(TrayPlayer {
+        snapshot: Mutex::new(Snapshot::default()),
+        menu_enabled,
+    });
     let mut tray = TrayIconBuilder::with_id("bilimusic")
         .tooltip("BiliMusic")
         .show_menu_on_left_click(!panel_available)
@@ -113,8 +175,8 @@ pub fn initialize(app: &AppHandle) -> tauri::Result<()> {
         });
     // AppKit opens an attached menu on right mouse down. The macOS panel
     // already provides all actions, so leave the status item menu-free.
-    if !panel_available || !cfg!(target_os = "macos") {
-        tray = tray.menu(&menu);
+    if menu_enabled {
+        tray = tray.menu(&build_menu(app, None)?);
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
@@ -214,7 +276,7 @@ pub fn update(app: &AppHandle, snapshot: &Snapshot) {
         changed
     };
     if menu_changed {
-        let _ = state.update_menu(snapshot);
+        let _ = state.update_menu(app, snapshot);
     }
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.emit_to(LABEL, "tray-player-state", snapshot);
@@ -353,4 +415,56 @@ fn toggle_panel(
     panel.set_size(LogicalSize::new(PANEL_SIZE.0, PANEL_SIZE.1))?;
     panel.show()?;
     panel.set_focus()
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    #[test]
+    fn short_track_titles_are_kept() {
+        assert_eq!(fit_track_title("Lemon", "米津玄師"), "Lemon · 米津玄師");
+    }
+
+    #[test]
+    fn long_track_titles_fit_the_tray_menu() {
+        let title = fit_track_title(
+            "【Hi-Res·无损】街道办GDC x 欧阳耀莹《春娇与志明》歌词纯享版 · “重新出发吗 huh 更渴望未来 以往这少年懂爱吗”",
+            "歌手未知",
+        );
+        assert!(title.ends_with('…'), "title was not truncated: {title}");
+        let width: usize = title.chars().map(char_width).sum();
+        assert!(
+            width <= TRACK_TITLE_MAX_WIDTH,
+            "title width {width} exceeds {TRACK_TITLE_MAX_WIDTH}"
+        );
+    }
+
+    #[test]
+    fn menu_ampersands_are_escaped() {
+        assert_eq!(fit_track_title("A&B", "C"), "A&&B · C");
+    }
+
+    #[test]
+    fn windows_tooltip_keeps_whole_characters_and_room_for_nul() {
+        let exact = format!("{}🐈", "a".repeat(125));
+        assert_eq!(windows_tooltip(&exact), exact);
+        assert_eq!(
+            windows_tooltip(&format!("{exact}b")),
+            format!("{}…", "a".repeat(125))
+        );
+        let long = windows_tooltip(&"🐈".repeat(64));
+        assert!(long.ends_with('…'));
+        assert_eq!(long.encode_utf16().count(), 127);
+    }
+
+    #[test]
+    fn tooltip_is_single_line_and_keeps_literal_ampersands() {
+        let mut snapshot = Snapshot::default();
+        assert_eq!(track_tooltip(&snapshot), "BiliMusic");
+        snapshot.id = Some("1".into());
+        snapshot.title = "A&B\nC".into();
+        snapshot.artist = "歌\0手".into();
+        assert_eq!(track_tooltip(&snapshot), "A&B C · 歌 手");
+    }
 }

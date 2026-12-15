@@ -53,10 +53,10 @@ function useBatchMatch(tracks: Track[], onMatched: ((ids: ReadonlySet<string>) =
         resolved.tracks,
         controller.signal,
         setState,
-        track => {
+        (track, version) => {
           if (current()) {
             matched.add(track.id)
-            usePlayerStore.getState().updateTrack(track)
+            usePlayerStore.getState().updateTrack(track, version)
           }
         },
         {allowNewTracks, overwriteLegacy}

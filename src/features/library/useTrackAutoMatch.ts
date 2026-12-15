@@ -2,11 +2,22 @@ import {useEffect, useRef, useState} from 'react'
 import type {Track} from '../../domain/track'
 import {accountEpoch} from '../../services/accountScope'
 import {matchBatchTrack, notifyBatchLyrics} from '../../services/batchMatching'
+import {trackMetadataVersion} from '../../services/trackMetadataCommands'
 import {commandErrorMessage} from '../../services/userErrors'
 import {usePlayerStore} from '../player/playerStore'
 import {resolveEditableTrack} from './editableTrack'
 
 type Notice = {message: string; pending?: boolean; tone?: 'error'}
+
+async function applyMatchedResult(track: Track, version: number, title: string, check: () => void, refresh: () => void): Promise<Notice> {
+  if (trackMetadataVersion(track.id) !== version) return {message: `「${title}」刚刚被修改，请重试自动匹配`, tone: 'error'}
+  usePlayerStore.getState().updateTrack(track, version)
+  await notifyBatchLyrics(track.id, check, version)
+  if (trackMetadataVersion(track.id) !== version) return {message: `「${title}」刚刚被修改，请重试自动匹配`, tone: 'error'}
+  window.dispatchEvent(new Event('bilimusic-data-changed'))
+  refresh()
+  return {message: `已自动匹配：${track.title}${track.artist ? ' - ' + track.artist : ''}`}
+}
 
 export function useTrackAutoMatch(refresh: () => void) {
   const operations = useRef(new Map<string, AbortController>())
@@ -65,11 +76,7 @@ export function useTrackAutoMatch(refresh: () => void) {
       check()
       switch (result.outcome) {
         case 'matched':
-          usePlayerStore.getState().updateTrack(result.track)
-          await notifyBatchLyrics(result.track.id, check)
-          window.dispatchEvent(new Event('bilimusic-data-changed'))
-          refresh()
-          setNotice({message: `已自动匹配：${result.track.title}${result.track.artist ? ' - ' + result.track.artist : ''}`})
+          setNotice(await applyMatchedResult(result.track, result.version, title, check, refresh))
           break
         case 'unmatched':
           setNotice({message: `未找到「${title}」的匹配歌曲或歌词`})

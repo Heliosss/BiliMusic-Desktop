@@ -215,7 +215,7 @@ def validate_candidate_host_config(root, live, candidate):
     expected = normalized_host_config(live, 'Live container settings differ from the supported website configuration')
     actual = normalized_host_config(candidate, 'Candidate container has unsupported host settings')
     # The runtime bind is relocated so the candidate serves its image's code.
-    expected['Binds'] = [f'{root}:/runtime:ro']
+    expected['Binds'] = [f'{Path(root).as_posix()}:/runtime:ro']
     require(expected == actual, 'Candidate container security or resource settings differ from the live container')
 
 
@@ -540,7 +540,7 @@ def cli():
     elif not os.getenv('RELEASE_SSH_KNOWN_HOSTS'):
         path = Path.home() / '.ssh' / 'known_hosts'
         require(path.is_file(), 'A pinned SSH known_hosts file is required')
-        os.environ['RELEASE_SSH_KNOWN_HOSTS'] = path.read_text()
+        os.environ['RELEASE_SSH_KNOWN_HOSTS'] = path.read_text(encoding='utf-8')
 
     require(os.environ.get('RELEASE_SSH_KNOWN_HOSTS', '').strip(), 'A pinned SSH known_hosts file is required')
     files = tracked_code(ROOT)
@@ -549,7 +549,7 @@ def cli():
     read_archive(payload, fingerprint)
     logging.disable(logging.CRITICAL)
     if_changed = args.if_changed or (args.dry_run and not args.force)
-    command = shlex.join(['python3', '-u', '-c', Path(__file__).read_text(), '_remote', root,
+    command = shlex.join(['python3', '-u', '-c', Path(__file__).read_text(encoding='utf-8'), '_remote', root,
                           fingerprint, str(int(if_changed)), str(int(args.dry_run)), str(len(payload))])
     with connect_release_ssh(host, user) as ssh:
         stdin, stdout, _ = ssh.exec_command(command, timeout=900)

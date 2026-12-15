@@ -178,6 +178,24 @@ export function clearPlaylistImport() {
     .catch(() => undefined)
 }
 
+export function applyImportedReplacementSnapshot(playlistId: string | undefined, snapshot: ImportedEntriesSnapshot): boolean {
+  const current = usePlaylistImport.getState().job
+  if (!current || !playlistId || current.playlistId !== playlistId) return false
+  const entries = new Map(snapshot.entries.map(entry => [entry.entryId, entry]))
+  usePlaylistImport.setState({
+    job: {
+      ...current,
+      session: snapshot.session,
+      rows: current.rows.map(row => {
+        const entry = row.entry && entries.get(row.entry.entryId)
+        if (!entry) return row
+        return {...row, entry, status: entry.trackId ? 'saved' : 'missing', chosen: row.chosen?.track.id === entry.trackId ? row.chosen : undefined, candidates: []}
+      })
+    }
+  })
+  return true
+}
+
 export async function replaceImportedPlaylistEntry(playlist: Playlist, original: Track, choice: ImportChoice, _scope: string) {
   const snapshot = await loadImportedEntries(playlist.id)
   const entry = snapshot.entries.find(e => e.trackId === original.id)

@@ -132,7 +132,7 @@ export function LargeOffline() {
           下载诊断
         </button>
       )}
-      {diagnostics && <DiagnosticsViewer large initialArea="download" onClose={() => setDiagnostics(false)} />}
+      {diagnostics && <DiagnosticsViewer initialArea="download" onClose={() => setDiagnostics(false)} />}
       {rendered.manualMore ? (
         <div ref={rendered.tail}>
           <button className="large-text-button" onClick={rendered.manualMore}>

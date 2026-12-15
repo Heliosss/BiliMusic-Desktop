@@ -4,22 +4,28 @@ import {editEntries, queueToken, replaceOccurrence, trackOccurrence, type EntryQ
 import type {Track} from '../../domain/track'
 import type {ShuffleState} from '../../domain/shuffle'
 import {Matches, OrderWindow, rowKey, type State, type Resolved, type ResolveTask} from './queueSchedule'
+import {isBuiltInResolution, needsOccurrenceResolution} from './catalogResolution'
+import type {QueueSource} from './playerStore'
+import type {BuiltListPlayback} from './listPlayback'
 export {rowKey, visibleRows, targetEntry} from './queueSchedule'
 export type QueueSourceAdapter = {
   read?: (ref: string) => Track
   signal: AbortSignal
   origin: QueueOrigin
+  resolutionOwner?: 'builtin' | 'plugin'
   details: (ids: string[], signal: AbortSignal) => Promise<ContentEntry[]>
   resolve: (item: ContentEntry, signal: AbortSignal) => Promise<Track | undefined>
   more?: (signal: AbortSignal) => Promise<Occurrence[]>
 }
-type Install = {title?: string; reversed?: boolean; reset?: boolean; shuffle?: ShuffleState}
+type PlaybackStart = Pick<BuiltListPlayback, 'startAt' | 'resumeCheckpoint'>
+type Install = {title?: string; queueSource?: QueueSource; reversed?: boolean; reset?: boolean; shuffle?: ShuffleState}
 type Ports = {
   read: () => State
   commit: (queue: EntryQueue, options: Install) => void
-  play: (track: Track) => Promise<void>
+  play: (track: Track, start?: PlaybackStart) => Promise<void>
   waiting: () => void
   stopped: (error?: unknown) => void
+  paused?: () => void
   offline: () => boolean
   allowed?: (track: Track) => boolean
   resolve?: ResolveTask
@@ -27,6 +33,10 @@ type Ports = {
 }
 type Edit = Parameters<typeof editEntries>[2]
 export const rowLabel = (row: Occurrence, index: number) => row.content?.title ?? row.track?.displayTitle ?? row.track?.title ?? '第 ' + (index + 1) + ' 首'
+function readDirectTrack(content: ContentEntry | undefined, source: QueueSourceAdapter | undefined): Resolved | undefined {
+  if (!content || content.playback?.kind !== 'track' || !source?.read) return undefined
+  return {track: source.read(content.playback.track), content}
+}
 export class EntryPlayer {
   private readonly sources = new Map<string, QueueSourceAdapter>()
   private readonly loading = new Set<string>()
@@ -53,6 +63,7 @@ export class EntryPlayer {
   }
   pause() {
     this.stop()
+    this.ports.paused?.()
     const q = this.queue
     if (q) this.commit({...q, entries: q.entries.map(row => (row.status === 'resolving' ? {...row, status: 'pending'} : row))})
     this.ports.stopped()
@@ -60,14 +71,16 @@ export class EntryPlayer {
   filter(allowed: (track: Track) => boolean) {
     const q = this.queue
     if (!q) return
-    const entries = q.entries.map(row => (row.track && Boolean(row.hidden) === allowed(row.track) ? {...row, hidden: !row.hidden} : row))
+    const entries = q.entries.map(row => (row.track && !row.sourceHidden && Boolean(row.hidden) === allowed(row.track) ? {...row, hidden: !row.hidden} : row))
     if (entries.some((row, i) => row !== q.entries[i])) {
       this.order.reset()
       this.commit({...q, entries, revision: q.revision + 1})
     }
   }
   reset() {
+    const wasResolving = this.resolving
     this.stop()
+    if (wasResolving) this.ports.stopped()
     this.metadata.abort()
     this.metadata = new AbortController()
     this.sources.clear()
@@ -83,9 +96,13 @@ export class EntryPlayer {
     if (!options.reset) this.schedule()
   }
   install(queue: EntryQueue, title: string, sourceId: string, source: QueueSourceAdapter) {
+    this.admit(queue, {title, sourceId, source})
+  }
+  admit(queue: EntryQueue, options: {title?: string; queueSource?: QueueSource; sourceId?: string; source?: QueueSourceAdapter; sources?: Record<string, QueueSourceAdapter>} = {}) {
     this.reset()
-    this.attach(sourceId, source)
-    this.commit(queue, {title, reset: true})
+    if (options.sourceId && options.source) this.attach(options.sourceId, options.source)
+    for (const [id, source] of Object.entries(options.sources ?? {})) this.attach(id, source)
+    this.commit(queue, {title: options.title, queueSource: options.queueSource, reset: true})
   }
   edit(queue: EntryQueue, token: string, edit: Edit, source?: {id: string; adapter: QueueSourceAdapter}) {
     if (this.queue && queueToken(this.queue) !== token) throw new Error('队列已更新')
@@ -120,7 +137,9 @@ export class EntryPlayer {
       this.matches.cancel(row.queueEntryId)
       return {...row, track: prior.track, bindingVersion: prior.bindingVersion, status: 'ready' as const}
     })
-    if (entries.some((row, i) => row !== q.entries[i])) this.commit({...q, entries, revision: q.revision + 1})
+    if (entries.some((row, i) => row !== q.entries[i])) {
+      this.commit({...q, entries, revision: q.revision + 1})
+    }
   }
   adoptNative(snapshot: NonNullable<NativeAudioState['track']>) {
     const {queueId, queueEntryId, queueRevision, bindingVersion, bindingStatus, ...track} = snapshot
@@ -185,6 +204,7 @@ export class EntryPlayer {
     }
   }
   private async match(q: EntryQueue, row: Occurrence, signal: AbortSignal, prefetch = false): Promise<Resolved | undefined> {
+    if (row.track) return {track: row.track, content: row.content}
     const source = this.sources.get(row.sourceId ?? '')
     if (signal.aborted || source?.signal.aborted || this.ports.offline()) return
     const cancel = () => {
@@ -193,7 +213,10 @@ export class EntryPlayer {
     }
     source?.signal.addEventListener('abort', cancel, {once: true})
     try {
-      if (this.ports.resolve && row.content?.playback?.kind !== 'track') {
+      const direct = readDirectTrack(row.content, source)
+      if (direct) return direct
+      const builtIn = isBuiltInResolution(q, row, source)
+      if (this.ports.resolve && !builtIn && row.content?.playback?.kind !== 'track') {
         const answer = await this.ports.resolve(q, row, signal, prefetch)
         if (answer?.ref && source?.read) return {track: source.read(answer.ref)}
         return answer
@@ -201,6 +224,8 @@ export class EntryPlayer {
       if (!source) return
       const content = row.content ?? (await source.details([row.sourceEntryId], signal))[0]
       if (!content || content.sourceEntryId !== row.sourceEntryId || signal.aborted || source.signal.aborted) return
+      const directContent = readDirectTrack(content, source)
+      if (directContent) return directContent
       const track = await source.resolve(content, signal)
       if (!signal.aborted && !source.signal.aborted) return {track, content}
     } finally {
@@ -223,8 +248,8 @@ export class EntryPlayer {
     const steps = this.order.peek(state)
     const rows: Occurrence[] = []
     for (const step of steps) {
-      const row = q.entries.find(r => r.queueEntryId === step.id)
-      if (row) rows.push(row)
+      const row = q.entries.find(entry => entry.queueEntryId === step.id)
+      if (row && needsOccurrenceResolution(row)) rows.push(row)
     }
     this.matches.schedule(
       rows,
@@ -254,7 +279,7 @@ export class EntryPlayer {
     this.commit(next)
     return track
   }
-  async select(id: string, options: Install = {}, automatic = false) {
+  async select(id: string, {start, ...options}: Install & {start?: PlaybackStart} = {}, automatic = false) {
     const q = this.queue
     const row = q?.entries.find(r => r.queueEntryId === id && !r.hidden)
     if (!q || !row) return false
@@ -276,7 +301,7 @@ export class EntryPlayer {
       const track = await this.bind(q, row, action.signal)
       if (!track || action.signal.aborted) return false
       this.action = undefined
-      await this.ports.play(track)
+      await this.ports.play(track, start)
       this.schedule()
       return true
     } catch (error) {

@@ -1,0 +1,9 @@
+{
+  "pr": 208,
+  "kind": "internal",
+  "platforms": [
+    "windows"
+  ],
+  "summary": "Windows 在常规 PR 检查中运行主 Node 测试，并运行发布脚本相关的 Python 与 Node 验证。",
+  "detail": "build.yml 新增不编译 Rust、不打包的 checks-windows 作业并行执行 npm test；release-validation.yml 新增 validate-windows 作业，覆盖发布说明检查及发布脚本的 Python、Node 测试。发布脚本和发布测试的文本读写、中文输出显式使用 UTF-8，website 部署配置按 POSIX 路径比较，release_site 在 Windows 使用 msvcrt 文件锁，修复 Windows 默认代码页与缺少 fcntl 导致的失败。"
+}

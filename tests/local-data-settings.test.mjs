@@ -19,6 +19,7 @@ const stubs = {
   desktopApi: 'export const {inDesktopShell,selectLocalBackup,importLocalBackup,exportLocalBackup,commandErrorMessage}=fixture.api',
   accountScope: 'export const accountEpoch=()=>0',
   CollectionDialog: 'export const CollectionDialog=()=>null',
+  SharedDialog: 'export const SharedDialog=()=>null',
   LargeDialog: 'export const LargeDialog=()=>null',
   DialogScrollRegion: 'export const DialogScrollRegion=()=>null',
   librarySync: 'export const refreshSyncedLibrary=()=>Promise.resolve()',
@@ -39,7 +40,7 @@ const {
     {
       name: 'local-backup-fixtures',
       setup(builder) {
-        builder.onResolve({filter: /^(?:react|@tanstack\/react-query)$|\/(desktopApi|accountScope|CollectionDialog|LargeDialog|DialogScrollRegion|librarySync|SettingsDisclosure)$/}, ({path}) => ({
+        builder.onResolve({filter: /^(?:react|@tanstack\/react-query)$|\/(desktopApi|accountScope|CollectionDialog|SharedDialog|LargeDialog|DialogScrollRegion|librarySync|SettingsDisclosure)$/}, ({path}) => ({
           path: Object.hasOwn(stubs, path) ? path : path.split('/').at(-1),
           namespace: 'fixture'
         }))
@@ -157,9 +158,15 @@ test('preview defaults to merge and shows the overwrite warning only for overwri
 test('car layout uses the same preview and mode selection with a large dialog', () => {
   const {dialog} = setup()
   const view = dialog({preview, busy: true, large: true, close() {}, confirm() {}})
-  const [scrollRegion, footer] = view.props.children
+  const [metadata, counts, warnings, modes] = view.props.children.props.children
   assert.equal(view.props.title, '导入本机资料')
-  assert.equal(scrollRegion.props.label, '备份预览与导入方式')
-  assert.equal(scrollRegion.props.children.props.children[3].props.disabled, true)
-  assert.equal(footer.props.children.props.children[1].props.children, '正在导入…')
+  assert.equal(view.props.scrollLayout.label, '备份预览与导入方式')
+  assert.equal(view.props.scrollLayout.footerClassName, 'local-data-footer')
+  assert.equal(metadata.props.children[0].props.dateTime, preview.exportedAt)
+  assert.equal(counts.props.children.length, 7)
+  assert.equal(warnings[0].props.children, preview.warnings[0])
+  assert.equal(modes.props.disabled, true)
+  assert.equal(view.props.scrollLayout.footer.props.children[1].props.children, '正在导入…')
+  assert.equal(view.props.scrollLayout.footer.props.children[1].props.className, 'large-primary local-data-confirm')
+  assert.equal(view.props.canClose(), false)
 })

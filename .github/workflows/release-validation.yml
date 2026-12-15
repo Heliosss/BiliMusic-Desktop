@@ -29,3 +29,22 @@ jobs:
       - uses: docker://rhysd/actionlint:1.7.11@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f
         with:
           args: -color=false .github/workflows/website-deploy.yml .github/workflows/release-publish.yml .github/workflows/release-validation.yml
+
+  validate-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: python scripts/release_changelog.py --check
+      - run: python -m unittest discover -s scripts/tests -p 'test_release*.py' -v
+      - run: python -m unittest scripts/tests/test_deploy_website.py scripts/tests/test_cnb_release.py
+      - run: node --test scripts/tests/test_release*.mjs
+        shell: bash

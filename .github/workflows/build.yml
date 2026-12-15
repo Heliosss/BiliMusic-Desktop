@@ -33,7 +33,10 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run lint
-      - run: npm run test:plugin-tools
+      - run: npm run build:plugin-tools
+      - run: npm run test:plugin-tools:built
+      - run: npm run test:app:built
+      # npm pack runs prepack builds. Keep it after both suites so they share the same output.
       - run: npm run test:plugin-integration
       - name: Validate benchmark statistics and release evidence checks
         run: |
@@ -45,7 +48,6 @@ jobs:
       - run: npm run security
       - run: npm run audit:deps
       - run: npm run cpd
-      - run: npm test
       - run: npm run test:queue-scenarios
       - run: node scripts/plugins/content-scenarios.mjs
       - run: npm run build
@@ -111,6 +113,17 @@ jobs:
           name: car-engine-chromium66
           path: artifacts/car-css-e2e/*.png
           if-no-files-found: ignore
+  checks-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
   desktop:
     needs: checks
     strategy:

@@ -1,0 +1,110 @@
+{
+  "directionExceptions": [
+    {
+      "rule": "large-screen-no-app",
+      "from": "src/large-screen/main.tsx",
+      "to": "src/app/mainWindowRuntime.ts",
+      "reason": "大屏入口临时复用普通版主窗口运行时安装逻辑，待拆分共享运行时装配后移除反向依赖。",
+      "targetMilestone": "M5",
+      "targetTask": "R15"
+    }
+  ],
+  "stateWriteExceptions": [
+    {
+      "store": "useFloatingLyrics",
+      "file": "src/features/lyrics/floatingLyricsRuntime.ts",
+      "expression": "useFloatingLyrics.setState({enabled: (event as CustomEvent<boolean>).detail})",
+      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R12"
+    },
+    {
+      "store": "useFloatingLyrics",
+      "file": "src/features/lyrics/floatingLyricsRuntime.ts",
+      "expression": "useFloatingLyrics.setState({enabled: false})",
+      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R12"
+    },
+    {
+      "store": "useFloatingPreferences",
+      "file": "src/features/lyrics/FloatingLyricsWindow.tsx",
+      "expression": "useFloatingPreferences.setState( readFloatingPreferences( JSON.stringify({ ...useFloatingPreferences.getState(), fontSize: value.fontSize, locked: value.locked, activeColor: value.activeColor ?? useFloatingPreferences.getState().activeColor, inactiveColor: value.inactiveColor ?? useFloatingPreferences.getState().inactiveColor, alignment: value.alignment ?? useFloatingPreferences.getState().alignment, language: value.language ?? useFloatingPreferences.getState().language }) ) )",
+      "reason": "悬浮歌词窗口直接写入偏好设置，待迁移到设置用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R12"
+    },
+    {
+      "store": "useFloatingLyrics",
+      "file": "src/features/lyrics/LyricsView.tsx",
+      "expression": "useFloatingLyrics.setState({error: ''})",
+      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R12"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/plugins/host.ts",
+      "expression": "usePluginStore.setState({snapshot: {...result, status}})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/settings/ExtensionsSettings.tsx",
+      "expression": "usePluginStore.setState({error: commandErrorMessage(cause)})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/settings/ExtensionsSettings.tsx",
+      "expression": "usePluginStore.setState({error: undefined})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/settings/ExtensionsSettings.tsx",
+      "expression": "usePluginStore.setState({error: undefined})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/settings/ExtensionsSettings.tsx",
+      "expression": "usePluginStore.setState({error: undefined})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "usePluginStore",
+      "file": "src/features/settings/PluginInstallPlan.tsx",
+      "expression": "usePluginStore.setState({error: undefined})",
+      "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
+      "targetMilestone": "M5",
+      "targetTask": "R16"
+    },
+    {
+      "store": "useDownloadRequest",
+      "file": "src/large-screen/DownloadDialog.tsx",
+      "expression": "useDownloadRequest.setState({request: null})",
+      "reason": "大屏下载对话框直接写入下载请求状态，待迁移到下载用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R13"
+    },
+    {
+      "store": "useDownloadRequest",
+      "file": "src/large-screen/DownloadDialog.tsx",
+      "expression": "useDownloadRequest.setState({request: null})",
+      "reason": "大屏下载对话框直接写入下载请求状态，待迁移到下载用例接口。",
+      "targetMilestone": "M4",
+      "targetTask": "R13"
+    }
+  ]
+}

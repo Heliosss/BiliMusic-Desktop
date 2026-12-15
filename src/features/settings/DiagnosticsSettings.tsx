@@ -7,13 +7,12 @@ import {clearDiagnostics, diagnosticsRecent, saveDiagnosticsReport, type Diagnos
 import {formatDiagnosticEnvironment, readDiagnosticEnvironment, type DiagnosticEnvironment} from '../../services/diagnosticEnvironment'
 import {isMobile} from '../../services/platform'
 import {copyText} from '../../shared/copyText'
-import {CollectionDialog} from '../../shared/CollectionDialog'
+import {SharedDialog} from '../../shared/SharedDialog'
 import {currentDisplayVersion} from '../../shared/version'
-import {LargeDialog} from '../../large-screen/LargeDialog'
 import {DiagnosticFilters, DiagnosticTimeline, diagnosticHeading} from './DiagnosticTimeline'
 import {useOpenFeedback} from './feedbackEntry'
 
-export function DiagnosticsViewer({onClose, large = false, operation, initialArea}: {readonly onClose: () => void; readonly large?: boolean; readonly operation?: string; readonly initialArea?: DiagnosticArea}) {
+export function DiagnosticsViewer({onClose, operation, initialArea}: {readonly onClose: () => void; readonly operation?: string; readonly initialArea?: DiagnosticArea}) {
   const openFeedback = useOpenFeedback()
   const [area, setArea] = useState<DiagnosticArea | undefined>(initialArea)
   const [revision, reload] = useState(0)
@@ -93,9 +92,8 @@ export function DiagnosticsViewer({onClose, large = false, operation, initialAre
       if (epoch === accountEpoch()) setBusy(false)
     }
   }
-  const Dialog = large ? LargeDialog : CollectionDialog
   return (
-    <Dialog title="诊断记录" onClose={onClose} className="diagnostics-dialog">
+    <SharedDialog title="诊断记录" onClose={onClose} className="diagnostics-dialog">
       <p className="diagnostics-environment">{environment ? [`BiliMusic ${currentDisplayVersion}`, environment.system, environment.webview].join(' · ') : '正在读取设备信息…'}</p>
       <DiagnosticFilters
         area={trace ? null : area}
@@ -176,11 +174,11 @@ export function DiagnosticsViewer({onClose, large = false, operation, initialAre
           {notice}
         </p>
       )}
-    </Dialog>
+    </SharedDialog>
   )
 }
 
-export function DiagnosticsSettings({large = false}: {readonly large?: boolean}) {
+export function DiagnosticsSettings() {
   const [open, setOpen] = useState(false)
   const [environment, setEnvironment] = useState<DiagnosticEnvironment>()
   const [copied, setCopied] = useState('')
@@ -241,7 +239,7 @@ export function DiagnosticsSettings({large = false}: {readonly large?: boolean})
           </small>
         )}
       </SettingsDisclosure>
-      {open && <DiagnosticsViewer large={large} onClose={() => setOpen(false)} />}
+      {open && <DiagnosticsViewer onClose={() => setOpen(false)} />}
     </>
   )
 }

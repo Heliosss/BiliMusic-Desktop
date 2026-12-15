@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useId, useRef, useState, type SyntheticEvent, type ReactNode} from 'react'
 import {isTauri} from '@tauri-apps/api/core'
 import {ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Copy, Globe, Headphones, LoaderCircle, MessageSquareText, Tv} from '../../shared/icons'
-import {LargeDialog} from '../../large-screen/LargeDialog'
 import {accountEpoch} from '../../services/accountScope'
 import {formatDiagnosticEnvironment, readDiagnosticEnvironment, type DiagnosticEnvironment} from '../../services/diagnosticEnvironment'
 import {openFeedbackLink, previewFeedbackDiagnostic, readFeedbackAccount, readFeedbackPolicy, sendFeedback, type FeedbackAccount, type FeedbackCategory, type FeedbackDiagnostic, type FeedbackPolicy} from '../../services/feedback'
@@ -10,9 +9,9 @@ import {feedbackNotificationsEnabled, feedbackNotificationsSupported, setFeedbac
 import {FEEDBACK_IMAGE_MAX_COUNT, feedbackClipboardImages, readFeedbackImages, type FeedbackImage} from '../../services/feedbackImages'
 import {isLargeScreen, isMobile} from '../../services/platform'
 import {commandErrorMessage} from '../../services/userErrors'
-import {CollectionDialog} from '../../shared/CollectionDialog'
 import {copyText} from '../../shared/copyText'
 import {MobilePage} from '../../shared/MobilePage'
+import {SharedDialog} from '../../shared/SharedDialog'
 import {Select} from '../../shared/Select'
 import {currentDisplayVersion} from '../../shared/version'
 import {FeedbackHistory} from './FeedbackHistory'
@@ -75,18 +74,14 @@ export function FeedbackProvider({children, onLogin}: {readonly children: ReactN
     <FeedbackEntryContext.Provider value={open}>
       {children}
       {draft &&
-        (isLargeScreen ? (
-          <LargeDialog title={title} onClose={close} className="feedback-dialog">
-            {form}
-          </LargeDialog>
-        ) : isMobile ? (
+        (!isLargeScreen && isMobile ? (
           <MobilePage title={title} onBack={close} className="feedback-mobile-page">
             {form}
           </MobilePage>
         ) : (
-          <CollectionDialog title={title} onClose={close} className="feedback-dialog">
+          <SharedDialog title={title} onClose={close} className="feedback-dialog">
             {form}
-          </CollectionDialog>
+          </SharedDialog>
         ))}
     </FeedbackEntryContext.Provider>
   )

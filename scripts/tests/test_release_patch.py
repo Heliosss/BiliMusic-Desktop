@@ -110,10 +110,10 @@ class ReleasePatchTests(unittest.TestCase):
                         release_patch.main(release_patch.parse_args([*args, '--prebuilt-ohos', staged]))
                 manifest.assert_not_called()
                 release_patch.main(release_patch.parse_args(['--targets', 'cloud-all', '--plan-only']))
-                values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                values = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
                 self.assertEqual((values['ohos'], values['prebuilt_ohos']), ('true', ''))
                 release_patch.main(release_patch.parse_args([*args, '--prebuilt-ohos', 'head']))
-                values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                values = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
                 self.assertEqual(values['prebuilt_ohos'], source)
                 self.assertEqual(values['ohos'], 'false')
                 self.assertEqual((values['ios'], values['macos_verify'], values['build'], values['current']),
@@ -124,7 +124,7 @@ class ReleasePatchTests(unittest.TestCase):
                 current = {'version': '0.5.1', 'platforms': [{'id': 'ohos', 'build': 1}]}
                 manifest.return_value = current
                 release_patch.main(release_patch.parse_args(['--targets', 'ohos', '--plan-only']))
-                values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                values = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
                 self.assertEqual((values['ohos'], values['build'], values['android'], values['desktop']),
                                  ('true', '2', '[]', '[]'))
 
@@ -308,7 +308,7 @@ class ReleasePatchTests(unittest.TestCase):
     def test_deployment_env_overrides_permission_checked_local_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             config = Path(temporary) / 'deploy.json'
-            config.write_text(json.dumps({'websiteSsh': 'deploy@host.example.test', 'websiteRoot': '/opt/site'}))
+            config.write_text(json.dumps({'websiteSsh': 'deploy@host.example.test', 'websiteRoot': '/opt/site'}), encoding='utf-8')
             config.chmod(0o600)
             self.assertEqual(release_patch.deployment({'RELEASE_SITE_ROOT': '/opt/override'}, config),
                              ('host.example.test', 'deploy', '/opt/override'))

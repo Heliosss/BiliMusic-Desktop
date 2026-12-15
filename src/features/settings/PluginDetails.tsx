@@ -1,11 +1,9 @@
 import {useState, type ReactNode} from 'react'
 import {invoke, isTauri} from '@tauri-apps/api/core'
-import {CollectionDialog} from '../../shared/CollectionDialog'
-import {LargeDialog} from '../../large-screen/LargeDialog'
-import {isLargeScreen} from '../../services/platform'
 import {pluginDisplayLink, type PluginDisplay} from '../../services/pluginMarketDisplay'
 import {ArrowDownToLine, Flame, Music2, Palette, Puzzle, Star} from '../../shared/icons'
 import {formatPlayCount} from '../../shared/count'
+import {SharedDialog} from '../../shared/SharedDialog'
 import {pluginPermissionLabel, pluginPlatformLabels, type PluginEntry, type PluginPlatform, type PluginRelease, type PluginStats} from '../../services/pluginRegistry'
 import {PluginIconThemeChoices} from './PluginIconThemeChoices'
 import {useDesktopExtensions} from '../plugins/host'
@@ -230,7 +228,6 @@ function PluginContacts({display}: Readonly<{display: PluginDisplay}>) {
 
 function PluginScreenshots({entry}: Readonly<{entry: PluginEntry}>) {
   const [selected, setSelected] = useState<number>()
-  const Dialog = isLargeScreen ? LargeDialog : CollectionDialog
   const caption = (index: number) => `${entry.name}预览 ${index + 1}`
   return (
     <section className="plugin-section">
@@ -243,9 +240,9 @@ function PluginScreenshots({entry}: Readonly<{entry: PluginEntry}>) {
         ))}
       </div>
       {selected !== undefined && (
-        <Dialog title={caption(selected)} className="plugin-screenshot-dialog" onClose={() => setSelected(undefined)}>
+        <SharedDialog title={caption(selected)} className="plugin-screenshot-dialog" onClose={() => setSelected(undefined)}>
           <PluginImage asset={entry.screenshots[selected]} alt={caption(selected)} eager />
-        </Dialog>
+        </SharedDialog>
       )}
     </section>
   )

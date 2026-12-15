@@ -18,11 +18,11 @@ def updater_target(package):
 
 
 def signature_text(path):
-    text = Path(path).read_text().strip()
+    text = Path(path).read_text(encoding='utf-8').strip()
     try:
         decoded = base64.b64decode(text, validate=True).decode()
         signature = base64.b64decode(decoded.splitlines()[1], validate=True)
-        public = base64.b64decode(base64.b64decode(KEY.read_text().strip()).decode().splitlines()[1])
+        public = base64.b64decode(base64.b64decode(KEY.read_text(encoding='utf-8').strip()).decode().splitlines()[1])
         require(len(signature) == 74 and signature[2:10] == public[2:10], 'OTA signature belongs to a different key')
     except (ValueError, IndexError, UnicodeError):
         raise ValueError('Invalid OTA signature or updater key') from None
@@ -73,7 +73,7 @@ def prepare_updater(build_dir, output, build, original_names, previous=None):
         if build_number:
             manifest['platforms'][target]['build'] = build_number
     # An explicit empty feed prevents retaining an updater for an older release.
-    (output / 'updater.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+    (output / 'updater.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return manifest
 
 
@@ -83,7 +83,7 @@ def updater_assets(bundle, version, targets=None, previous=None):
     if not path.exists():
         require(previous is None and not any((targets or {}).values()), 'Missing updater feed')
         return None, []
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding='utf-8'))
     platforms = manifest['platforms']
     require(manifest['version'] == version and set(platforms) <= set(TARGETS.values()), 'Invalid OTA release version/platform')
     for target, build_number in (targets or {}).items():

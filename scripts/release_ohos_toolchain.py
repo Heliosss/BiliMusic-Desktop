@@ -31,7 +31,7 @@ SFTP_WORKERS = 16
 
 
 def toolchain_pin():
-    pin = json.loads(PIN_FILE.read_text())
+    pin = json.loads(PIN_FILE.read_text(encoding='utf-8'))
     require(re.fullmatch(r'v\d+(?:\.\d+){3}', pin['sdkVersion'])
             and pin['filename'] == f"deveco-cli-macos-arm64-{pin['sdkVersion']}-arm64-sdk.tar.gz"
             and pin['apiVersion'] == pin['sdkVersion'][1:].split('.')[0]
@@ -245,7 +245,7 @@ def install_toolchain(cache, destination, host, user):
         native = contents / 'sdk/default/openharmony/native'
         require((contents / 'tools/hvigor/bin/hvigorw').is_file() and (native / 'llvm/bin/clang').is_file(),
                 'Incomplete HarmonyOS CLI toolchain')
-        metadata = json.loads((native / 'oh-uni-package.json').read_text())
+        metadata = json.loads((native / 'oh-uni-package.json').read_text(encoding='utf-8'))
         require((metadata['apiVersion'], 'v' + metadata['version']) == (pin['apiVersion'], pin['sdkVersion']),
                 'HarmonyOS CLI SDK identity mismatch')
         contents.rename(destination)
