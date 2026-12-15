@@ -747,6 +747,75 @@ mod tests {
     }
 
     #[test]
+    fn unsettled_activation_is_reported_as_unfinished_not_timeout() {
+        let frames = execute(
+            "export function activate() { return new Promise(() => {}) }",
+            &[],
+        );
+        assert!(
+            matches!(
+                &frames[..],
+                [WorkerFrame::Ready { outcome: Err(error), .. }]
+                    if error.code == "internal" && error.message == "插件没有完成当前操作"
+            ),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn async_task_exception_keeps_the_first_error_code() {
+        let frames = execute(
+            r#"
+                export function activate() {
+                    queueMicrotask(() => {
+                        const error = new Error('async failure');
+                        error.code = 'invalid_argument';
+                        throw error;
+                    });
+                    queueMicrotask(() => {
+                        const error = new Error('second failure');
+                        error.code = 'permission_denied';
+                        throw error;
+                    });
+                    return new Promise(() => {});
+                }
+            "#,
+            &[],
+        );
+        assert!(
+            matches!(
+                &frames[..],
+                [WorkerFrame::Ready { outcome: Err(error), .. }]
+                    if error.code == "invalid_argument"
+            ),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn rejected_activation_preserves_its_error_code() {
+        let frames = execute(
+            r#"
+                export async function activate() {
+                    await Promise.resolve();
+                    const error = new Error('activation failed');
+                    error.code = 'permission_denied';
+                    throw error;
+                }
+            "#,
+            &[],
+        );
+        assert!(
+            matches!(
+                &frames[..],
+                [WorkerFrame::Ready { outcome: Err(error), .. }]
+                    if error.code == "permission_denied"
+            ),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
     fn rejected_activation_surfaces_as_failure_after_draining_jobs() {
         // 0.15 的 drain_jobs 会把失败任务暂存为 JobError；被 await 的 Promise
         // 仍要把异常上报为 Ready::Err，不能被 drain 循环吞掉。

@@ -453,6 +453,71 @@ fn blob_ipc_denies_data_recorded_under_another_publisher() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[cfg(test)]
+#[test]
+fn blob_ipc_round_trips_one_mebibyte_through_real_storage() {
+    let root = std::env::temp_dir().join(format!("bilimusic-blob-1m-{}", uuid::Uuid::new_v4()));
+    let storage = BlobStorage::at(&root);
+    storage.initialize().unwrap();
+    let apply = |input| {
+        run(
+            &storage,
+            "test.blob",
+            None,
+            serde_json::from_value(input).unwrap(),
+        )
+        .unwrap()
+    };
+    let payload: Vec<u8> = (0..1024 * 1024).map(|index| (index % 251) as u8).collect();
+    let meta = apply(json!({
+        "kind": "put",
+        "key": "big",
+        "bytes": STANDARD.encode(&payload),
+        "contentType": "application/octet-stream"
+    }));
+    assert_eq!(meta["sizeBytes"], json!(1024 * 1024));
+    let lease = apply(json!({"kind": "openRead", "key": "big"}));
+    let read_id = lease["id"].as_str().unwrap();
+    let mut assembled = Vec::with_capacity(payload.len());
+    let chunk_size = 256 * 1024;
+    let mut offset = 0usize;
+    while offset < payload.len() {
+        let response = apply(json!({
+            "kind": "read",
+            "readId": read_id,
+            "offset": offset,
+            "length": chunk_size
+        }));
+        let block = STANDARD
+            .decode(response["$bytes"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(block.len(), chunk_size.min(payload.len() - offset));
+        assert_eq!(block, payload[offset..offset + block.len()]);
+        assembled.extend_from_slice(&block);
+        offset += block.len();
+    }
+    assert_eq!(assembled, payload);
+    assert_eq!(
+        apply(json!({"kind": "closeRead", "readId": read_id})),
+        Value::Null
+    );
+    let closed = run(
+        &storage,
+        "test.blob",
+        None,
+        serde_json::from_value(json!({
+            "kind": "read",
+            "readId": read_id,
+            "offset": 0,
+            "length": 1
+        }))
+        .unwrap(),
+    )
+    .unwrap_err();
+    assert_eq!(closed.code, "not_found");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 fn permission_denied() -> PluginFailure {
     PluginFailure::new("permission_denied", "插件未获授 Blob 存储权限")
 }

@@ -1,5 +1,6 @@
 #![cfg(desktop)]
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -82,6 +83,59 @@ fn real_app_worker_runs_code_and_exchanges_scoped_calls_over_pipes() {
     assert_eq!(
         read_frame(&mut output),
         json!({"type":"return","id":1,"outcome":{"Ok":{"title":"HELLO","version":1}}})
+    );
+}
+
+#[test]
+fn real_app_worker_reads_one_mebibyte_blob_through_sdk() {
+    let (_worker, mut input, mut output) = Worker::launch();
+    write_frame(
+        &mut input,
+        json!({
+            "type": "start", "protocol": 1, "activation": {"reason": "command"},
+            "source": r#"
+                export function activate(sdk) {
+                    sdk.commands.bind('read-big', async () => {
+                        const bytes = await sdk.blob.read({readId: 'lease', offset: 0, length: 1048576});
+                        let mismatched = 0;
+                        for (let index = 0; index < bytes.length; index++) {
+                            if (bytes[index] !== 0x24) mismatched++;
+                        }
+                        return {length: bytes.length, first: bytes[0], last: bytes[bytes.length - 1], mismatched};
+                    });
+                }
+            "#,
+        }),
+    );
+    assert_eq!(
+        read_frame(&mut output),
+        json!({"type":"ready","protocol":1,"outcome":{"Ok":null}})
+    );
+    write_frame(
+        &mut input,
+        json!({
+            "type": "invoke", "id": 1, "method": "command",
+            "args": {"id": "read-big", "args": null, "context": {"trigger": "menu"}}
+        }),
+    );
+    let call = read_frame(&mut output);
+    assert_eq!(call["type"], "call");
+    assert_eq!(call["method"], "blob.read");
+    assert_eq!(
+        call["args"],
+        json!([{"readId": "lease", "offset": 0, "length": 1048576}])
+    );
+    let encoded = STANDARD.encode(vec![0x24u8; 1024 * 1024]);
+    write_frame(
+        &mut input,
+        json!({"type": "complete", "id": call["id"], "outcome": {"Ok": {"$bytes": encoded}}}),
+    );
+    assert_eq!(
+        read_frame(&mut output),
+        json!({
+            "type": "return", "id": 1,
+            "outcome": {"Ok": {"length": 1048576, "first": 36, "last": 36, "mismatched": 0}}
+        })
     );
 }
 
