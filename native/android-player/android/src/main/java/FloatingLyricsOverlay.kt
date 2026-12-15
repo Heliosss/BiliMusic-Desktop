@@ -60,9 +60,7 @@ object FloatingLyricsOverlay {
     private val controlVisibility = FloatingLyricsControls()
     private var data = JSONObject()
     private var translations = JSONArray()
-    private var flowRevision = 0L
-    private var flowCacheKey: String? = null
-    private var flowCacheRows: List<CenteredLyricRow> = emptyList()
+    private val flowLayout = CenteredLyricLayout()
     private val handler = Handler(Looper.getMainLooper())
     private val tick =
         object : Runnable {
@@ -104,8 +102,7 @@ object FloatingLyricsOverlay {
 
     internal fun setTimeline(timeline: JSONObject) {
         data = timeline
-        flowRevision++
-        flowCacheKey = null
+        flowLayout.invalidate()
         translations = JSONArray()
         val lines = timeline.optJSONArray("lines")
         for (index in 0 until (lines?.length() ?: 0)) {
@@ -129,8 +126,7 @@ object FloatingLyricsOverlay {
         val args = JSONObject(raw)
         when (args.optString("action")) {
             "configure" -> {
-                flowRevision++
-                flowCacheKey = null
+                flowLayout.invalidate()
                 fontSize = args.optDouble("fontSize", fontSize.toDouble()).toFloat().coerceIn(18f, 48f)
                 locked = args.optBoolean("locked", locked)
                 showUnlockButton =
@@ -715,21 +711,15 @@ object FloatingLyricsOverlay {
         output.setTextColor(inactiveColor)
         next.setTextColor(inactiveColor)
         val available = output.lyricWidth().toFloat()
-        val gapWidth = output.paint.measureText(CENTERED_FLOW_GAP)
-        val widths = ArrayList<Float>(lines.length())
-        for (i in 0 until lines.length()) {
-            val line = lines.optJSONObject(i)
-            widths += output.paint.measureText(if (line == null) "" else lyricDisplayText(line.optString("text")))
-        }
-        val cacheKey = "$flowRevision|${available.toInt()}|${fontSize.toBits()}"
         val rows =
-            if (flowCacheKey == cacheKey) {
-                flowCacheRows
-            } else {
-                FloatingLyricsFlow.pack(widths, available, gapWidth).also {
-                    flowCacheKey = cacheKey
-                    flowCacheRows = it
-                }
+            flowLayout.rows(available, output.paint.textSize) {
+                val gapWidth = output.paint.measureText(CENTERED_FLOW_GAP)
+                val widths =
+                    List(lines.length()) { index ->
+                        val line = lines.optJSONObject(index)
+                        output.paint.measureText(if (line == null) "" else lyricDisplayText(line.optString("text")))
+                    }
+                FloatingLyricsFlow.pack(widths, available, gapWidth)
             }
         val activeOriginal = if (activeIndex >= 0) lines.optJSONObject(activeIndex) else null
         val activeLine =

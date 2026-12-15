@@ -101,3 +101,58 @@ test('a finished long scrolling sentence stays highlighted beside the final acti
     delete globalThis.getComputedStyle
   }
 })
+
+test('centered lyrics reuse geometry across clock frames but refresh timings, text and font size', t => {
+  const element = dom.window.Element.prototype
+  const clientWidth = Object.getOwnPropertyDescriptor(element, 'clientWidth')
+  let reads = 0
+  let width = 200
+  let resize
+  const previousObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    constructor(callback) {
+      resize = callback
+    }
+    observe() {}
+    disconnect() {}
+  }
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
+  Object.defineProperty(element, 'clientWidth', {configurable: true, get: () => width})
+  t.after(() => {
+    Object.defineProperty(element, 'clientWidth', clientWidth)
+    globalThis.ResizeObserver = previousObserver
+    delete globalThis.getComputedStyle
+  })
+  t.mock.method(element, 'getBoundingClientRect', function () {
+    if (this.closest('.floating-flow-measure')) reads++
+    return {width: 60}
+  })
+  const frame = (start, fontSize = 28, single = false) =>
+    createElement(FloatingCenteredLines, {
+      lines: single
+        ? [{text: '新歌', timeMs: 0}]
+        : [
+            {text: '早晨', timeMs: 0},
+            {text: '日落', timeMs: start}
+          ],
+      fontSize,
+      timeMs: 500,
+      identityPrefix: 'player',
+      className: 'floating-lyric-lines'
+    })
+  const view = render(frame(1000))
+  const active = () => view.container.querySelector('.floating-flow-segment.current')?.textContent
+  assert.equal(active(), '早晨')
+  for (let n = 0; n < 10; n++) view.rerender(frame(300))
+  assert.equal(active(), '日落')
+  assert.equal(reads, 2)
+  width = 100
+  require('@testing-library/react').act(() => resize())
+  assert.equal(view.container.querySelectorAll('[data-flow-row]').length, 2)
+  assert.equal(reads, 2)
+  view.rerender(frame(300, 32))
+  assert.equal(reads, 4)
+  view.rerender(frame(300, 32, true))
+  assert.equal(active(), '新歌')
+  assert.equal(reads, 5)
+})

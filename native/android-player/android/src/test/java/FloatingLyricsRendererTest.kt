@@ -33,6 +33,26 @@ import java.time.Duration
 class FloatingLyricsRendererTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test
+    fun centeredFlowMeasuresOncePerLayoutAndInvalidatesOnTimelineChanges() {
+        val layout = CenteredLyricLayout()
+        var measurements = 0
+
+        fun rows(width: Float, size: Float) =
+            layout.rows(width, size) {
+                measurements++
+                FloatingLyricsFlow.pack(listOf(size, size), width, 10f)
+            }
+
+        repeat(30) { assertEquals(1, rows(100f, 40f).size) }
+        assertEquals(1, measurements)
+        assertEquals(2, rows(80f, 40f).size)
+        assertEquals(1, rows(80f, 30f).size)
+        layout.invalidate()
+        rows(80f, 30f)
+        assertEquals(4, measurements)
+    }
+
     private fun label(
         text: String,
         right: Boolean = false,

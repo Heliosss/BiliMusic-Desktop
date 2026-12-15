@@ -12,6 +12,31 @@ internal data class CenteredLyricRow(
     val scrolling: Boolean,
 )
 
+/** The overlay ticks every 33 ms. Only measure on timeline, style or geometry changes. */
+internal class CenteredLyricLayout {
+    private var width = 0f
+    private var fontSize = 0f
+    private var cached: List<CenteredLyricRow>? = null
+
+    fun invalidate() {
+        cached = null
+    }
+
+    fun rows(
+        available: Float,
+        textSize: Float,
+        measure: () -> List<CenteredLyricRow>,
+    ): List<CenteredLyricRow> {
+        val previous = cached
+        if (previous != null && available == width && textSize == fontSize) return previous
+        val rows = measure()
+        width = available
+        fontSize = textSize
+        cached = rows
+        return rows
+    }
+}
+
 /**
  * Centered original lyrics flow like a short paragraph: whole consecutive sentences share
  * a row while they fit the measured width. A long sentence alone keeps marquee scrolling.

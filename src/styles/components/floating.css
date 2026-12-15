@@ -35,11 +35,13 @@ html[data-window="lyrics"][data-theme],html[data-window="lyrics"] body,html[data
 .floating-lyric-line .word-lyric { white-space:nowrap; }
 .floating-lyric-line .lyric-word { background-image:linear-gradient(to right,var(--floating-active,var(--lyric-active)) var(--word-progress),var(--floating-inactive,var(--lyric-unsung)) var(--word-progress)); }
 /* True-centered lyric stream: whole short sentences share one centered row. Long sentences stay in a normal marquee row. */
-.floating-lyric-line[data-flow-row] { display:flex;align-items:baseline;justify-content:center;column-gap:.5em;width:100%; }
+.floating-lyric-line[data-flow-row] { display:flex;align-items:baseline;justify-content:center;width:100%; }
+.floating-flow-segment + .floating-flow-segment { margin-left:.5em; }
+.floating-flow-measure > span { display:block;width:max-content; }
 .floating-flow-segment { flex:none;white-space:nowrap; }
 .floating-flow-segment.current,.floating-flow-segment.sung { color:var(--floating-active,var(--lyric-active)); }
 .floating-flow-segment.upcoming { color:var(--floating-inactive,var(--lyric-unsung)); }
-.floating-flow-measure { position:fixed!important;left:-100000px!important;top:0!important;display:block!important;width:max-content!important;max-width:none!important;height:auto!important;visibility:hidden!important;pointer-events:none!important;overflow:visible!important;filter:none!important;text-align:left!important; }
+.floating-flow-measure { position:absolute;width:0;height:0;visibility:hidden;pointer-events:none;overflow:hidden; }
 .floating-lyrics-window .floating-unlock { position:absolute;z-index:2;top:5px;right:14px;gap:6px;width:auto;height:28px;padding:0 9px;visibility:hidden;opacity:0;background:var(--floating-glass);font:inherit;font-size:var(--text-11); }
 .floating-lyrics-window:is(:hover,:has(:focus-visible)) .floating-unlock { visibility:visible;opacity:1; }
 .floating-colors-popover { position:absolute;z-index:3;bottom:40px;left:50%;transform:translateX(-50%);width:218px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 4px 20px #0002; }

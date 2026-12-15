@@ -1,7 +1,7 @@
-import {useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler} from 'react'
+import {useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler} from 'react'
 import type {LyricLine} from '../../domain/lyrics'
 import {lyricDisplayText} from '../../domain/lyricDisplay'
-import {floatingCenteredSlots, type FloatingCenteredSegment, type FloatingCenteredSlot} from '../../domain/lyricTimeline'
+import {floatingCenteredSlots, packFloatingCenteredRows, type FloatingCenteredRow, type FloatingCenteredSegment} from '../../domain/lyricTimeline'
 import {FloatingLyricMarquee} from './FloatingLyricMarquee'
 import {WordLyric} from './WordLyric'
 
@@ -10,7 +10,26 @@ function segmentClass(segment: FloatingCenteredSegment) {
   return segment.sung ? 'sung' : 'upcoming'
 }
 
-type Metrics = {lines: readonly LyricLine[]; fontSize: number; width: number; gap: number; widths: number[]}
+// Batch writes before reading geometry so the browser can lay out all sentences at once.
+function measureLines(root: HTMLElement, texts: string[], fontSize: number) {
+  const probe = document.createElement('div')
+  probe.className = 'floating-lyric-line floating-flow-measure'
+  probe.setAttribute('aria-hidden', 'true')
+  const labels = texts.map(text => {
+    const label = document.createElement('span')
+    label.textContent = lyricDisplayText(text)
+    probe.appendChild(label)
+    return label
+  })
+  root.appendChild(probe)
+  try {
+    const computedSize = Number.parseFloat(getComputedStyle(probe).fontSize)
+    const gap = (Number.isFinite(computedSize) ? computedSize : fontSize) * 0.5
+    return {gap, widths: labels.map(label => label.getBoundingClientRect().width)}
+  } finally {
+    probe.remove()
+  }
+}
 
 export function FloatingCenteredLines({
   lines,
@@ -38,49 +57,39 @@ export function FloatingCenteredLines({
   readonly emptyArtist?: string
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const [metrics, setMetrics] = useState<Metrics | null>(null)
+  // IPC recreates the array on every clock update. Only the ordered texts affect
+  // geometry. Timing and word highlighting always use the latest frame below.
+  const textKey = useMemo(() => JSON.stringify(lines.map(line => line.text)), [lines])
+  const [packed, setPacked] = useState<{textKey: string; rows: FloatingCenteredRow[]} | null>(null)
   useLayoutEffect(() => {
     const root = host.current
     if (!root) return
-    let alive = true
-    const measure = () => {
-      if (!alive) return
-      const width = root.clientWidth
+    const texts = JSON.parse(textKey) as string[]
+    let metrics: ReturnType<typeof measureLines> | undefined
+    let width = -1
+    const layout = () => {
+      const available = root.clientWidth
+      if (available === width) return
+      width = available
       if (width <= 0) return
-      const probe = document.createElement('div')
-      probe.className = 'floating-lyric-line floating-flow-measure'
-      probe.setAttribute('aria-hidden', 'true')
-      root.appendChild(probe)
-      const computedSize = Number.parseFloat(getComputedStyle(probe).fontSize)
-      const gap = (Number.isFinite(computedSize) ? computedSize : fontSize) * 0.5
-      const widths = lines.map(line => {
-        probe.textContent = lyricDisplayText(line.text)
-        return probe.getBoundingClientRect().width
-      })
-      probe.remove()
-      setMetrics(previous =>
-        previous && previous.lines === lines && previous.fontSize === fontSize && previous.width === width && Math.abs(previous.gap - gap) < 0.05 && previous.widths.length === widths.length && previous.widths.every((value, index) => Math.abs(value - widths[index]) < 0.05)
-          ? previous
-          : {lines, fontSize, width, gap, widths}
-      )
+      metrics ??= measureLines(root, texts, fontSize)
+      setPacked({textKey, rows: packFloatingCenteredRows(metrics.widths, width, metrics.gap)})
     }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    const refreshFonts = () => {
+      width = -1
+      metrics = undefined
+      layout()
+    }
+    layout()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(layout)
     observer?.observe(root)
-    const fonts = typeof document === 'undefined' ? undefined : document.fonts
-    void fonts?.ready?.then(() => measure()).catch(() => undefined)
+    document.fonts?.addEventListener?.('loadingdone', refreshFonts)
     return () => {
-      alive = false
       observer?.disconnect()
+      document.fonts?.removeEventListener?.('loadingdone', refreshFonts)
     }
-  }, [lines, fontSize])
-  const valid = metrics && metrics.lines === lines && metrics.fontSize === fontSize
-  const slots: [FloatingCenteredSlot, FloatingCenteredSlot] = valid
-    ? floatingCenteredSlots(lines, timeMs, subtitles, metrics.widths, metrics.width, metrics.gap)
-    : [
-        {segments: [], scrolling: false},
-        {segments: [], scrolling: false}
-      ]
+  }, [textKey, fontSize])
+  const slots = floatingCenteredSlots(lines, timeMs, subtitles, packed?.textKey === textKey ? packed.rows : [])
   const placeholder = (slot: number) => {
     if (lines.length) return '\u00a0'
     if (slot === 0) return emptyTitle || '开始播放，让歌词陪着你'

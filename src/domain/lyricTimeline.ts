@@ -136,9 +136,8 @@ export function packFloatingCenteredRows(widths: readonly number[], availableWid
   return rows
 }
 
-export function floatingCenteredSlots(lines: LyricLine[], timeMs: number, subtitles: boolean, widths: readonly number[], availableWidth: number, gapWidth: number): [FloatingCenteredSlot, FloatingCenteredSlot] {
+export function floatingCenteredSlots(lines: LyricLine[], timeMs: number, subtitles: boolean, rows: readonly FloatingCenteredRow[]): [FloatingCenteredSlot, FloatingCenteredSlot] {
   const empty = (): FloatingCenteredSlot => ({segments: [], scrolling: false})
-  const rows = packFloatingCenteredRows(widths.slice(0, lines.length), availableWidth, gapWidth)
   if (!rows.length) return [empty(), empty()]
   const index = lyricAt(lines, timeMs)
   const active = lyricAt(lines, timeMs, !subtitles)
