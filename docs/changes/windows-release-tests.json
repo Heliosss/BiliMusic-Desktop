@@ -1,0 +1,7 @@
+{
+  "pr": 200,
+  "kind": "internal",
+  "platforms": ["windows"],
+  "summary": "修复 Windows 本地发布脚本与 release 测试的跨平台兼容问题。",
+  "detail": "发布脚本在 Windows 上以 UTF-8 写入清单、在合并失败时先关闭临时文件再删除、使用系统文件锁，并只在 POSIX 校验部署配置权限；release 测试显式按 UTF-8 读取工作流、使用 POSIX 远端路径与 file URL、把 --import 预加载路径转为 file URL，并跳过或不检查 Windows 不支持的权限位、符号链接与 POSIX shell 桩断言。"
+}

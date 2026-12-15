@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -180,17 +180,18 @@ class ReleasePatchTests(unittest.TestCase):
                     release_patch.transfer_staged_ohos(fetch, version, source)
                 release_patch.cleanup_staged_ohos('host', 'user', version, source)
                 self.assertEqual({call.args[0] for call in sftp.remove.call_args_list},
-                                 {str(Path(destination) / path.name) for path in fragment.iterdir()})
+                                 {str(PurePosixPath(destination) / path.name) for path in fragment.iterdir()})
                 sftp.rmdir.assert_called_once_with(destination)
                 connect.reset_mock()
                 publish_release.save_json(notice, {'version': version, 'sourceCommit': 'b' * 40})
                 with self.assertRaisesRegex(ValueError, 'notices mismatch'):
                     release_patch.transfer_staged_ohos(args, version, source)
                 connect.assert_not_called()
-            notice.unlink()
-            notice.symlink_to(build)
-            with self.assertRaisesRegex(ValueError, 'Invalid staged HarmonyOS file'):
-                release_patch.validate_staged_ohos(fragment, version, source)
+            if os.name != 'nt':
+                notice.unlink()
+                notice.symlink_to(build)
+                with self.assertRaisesRegex(ValueError, 'Invalid staged HarmonyOS file'):
+                    release_patch.validate_staged_ohos(fragment, version, source)
 
     def test_fetch_and_cleanup_reject_remote_symlinks(self):
         source = 'a' * 40
@@ -311,6 +312,7 @@ class ReleasePatchTests(unittest.TestCase):
             config.chmod(0o600)
             self.assertEqual(release_patch.deployment({'RELEASE_SITE_ROOT': '/opt/override'}, config),
                              ('host.example.test', 'deploy', '/opt/override'))
-            config.chmod(0o644)
-            with self.assertRaisesRegex(ValueError, '0600'):
-                release_patch.deployment({}, config)
+            if os.name == 'posix':
+                config.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, '0600'):
+                    release_patch.deployment({}, config)

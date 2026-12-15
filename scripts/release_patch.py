@@ -117,7 +117,9 @@ def deployment(env, path=None):
         if path.exists():
             try:
                 info = path.lstat()
-                require(stat.S_ISREG(info.st_mode) and info.st_mode & 0o077 == 0, 'Insecure deployment configuration permissions')
+                require(stat.S_ISREG(info.st_mode), 'Deployment configuration is not a regular file')
+                if os.name == 'posix':
+                    require(info.st_mode & 0o077 == 0, 'Insecure deployment configuration permissions')
                 config = read_json(path)
                 user, sep, host = config.get('websiteSsh', '').rpartition('@')
                 values = [values[0] or (host if sep else host or None), values[1] or user, values[2] or config.get('websiteRoot')]

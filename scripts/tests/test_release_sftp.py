@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import os
 import json
 import stat
 import sys
@@ -76,7 +77,8 @@ class ReleaseSFTPTests(unittest.TestCase):
         self.assertEqual((self.work / 'assets' / kept['name']).read_bytes(), b'already verified')
         assembled = self.work / 'assets' / changed['name']
         self.assertEqual(assembled.read_bytes(), b'abcdefghijklmn')
-        self.assertEqual(stat.S_IMODE(assembled.stat().st_mode), 0o644)
+        if os.name == 'posix':
+            self.assertEqual(stat.S_IMODE(assembled.stat().st_mode), 0o644)
         self.assertFalse(parts.exists())
 
     def test_smaller_parts_repair_checkpoints_from_the_previous_part_size(self):
@@ -107,13 +109,15 @@ class ReleaseSFTPTests(unittest.TestCase):
         destination = site / 'apk-downloads' / source.name
 
         release.stage_website_apks(site, self.work, manifest)
-        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o644)
+        if os.name == 'posix':
+            self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o644)
         self.assertEqual(destination.read_bytes(), source.read_bytes())
 
         destination.chmod(0o600)
         source.unlink()
         release.stage_website_apks(site, self.work, manifest)
-        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o644)
+        if os.name == 'posix':
+            self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o644)
 
     def test_part_timeout_retries_on_a_fresh_connection(self):
         self.asset('asset.bin', b'leftdata')
