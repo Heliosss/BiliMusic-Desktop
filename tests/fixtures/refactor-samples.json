@@ -1,0 +1,493 @@
+{
+  "schemaVersion": 1,
+  "description": "R01 架构整理共用脱敏样本。所有曲目、账号和歌单均为合成数据，离线可重放。",
+  "legacyQueue": {
+    "description": "旧播放队列与断点续播样本，直接引用已有运行时样本并补充旧版本地存储快照。",
+    "references": [
+      "tests/fixtures/native-occurrences.json",
+      "tests/fixtures/native-playback.json",
+      "tests/fixtures/queue-visibility-order.json",
+      "tests/fixtures/resume-policy.json"
+    ],
+    "legacyLocalStorageSnapshot": {
+      "storageKey": "resonance-player-v1",
+      "persistedVersion": 2,
+      "state": {
+        "queueId": "synthetic-queue-1001",
+        "queueReversed": false,
+        "queueOrder": [
+          "bilibili:BV1xx411c7mD:1001",
+          "bilibili:BV1xx411c7mD:1002"
+        ],
+        "hiddenQueueTracks": [],
+        "queueBase": [
+          {
+            "id": "bilibili:BV1xx411c7mD:1001",
+            "source": {
+              "provider": "bilibili",
+              "bvid": "BV1xx411c7mD",
+              "cid": 1001,
+              "page": 1
+            },
+            "title": "合成曲目一",
+            "artist": "合成歌手",
+            "album": "合成专辑",
+            "durationSeconds": 180,
+            "liked": true
+          },
+          {
+            "id": "bilibili:BV1xx411c7mD:1002",
+            "source": {
+              "provider": "bilibili",
+              "bvid": "BV1xx411c7mD",
+              "cid": 1002,
+              "page": 2
+            },
+            "title": "合成曲目二",
+            "artist": "合成歌手",
+            "album": "合成专辑",
+            "durationSeconds": 45,
+            "liked": false
+          }
+        ],
+        "queue": [
+          {
+            "id": "bilibili:BV1xx411c7mD:1001",
+            "source": {
+              "provider": "bilibili",
+              "bvid": "BV1xx411c7mD",
+              "cid": 1001,
+              "page": 1
+            },
+            "title": "合成曲目一",
+            "artist": "合成歌手",
+            "album": "合成专辑",
+            "durationSeconds": 180,
+            "liked": true
+          },
+          {
+            "id": "bilibili:BV1xx411c7mD:1002",
+            "source": {
+              "provider": "bilibili",
+              "bvid": "BV1xx411c7mD",
+              "cid": 1002,
+              "page": 2
+            },
+            "title": "合成曲目二",
+            "artist": "合成歌手",
+            "album": "合成专辑",
+            "durationSeconds": 45,
+            "liked": false
+          }
+        ],
+        "current": {
+          "id": "bilibili:BV1xx411c7mD:1001",
+          "source": {
+            "provider": "bilibili",
+            "bvid": "BV1xx411c7mD",
+            "cid": 1001,
+            "page": 1
+          },
+          "title": "合成曲目一",
+          "artist": "合成歌手",
+          "album": "合成专辑",
+          "durationSeconds": 180,
+          "liked": true
+        },
+        "currentIndex": 0,
+        "queueSource": {
+          "kind": "playlist",
+          "id": "synthetic-playlist-1001"
+        },
+        "progressSeconds": 42,
+        "durationSeconds": 180,
+        "volume": 0.8,
+        "muted": false,
+        "lastAudibleVolume": 0.8,
+        "rate": 1,
+        "shuffled": false,
+        "repeatMode": "all",
+        "resumeThresholdSeconds": 600
+      }
+    },
+    "resumeReplay": {
+      "description": "旧断点重放：阈值 600 秒，曲目时长达到阈值且位置不小于 1 秒并早于总时长 1 秒时恢复已保存位置，否则从 0 开始；合集条目当前没有单独的排除规则。",
+      "preferences": {
+        "resumeThresholdSeconds": 600,
+        "startOnLaunch": true
+      },
+      "checkpoints": [
+        {
+          "id": "checkpoint-1001",
+          "trackId": "bilibili:BV1xx411c7mD:1001",
+          "positionSeconds": 42,
+          "durationSeconds": 180,
+          "collection": false,
+          "expectedRestore": false,
+          "expectedPositionSeconds": 0
+        },
+        {
+          "id": "checkpoint-1002",
+          "trackId": "bilibili:BV1xx411c7mD:1002",
+          "positionSeconds": 0,
+          "durationSeconds": 45,
+          "collection": false,
+          "expectedRestore": false,
+          "expectedPositionSeconds": 0
+        },
+        {
+          "id": "checkpoint-1003",
+          "trackId": "bilibili:BV1xx411c7mD:1003",
+          "positionSeconds": 30,
+          "durationSeconds": 900,
+          "collection": true,
+          "expectedRestore": true,
+          "expectedPositionSeconds": 30
+        },
+        {
+          "id": "checkpoint-1004",
+          "trackId": "bilibili:BV1xx411c7mD:1004",
+          "positionSeconds": 120,
+          "durationSeconds": 720,
+          "collection": false,
+          "expectedRestore": true,
+          "expectedPositionSeconds": 120
+        }
+      ]
+    }
+  },
+  "legacyDatabase": {
+    "description": "旧库曲目、歌单、播放历史与手动歌词覆盖记录，配合历史 V2 同步重放用于后续回归。",
+    "references": [
+      "tests/fixtures/sync-v2-historical.rs"
+    ],
+    "legacySchemaVersion": 4,
+    "replay": {
+      "databaseFile": "profile-42.sqlite3",
+      "tracks": [
+        {
+          "id": "bilibili:BV1xx411c7mD:1001",
+          "bvid": "BV1xx411c7mD",
+          "cid": 1001,
+          "page": 1,
+          "title": "合成曲目一",
+          "artist": "合成歌手",
+          "album": "合成专辑",
+          "durationSeconds": 180,
+          "liked": true
+        },
+        {
+          "id": "bilibili:BV1xx411c7mD:1002",
+          "bvid": "BV1xx411c7mD",
+          "cid": 1002,
+          "page": 2,
+          "title": "合成曲目二",
+          "artist": "合成歌手",
+          "album": "合成专辑",
+          "durationSeconds": 120,
+          "liked": false
+        }
+      ],
+      "playlists": [
+        {
+          "id": "00000000-0000-4000-8000-000000000111",
+          "name": "旧版合成歌单",
+          "trackIds": [
+            "bilibili:BV1xx411c7mD:1001",
+            "bilibili:BV1xx411c7mD:1002"
+          ]
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000112",
+          "name": "旧版离线新增",
+          "trackIds": [
+            "bilibili:BV1xx411c7mD:1002"
+          ]
+        }
+      ],
+      "history": [
+        {
+          "id": 1,
+          "trackId": "bilibili:BV1xx411c7mD:1001",
+          "playedAt": "2026-01-01T00:00:00Z",
+          "progressSeconds": 42
+        },
+        {
+          "id": 2,
+          "trackId": "bilibili:BV1xx411c7mD:1002",
+          "playedAt": "2026-01-01T00:05:00Z",
+          "progressSeconds": 12
+        }
+      ],
+      "manualLyricsOverride": {
+        "trackId": "bilibili:BV1xx411c7mD:1001",
+        "provider": "synthetic-catalog",
+        "providerLyricId": "synthetic-lyric-1001",
+        "selectedManually": true,
+        "biasMs": 150,
+        "lines": [
+          {
+            "timeMs": 1000,
+            "text": "合成歌词第一行"
+          },
+          {
+            "timeMs": 3000,
+            "text": "合成歌词第二行"
+          }
+        ]
+      }
+    }
+  },
+  "legacyPluginPackages": {
+    "description": "旧插件目录声明与旧可执行包样本，直接引用已有协议、图标和真实清单样本。",
+    "references": [
+      "tests/fixtures/ui-plugin/protocols.json",
+      "tests/fixtures/icon-themes.json",
+      "plugins/desktop/bilimusic-examples.lantern/manifest.json",
+      "plugins/desktop/bilimusic.daily/manifest.json",
+      "packages/plugin-tools/examples/audio-waveform/manifest.json",
+      "packages/plugin-tools/examples/file-converter/manifest.json"
+    ],
+    "legacyDeclarations": [
+      {
+        "format": "declaration/1",
+        "hostApiVersion": 1,
+        "catalogSchemaVersion": 3,
+        "sample": {
+          "id": "synthetic.legacy-theme",
+          "name": "合成旧声明插件",
+          "author": "synthetic-author",
+          "category": "theme",
+          "keywords": [
+            "synthetic"
+          ],
+          "releases": [
+            {
+              "version": "1.0.0",
+              "minAppVersion": "0.4.8",
+              "platforms": [
+                "macos",
+                "windows",
+                "linux"
+              ],
+              "permissions": []
+            }
+          ]
+        }
+      }
+    ],
+    "executableManifests": [
+      {
+        "format": "bmplugin/1",
+        "hostApiVersion": 2,
+        "minAppVersion": "0.6.0",
+        "sample": {
+          "format": "bmplugin/1",
+          "id": "synthetic.example",
+          "version": "1.0.0",
+          "hostApiVersion": 2,
+          "minAppVersion": "0.6.0",
+          "platforms": [
+            "macos",
+            "windows",
+            "linux",
+            "ios",
+            "android",
+            "car",
+            "harmony"
+          ],
+          "entry": "code/main.js",
+          "permissions": [
+            {
+              "name": "views.open",
+              "scope": {
+                "renderers": [
+                  "standard"
+                ]
+              }
+            }
+          ],
+          "contributes": {
+            "views": [
+              {
+                "id": "songs",
+                "title": "Synthetic Songs",
+                "presentation": "page",
+                "renderer": "standard",
+                "registration": "home",
+                "uiEntry": "code/ui.js",
+                "components": [
+                  "TrackList",
+                  "Button"
+                ],
+                "skeleton": "list"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "accountSwitchRoundtrip": {
+    "description": "账号往返切换匿名到合成账号 A、B、再回 A 和匿名，覆盖在途写入、查询与回滚的过时拦截。",
+    "accounts": {
+      "anonymous": {
+        "uid": null
+      },
+      "synthetic-user-a": {
+        "uid": "100001"
+      },
+      "synthetic-user-b": {
+        "uid": "100002"
+      }
+    },
+    "steps": [
+      {
+        "type": "switch",
+        "to": "anonymous"
+      },
+      {
+        "type": "write",
+        "id": "write-anon-preference",
+        "account": "anonymous",
+        "operation": "preference-save"
+      },
+      {
+        "type": "query",
+        "id": "query-anon-feed",
+        "account": "anonymous",
+        "operation": "feed-read"
+      },
+      {
+        "type": "switch",
+        "to": "synthetic-user-a"
+      },
+      {
+        "type": "begin",
+        "kind": "write",
+        "id": "write-a-aba-stale",
+        "account": "synthetic-user-a",
+        "operation": "lyrics-bias-save"
+      },
+      {
+        "type": "begin",
+        "kind": "write",
+        "id": "write-a-queue",
+        "account": "synthetic-user-a",
+        "operation": "queue-commit"
+      },
+      {
+        "type": "begin",
+        "kind": "query",
+        "id": "query-a-library",
+        "account": "synthetic-user-a",
+        "operation": "library-query"
+      },
+      {
+        "type": "complete",
+        "id": "query-a-library",
+        "outcome": "apply"
+      },
+      {
+        "type": "write",
+        "id": "write-a-lyrics",
+        "account": "synthetic-user-a",
+        "operation": "lyrics-select"
+      },
+      {
+        "type": "switch",
+        "to": "synthetic-user-b"
+      },
+      {
+        "type": "complete",
+        "id": "write-a-queue",
+        "outcome": "apply"
+      },
+      {
+        "type": "write",
+        "id": "write-b-playlist",
+        "account": "synthetic-user-b",
+        "operation": "playlist-add"
+      },
+      {
+        "type": "begin",
+        "kind": "write",
+        "id": "write-b-metadata",
+        "account": "synthetic-user-b",
+        "operation": "metadata-update"
+      },
+      {
+        "type": "begin",
+        "kind": "rollback",
+        "id": "rollback-b-import",
+        "account": "synthetic-user-b",
+        "operation": "playlist-import"
+      },
+      {
+        "type": "query",
+        "id": "query-b-library",
+        "account": "synthetic-user-b",
+        "operation": "library-query"
+      },
+      {
+        "type": "complete",
+        "id": "write-b-metadata",
+        "outcome": "apply"
+      },
+      {
+        "type": "switch",
+        "to": "synthetic-user-a"
+      },
+      {
+        "type": "complete",
+        "id": "write-a-aba-stale",
+        "outcome": "apply"
+      },
+      {
+        "type": "complete",
+        "id": "rollback-b-import",
+        "outcome": "rollback"
+      },
+      {
+        "type": "write",
+        "id": "write-a-history",
+        "account": "synthetic-user-a",
+        "operation": "history-record"
+      },
+      {
+        "type": "begin",
+        "kind": "write",
+        "id": "write-a-late",
+        "account": "synthetic-user-a",
+        "operation": "metadata-update"
+      },
+      {
+        "type": "begin",
+        "kind": "query",
+        "id": "query-a-playlist",
+        "account": "synthetic-user-a",
+        "operation": "playlist-query"
+      },
+      {
+        "type": "switch",
+        "to": "anonymous"
+      },
+      {
+        "type": "complete",
+        "id": "write-a-late",
+        "outcome": "apply"
+      },
+      {
+        "type": "complete",
+        "id": "query-a-playlist",
+        "outcome": "apply"
+      },
+      {
+        "type": "query",
+        "id": "query-anon-final",
+        "account": "anonymous",
+        "operation": "feed-read"
+      }
+    ]
+  }
+}

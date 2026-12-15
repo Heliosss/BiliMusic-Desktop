@@ -69,7 +69,9 @@
     "release:patch": "uv run scripts/release_patch.py",
     "test:release": "node --test scripts/tests/test_release*.mjs",
     "check:css-compat": "node scripts/css-compat.mjs",
-    "check:car-engine": "node scripts/car-css-e2e.mjs"
+    "check:car-engine": "node scripts/car-css-e2e.mjs",
+    "architecture:baseline": "node scripts/architecture-baseline.mjs --write",
+    "architecture:baseline:check": "node scripts/architecture-baseline.mjs --check"
   },
   "dependencies": {
     "@floating-ui/dom": "1.8.0",
