@@ -41,17 +41,12 @@ test('every workspace package is linked from the root install instead of the reg
 test('internal packages resolve to the workspace copy', async () => {
   for (const {directory, manifest} of await workspacePackages()) {
     if (!manifest.main && !manifest.exports?.['.']) {
-      const targets = Object.values(manifest.exports ?? {}).flatMap(value =>
-        typeof value === 'string' ? [value] : Object.values(value)
-      )
+      const targets = Object.values(manifest.exports ?? {}).flatMap(value => (typeof value === 'string' ? [value] : Object.values(value)))
       assert.ok(targets.length > 0, `${manifest.name} must expose type entries`)
       for (const target of targets) {
         const file = resolve(root, directory, target)
         assert.ok(existsSync(file), `${manifest.name} export ${target} must exist`)
-        assert.ok(
-          normalize(file).startsWith(normalize(resolve(root, directory))),
-          `${manifest.name} export ${target} must stay inside ${directory}`
-        )
+        assert.ok(normalize(file).startsWith(normalize(resolve(root, directory))), `${manifest.name} export ${target} must stay inside ${directory}`)
       }
       continue
     }
