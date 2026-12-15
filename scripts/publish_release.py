@@ -80,7 +80,7 @@ def fingerprint(value):
 def save_json(path, value):
     path = Path(path)
     temporary = path.with_suffix(path.suffix + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     temporary.replace(path)
 
 
@@ -97,18 +97,36 @@ def timed_stage(name):
 
 @contextlib.contextmanager
 def publication_lock(site, plan_digest, work, *, reserve=True):
-    import fcntl
     owner = Path(site) / '.release-workflow-owner.json'
-    with (Path(site) / '.release-workflow.lock').open('a') as handle:
+    with (Path(site) / '.release-workflow.lock').open('a+b') as handle:
+        if os.name == 'nt':
+            import msvcrt
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise RuntimeError('Another release phase is running; retry after it finishes') from None
+
+            def unlock():
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError('Another release phase is running; retry after it finishes') from None
+
+            def unlock():
+                fcntl.flock(handle, fcntl.LOCK_UN)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError('Another release phase is running; retry after it finishes') from None
-        previous = json.loads(owner.read_text()) if owner.exists() else None
-        require(not previous or previous.get('complete') or previous['planDigest'] == plan_digest, 'Another release plan is unfinished; resume that plan before starting a different release')
-        if reserve:
-            save_json(owner, {'planDigest': plan_digest, 'work': str(work), 'complete': False})
-        yield owner
+            previous = json.loads(owner.read_text(encoding='utf-8')) if owner.exists() else None
+            require(not previous or previous.get('complete') or previous['planDigest'] == plan_digest, 'Another release plan is unfinished; resume that plan before starting a different release')
+            if reserve:
+                save_json(owner, {'planDigest': plan_digest, 'work': str(work), 'complete': False})
+            yield owner
+        finally:
+            unlock()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1375,6 +1393,7 @@ def remote_release_inputs(work, phase, assets):
                 temporary.replace(work / 'assets' / name)
                 shutil.rmtree(parts)
             finally:
+                stream.close()
                 temporary.unlink(missing_ok=True)
     return {'assembled': len(assets)}
 

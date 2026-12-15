@@ -248,7 +248,7 @@ def generate_changelog(candidate, previous, version, revision, targets, *, repo=
     if combined or 'updateNotes' in previous:
         candidate['updateNotes'] = combined
 
-    packages = '、'.join(f'{PLATFORMS[platform]} {version}.{build}' if build else PLATFORMS[platform]
+    packages = '、'.join(f'{PLATFORMS[platform]} {version} build {build}' if build else PLATFORMS[platform]
                         for platform, (build, _) in targets.items())
     lines = [f'# BiliMusic {version}', '', f'## 本次发布 · {revision}', '', f'安装包：{packages}', '']
     lines.extend(render_groups(selected, targets))

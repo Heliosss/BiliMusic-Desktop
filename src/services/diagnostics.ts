@@ -36,6 +36,7 @@ export type DiagnosticStep =
   | 'plugin-capability'
   | 'plugin-render'
   | 'plugin-package-check'
+  | 'plugin-page-skeleton'
   | 'plugin-page-created'
   | 'plugin-page-loaded'
   | 'plugin-page-painted'

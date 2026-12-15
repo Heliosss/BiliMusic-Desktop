@@ -2,11 +2,15 @@ import type {LyricLine} from './lyrics'
 import {isLyricCredit, simplifiedLyricText} from './lyricText'
 
 export type LyricAlignment = {ok: true; biasMs: number; matchedLines: number; spreadMs: number} | {ok: false; reason: 'insufficient' | 'ambiguous' | 'inconsistent'}
+export type ChapterAlignmentWindow = {startMs: number; endMs: number}
 
 type TextLine = {text: string; time: number; index: number}
 type Block = {text: string; time: number; start: number; end: number}
 type Anchor = {lyric: Block; caption: Block; offset: number; similarity: number; weight: number}
 const tolerance = 1200
+const chapterPadBeforeMs = 30_000
+const chapterPadAfterMs = 45_000
+const maxChapterBiasMs = 600_000
 const normalized = (value: string) =>
   simplifiedLyricText(value.normalize('NFKC'))
     .toLowerCase()
@@ -135,11 +139,7 @@ function conflictingChain(anchors: Anchor[], chain: Anchor[], biasMs: number) {
   return orderedChain(remaining).chain
 }
 
-/** Estimate an absolute offset from the original lyric time axis, never from
- * the current bias. Text/timestamps are read-only, including word timing. */
-export function alignLyricTiming(lyrics: readonly LyricLine[], captions: readonly LyricLine[], durationSeconds = 0): LyricAlignment {
-  const left = clean(lyrics),
-    right = captionTimeline(captions, durationSeconds)
+function alignCleaned(left: TextLine[], right: TextLine[], expectedLeftCount = left.length): LyricAlignment {
   if (left.length < 3 || right.length < 3 || left.length > 600 || right.length > 2000 || new Set(left.map(line => line.text)).size < 2) return {ok: false, reason: 'insufficient'}
   const lyricBlocks = blocks(left, 12000),
     captionBlocks = blocks(right)
@@ -199,7 +199,8 @@ export function alignLyricTiming(lyrics: readonly LyricLine[], captions: readonl
   // match for every fifth displayed row. Sparse evidence still needs several
   // distinct phrases and must extend over time, rather than one chorus fragment.
   const varied = distinct.size >= 3 || (distinct.size >= 2 && chain.length >= 5 && span >= 60_000)
-  if (chain.length < 3 || !varied || characters < 24 || matched.size < Math.max(3, Math.ceil(left.length * 0.15)) || span < Math.min(15_000, (left.at(-1)!.time - left[0].time) * 0.5)) return {ok: false, reason: 'insufficient'}
+  const lineTarget = Math.max(3, Math.ceil(Math.min(left.length, Math.max(3, expectedLeftCount)) * 0.15))
+  if (chain.length < 3 || !varied || characters < 24 || matched.size < lineTarget || span < Math.min(15_000, (left.at(-1)!.time - left[0].time) * 0.5)) return {ok: false, reason: 'insufficient'}
   const biasMs = Math.round(median(chain.map(a => a.offset)))
   const spreadMs = Math.max(...chain.map(a => Math.abs(a.offset - biasMs)))
   if (spreadMs > tolerance) return {ok: false, reason: 'inconsistent'}
@@ -209,4 +210,32 @@ export function alignLyricTiming(lyrics: readonly LyricLine[], captions: readonl
   const conflictCharacters = conflicts.reduce((sum, a) => sum + a.lyric.text.length, 0)
   if (conflicts.length >= 3 && new Set(conflicts.map(a => a.lyric.text)).size >= 3 && conflictCharacters >= 24 && conflicts.reduce((sum, a) => sum + a.weight, 0) >= best.score * 0.35) return {ok: false, reason: 'inconsistent'}
   return {ok: true, biasMs, matchedLines: matched.size, spreadMs}
+}
+
+/** Estimate an absolute offset from the original lyric time axis, never from
+ * the current bias. Text/timestamps are read-only, including word timing. */
+export function alignLyricTiming(lyrics: readonly LyricLine[], captions: readonly LyricLine[], durationSeconds = 0): LyricAlignment {
+  return alignCleaned(clean(lyrics), captionTimeline(captions, durationSeconds))
+}
+
+/** Align a chapter song's raw lyric timestamps against the full video's
+ * captions by slicing and rebasing captions around the chapter bounds. */
+export function alignChapterLyricTiming(lyrics: readonly LyricLine[], captions: readonly LyricLine[], window: ChapterAlignmentWindow, durationSeconds = 0): LyricAlignment {
+  if (!Number.isFinite(window.startMs) || window.startMs < 0) return {ok: false, reason: 'insufficient'}
+  const left = clean(lyrics)
+  if (left.length < 3) return {ok: false, reason: 'insufficient'}
+  const allCaptions = captionTimeline(captions, durationSeconds)
+  const durationMs = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds * 1000 : Infinity
+  const chapterEndMs = Number.isFinite(window.endMs) && window.endMs > window.startMs ? window.endMs : Math.min(durationMs, window.startMs + 600_000)
+  const windowStartMs = Math.max(0, window.startMs - chapterPadBeforeMs)
+  const windowEndMs = Math.min(durationMs, chapterEndMs + chapterPadAfterMs)
+  const sliced = allCaptions.filter(line => line.time >= windowStartMs && line.time <= windowEndMs).map(line => ({...line, time: line.time - windowStartMs}))
+  const chapterSpanMs = Math.max(0, chapterEndMs - window.startMs)
+  const lyricSpanMs = left.at(-1)!.time - left[0].time
+  const expectedLeftCount = chapterSpanMs > 0 && lyricSpanMs > chapterSpanMs ? Math.ceil(left.length * (chapterSpanMs / lyricSpanMs)) : left.length
+  const result = alignCleaned(left, sliced, expectedLeftCount)
+  if (!result.ok) return result
+  const biasMs = Math.round(result.biasMs + windowStartMs - window.startMs)
+  if (Math.abs(biasMs) > maxChapterBiasMs) return {ok: false, reason: 'inconsistent'}
+  return {...result, biasMs}
 }

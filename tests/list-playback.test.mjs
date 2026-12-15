@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const output = await build({entryPoints: ['src/features/player/listPlayback.ts'], bundle: true, write: false, platform: 'node', format: 'esm'})
-const {prepareListPlayback} = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].text).toString('base64')}`)
+const {prepareListPlayback, collectionPlayAction} = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].text).toString('base64')}`)
 const row = (cid, resolveParts = false) => ({id: `bilibili:BV123:${cid}`, source: {provider: 'bilibili', bvid: 'BV123', cid}, title: 'part', resolveParts})
 test('unexpanded checkpoint resolves exact non-first part and retains its position', async () => {
   const result = await prepareListPlayback(
@@ -128,4 +128,16 @@ test('offline resume skips an unsaved BV in source order without transferring it
     t => (t === next ? [t] : [])
   )
   assert.deepEqual(result, {queue: [group, next], trackId: next.id, sourceTrackId: next.id, startAt: 0})
+})
+
+test('one collection button follows the current section, visibility and query', () => {
+  const progress = {bvid: 'BV123', cid: 2, positionMs: 42000}
+  const action = (rows, query = '', point = progress) => collectionPlayAction(rows, point, query, track => !track.hidden)
+  assert.equal(action([row(1)], '', null).label, '播放全部')
+  assert.deepEqual(action([row(1), row(2)]), {label: '继续播放', resume: progress, disabled: false})
+  assert.equal(action([row(0, true)]).resume, progress)
+  assert.equal(action([row(1)]).label, '播放全部')
+  assert.equal(action([row(1), {...row(2), hidden: true}]).resume, undefined)
+  assert.deepEqual(action([row(2)], 'part'), {label: '播放搜索结果', resume: undefined, disabled: false})
+  assert.equal(action([], 'not found').disabled, true)
 })

@@ -1,6 +1,9 @@
 use super::plugin_platform::{Instance, PluginHost, current_account, main_window};
 use crate::{
-    infrastructure::plugins::{ExecutablePlugin, PluginRegistry},
+    infrastructure::{
+        diagnostics::now_ms,
+        plugins::{ExecutablePlugin, PluginRegistry},
+    },
     plugin_runtime::{
         PageAssets, PageBounds, PageCallback, PageHooks, PageMotion, PageRequest, PageStage,
         PageStageCallback, PluginCall, PluginFailure, PluginPage,
@@ -23,6 +26,7 @@ const MAX_PAGES_PER_PLUGIN: usize = 4;
 const MAX_PAGES: usize = 16;
 const MODEL_BYTES: usize = 128 * 1024;
 const APPEARANCE_EVENT: &str = "appearanceChanged";
+const PENDING_MAX_AGE_MS: f64 = 60_000.0;
 
 #[derive(Default)]
 pub(super) struct PluginPages {
@@ -81,6 +85,21 @@ struct PageScope {
 struct PageTiming {
     requested: Instant,
     marks: Mutex<HashMap<PageStage, Instant>>,
+}
+
+/// Converts the frontend's click timestamp (Unix ms) into the page timing origin.
+///
+/// Missing, invalid, future or stale values fall back to command entry.
+fn pending_origin(pending_at: Option<f64>, epoch_ms: f64, now: Instant) -> Option<Instant> {
+    let pending = pending_at?;
+    if !pending.is_finite() || pending <= 0.0 {
+        return None;
+    }
+    let age = epoch_ms - pending;
+    if !(0.0..=PENDING_MAX_AGE_MS).contains(&age) {
+        return None;
+    }
+    now.checked_sub(Duration::from_secs_f64(age / 1000.0))
 }
 
 impl PageTiming {
@@ -371,6 +390,7 @@ async fn page_artwork(
 }
 
 async fn on_page(app: AppHandle, scope: Arc<PageScope>, call: PageRequest) -> Result<Value> {
+    let action_at = now_ms();
     let host = app.state::<PluginHost>();
     if call.method == "closed" {
         if let Some(closed) = host.pages.remove(&scope.handle) {
@@ -413,7 +433,7 @@ async fn on_page(app: AppHandle, scope: Arc<PageScope>, call: PageRequest) -> Re
                         "action": action,
                         "payload": payload,
                         "window": scope.handle,
-                        "context": {"trigger": "view", "userInitiated": call.user_initiated, "view": scope.handle},
+                        "context": {"trigger": "view", "userInitiated": call.user_initiated, "actionAt": action_at, "view": scope.handle},
                     }),
                 )
                 .await?;
@@ -588,6 +608,7 @@ pub async fn extension_standard_view(
 ) -> Result<Value> {
     main_window(&window)?;
     let app = window.app_handle();
+    let action_at = now_ms();
     let owner = host.page_owner(&instance).await?;
     let plugin = check_instance(app, &owner).await?;
     if !owner.owner.is_current(app).await?
@@ -637,7 +658,7 @@ pub async fn extension_standard_view(
             )
         );
         let result=owner.runtime.invoke("view",json!({"id":declaration["registration"],"action":action,"payload":message["payload"],"window":page,
-         "context":{"trigger":"view","userInitiated":user,"view":page,"sourceEntryId":message["entry"]}})).await?;
+         "context":{"trigger":"view","userInitiated":user,"actionAt":action_at,"view":page,"sourceEntryId":message["entry"]}})).await?;
         if !owner.owner.is_current(app).await? {
             return Err(stale());
         }
@@ -667,9 +688,12 @@ pub async fn extension_open_view(
     id: String,
     initial_state: Option<Value>,
     appearance: Option<Value>,
+    pending_at: Option<f64>,
 ) -> Result<String> {
     main_window(&window)?;
     let requested = Instant::now();
+    let pending = pending_origin(pending_at, now_ms() as f64, requested);
+    let origin = pending.unwrap_or(requested);
     let handle = uuid::Uuid::new_v4().to_string();
     let app = window.app_handle();
     let instance = host.page_owner(&instance).await?;
@@ -756,7 +780,7 @@ pub async fn extension_open_view(
         context: Mutex::new(context),
         page: Mutex::new(None),
         closed: watch::channel(false).0,
-        timing: PageTiming::new(requested),
+        timing: PageTiming::new(origin),
     });
     host.pages.insert(scope.clone())?;
     let captured_app = app.clone();
@@ -873,6 +897,28 @@ pub struct ViewLayout {
     #[serde(default)]
     focus: bool,
     motion: Option<PageMotion>,
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub async fn extension_view_skeleton(
+    window: WebviewWindow,
+    instance: String,
+    view: String,
+    elapsed_ms: u32,
+) -> Result<()> {
+    main_window(&window)?;
+    let host = window.state::<PluginHost>();
+    let scope = host.pages.get(&instance, &view)?;
+    scope.check(window.app_handle()).await?;
+    let elapsed = Duration::from_millis(elapsed_ms.into());
+    if elapsed <= scope.timing.requested.elapsed() + Duration::from_millis(2) {
+        scope
+            .instance
+            .owner
+            .report_page_skeleton(window.app_handle(), &view, elapsed);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1014,6 +1060,18 @@ mod tests {
         assert!(!saved.matches("a", "other", &json!(3)));
         saved.saved -= RESUME_TTL;
         assert!(!saved.matches("a", "browse", &json!(3)));
+    }
+
+    #[test]
+    fn pending_origin_measures_from_the_click_and_ignores_stale_values() {
+        let now = Instant::now();
+        let origin = pending_origin(Some(1_000.0), 1_250.0, now).unwrap();
+        assert_eq!(now - origin, Duration::from_millis(250));
+        assert!(pending_origin(None, 1_250.0, now).is_none());
+        assert!(pending_origin(Some(f64::NAN), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(1_500.0), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(-5.0), 1_250.0, now).is_none());
+        assert!(pending_origin(Some(1_000.0), 1_000.0 + PENDING_MAX_AGE_MS + 1.0, now).is_none());
     }
 
     #[test]

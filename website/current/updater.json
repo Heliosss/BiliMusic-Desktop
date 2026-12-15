@@ -1,0 +1,37 @@
+{
+  "version": "0.6.2",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTlIwUlNnMzJEUVpUVjR0NXhZNnUvTVZMZVVsTXR2L0RDandmQXRuU1BvNDdRR0ozRDBmdkcvblZmdU83K1lxakZLQ2Q3NWFWSFcwcVYwZ3ZtbmtNaGROMFltbFFLOHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYwMjk5CWZpbGU6QmlsaU11c2ljLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMgpRRmNZVDdTaTJuMGpQSnB3Mkp4cC9nN05HZ0s4WFh5NTQvb3R0QW00QUs4NWhtNVNBMlhma1BOVGdCZzc3RU5ra2dYOEs0bDlUaCtidE9GZnVQZ3hBZz09Cg==",
+      "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_macOS_arm64.app.tar.gz",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_macOS_arm64.app.tar.gz",
+      "size": 13559303,
+      "sha256": "4feb115a36373c348e6f348c37aff0e2c5a2dd965fbfe66c592408865587468b",
+      "build": 2
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTlIwUlNnMzJEUVYrMXdDSXJyZHpodFREUVF2N1htVDgyUlpNWkhYMDF0ZUtvOWRLT09SQWFoaWQ1VVJvWUVwT0hUdk1ndmp3d0ZNbU10UktOdmo0TUk5c3NqaVZ4aGdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYzNjI1CWZpbGU6QmlsaU11c2ljLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMgo1ZDlOd0FmZzg1ck1ZUVhkblo2b1dneGlIc2U5SDVxYWpPNmpFUlF2N0dpTkt0OUtvK0xjamxCZldCdC8rbUZ4cGVkb3BPbldKU3ZLVFhZTTlDMHFBQT09Cg==",
+      "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_macOS_x64.app.tar.gz",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_macOS_x64.app.tar.gz",
+      "size": 14065543,
+      "sha256": "b2a20fbd5f71d8ae42d2d81b68ae2d32186b4dab093089fb21dc76c1d8701e64",
+      "build": 2
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTlIwUlNnMzJEUWIrOWlMYmJhMW9GdG8rME04RlpBOFBCVzBPUW9Ha0xFR0cxdzk5TUsrQmJDcXczMDFNYWF5b2NZYUc0VXppQW5Ma25RSzdUdk1EdGlOTnRIaXRpZ0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYwMjYzCWZpbGU6QmlsaU11c2ljXzAuNi4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjYuMgpyaklsMlI3T2VYSFRvdzUwOTgvbTNLZ1NLYWFybGRTNFJmUUh3cUdieWo2NXFoWTVpVnc5bjZ3cUFCUGVOSFRGU3Q4djVrUm5lVHM5eDhmemE2bE1CZz09Cg==",
+      "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_Windows_x64_setup.exe",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_Windows_x64_setup.exe",
+      "size": 9397176,
+      "sha256": "c5ff8862e02ce5e6ebae14e8105a52ed22bd83fcb7d55fb56e99c7c266503be1",
+      "build": 2
+    },
+    "windows-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTlIwUlNnMzJEUWZGRFVFRC9iNFU0RGtvWE1odk51djVCT0ZZVmw0VWpHdTdETGxOektjNjNOYXB5bDhDZlZ4cUhYYWJrMnRVZ01ORVBqWWZyT2o2bWZaN1YvTStYcHdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MjYwNzk2CWZpbGU6QmlsaU11c2ljXzAuNi4yX2FybTY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuNi4yClpyb0FXNTdFK1Q5aUMyMFlDME1pUGNaSHFpSFJlYWpoaFNvQWxHVmJOMEdvNGMzbkdGTTQwcGthNktSd1dYMnJ2SnFIa05jVnhYU0NGNWptWEdjQkRBPT0K",
+      "url": "https://github.com/licpp/BiliMusic-Desktop/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_Windows_arm64_setup.exe",
+      "cnbUrl": "https://cnb.cool/bilimusic-desktop/releases/-/releases/download/v0.6.2/BiliMusic_0.6.2_build2-all_Windows_arm64_setup.exe",
+      "size": 8451570,
+      "sha256": "d4a0a681430baf9196d55171fd94703c242afa842249506e208c1cc39f2f8cd3",
+      "build": 2
+    }
+  }
+}

@@ -365,6 +365,7 @@ class PlayerPlugin(
     @Command
     fun diagnostic_environment(invoke: Invoke) {
         val webview = runCatching { WebViewCompat.getCurrentWebViewPackage(activity) }.getOrNull()
+        val webviewVersion = WebViewVersion.resolveChromiumVersion(activity, webview)
         val model =
             listOf(Build.MANUFACTURER, Build.MODEL)
                 .filter { it.isNotBlank() && it != Build.UNKNOWN }
@@ -376,7 +377,7 @@ class PlayerPlugin(
                 .put("osBuild", Build.DISPLAY)
                 .put("apiLevel", Build.VERSION.SDK_INT)
                 .put("deviceModel", model)
-                .put("webviewVersion", webview?.versionName)
+                .put("webviewVersion", webviewVersion)
                 .put("webviewPackage", webview?.packageName)
         if (Build.VERSION.SDK_INT >= 30) {
             runCatching {

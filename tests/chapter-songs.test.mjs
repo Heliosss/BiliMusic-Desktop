@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 const {outputFiles} = await build({entryPoints: ['src/domain/chapterSongs.ts'], bundle: true, format: 'esm', write: false})
-const {chapterPlayback, chapterLength, boundSong, songDraft, parentVideoArtist, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const {chapterPlayback, chapterLength, chapterRawLyricLines, boundSong, songDraft, parentVideoArtist, applyChapterLyrics, replaceChapterSong} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 const list = [
   {startMs: 30000, title: '遇见 - 孙燕姿'},
   {startMs: 260000, title: '开场', endMs: 275000}
@@ -76,4 +76,9 @@ test('a plain lyric stays untimed and a metadata-only chapter does not reuse the
     plain.lines.map(l => l.text),
     ['第一行', '第二行']
   )
+  assert.deepEqual(chapterRawLyricLines({...song, lyrics: '第一行\n第二行'}), [])
+  const raw = chapterRawLyricLines({...song, lyrics: '[00:05.00]主歌第一句', translation: '[00:05.00]verse one', biasMs: 9000})
+  assert.equal(raw.length, 1)
+  assert.equal(raw[0].timeMs, 5000)
+  assert.equal(raw[0].translation, 'verse one')
 })

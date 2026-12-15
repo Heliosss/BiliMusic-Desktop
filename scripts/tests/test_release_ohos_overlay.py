@@ -11,6 +11,7 @@ import ohos
 
 
 class HarmonyReleaseOverlayTests(unittest.TestCase):
+    @unittest.skipIf(sys.platform == 'win32', 'Creating symlinks needs Windows Developer Mode or elevation')
     def test_player_and_bridge_are_runtime_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / 'workspace/src-tauri'

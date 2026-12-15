@@ -11,6 +11,7 @@ export type TrackMenuActions = {
   replaceVideo?: () => void
   linkedVideo?: {onRemove: () => void; multipart: boolean}
   editLyrics?: boolean
+  recentHistory?: boolean
   removeDownload?: () => void
 }
 type Menu = TrackMenuActions & {track: Track; x: number; y: number; playlistId?: string; tracks?: Track[]}

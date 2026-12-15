@@ -1,12 +1,12 @@
 import type {TrackSource} from '../../domain/track'
 import type {LyricLine} from '../../domain/lyrics'
-import {alignLyricTiming, type LyricAlignment} from '../../domain/lyricAlignment'
+import {alignChapterLyricTiming, alignLyricTiming, type ChapterAlignmentWindow, type LyricAlignment} from '../../domain/lyricAlignment'
 import {lyricSubtitleLanguages} from '../../domain/subtitleLanguage'
 import {getSubtitles, getSubtitleLines} from '../../services/mediaSources'
 import {readSubtitlePreference} from '../../services/subtitlePreference'
 import {useOfflinePlayback} from '../player/offlinePlayback'
 
-export async function automaticLyricBias(source: TrackSource, lines: readonly LyricLine[], valid: () => boolean, durationSeconds = 0) {
+export async function automaticLyricBias(source: TrackSource, lines: readonly LyricLine[], valid: () => boolean, durationSeconds = 0, chapterWindow?: ChapterAlignmentWindow) {
   if (source.provider !== 'bilibili' || !source.bvid || source.cid <= 0) throw new Error('这首歌暂时无法获取视频字幕')
   if (!valid()) return null
   const preference = readSubtitlePreference()
@@ -28,6 +28,7 @@ export async function automaticLyricBias(source: TrackSource, lines: readonly Ly
     .sort((a, b) => a.rank - b.rank)
   if (!candidates.length) throw new Error('这段视频暂无可用于对齐的字幕')
 
+  const align = (target: readonly LyricLine[], captions: readonly LyricLine[]) => (chapterWindow ? alignChapterLyricTiming(target, captions, chapterWindow, durationSeconds) : alignLyricTiming(target, captions, durationSeconds))
   let failure: Extract<LyricAlignment, {ok: false}>['reason'] | undefined
   let translatedMatch: Extract<LyricAlignment, {ok: true}> | undefined
   let fetchError: unknown
@@ -42,11 +43,11 @@ export async function automaticLyricBias(source: TrackSource, lines: readonly Ly
       continue
     }
     if (!valid()) return null
-    const result = alignLyricTiming(lines, captions, durationSeconds)
+    const result = align(lines, captions)
     if (result.ok) return result
     if (!failure || failure === 'insufficient') failure = result.reason
     if (!translatedMatch && translatedLanguages.has(choice.languageKey)) {
-      const alternate = alignLyricTiming(translated, captions, durationSeconds)
+      const alternate = align(translated, captions)
       if (alternate.ok) translatedMatch = alternate
     }
     // All original-language candidates have now been tried. A translation

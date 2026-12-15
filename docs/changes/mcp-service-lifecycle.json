@@ -1,0 +1,7 @@
+{
+  "pr": 196,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "MCP 服务状态机：回环绑定、启动、排空停止与端口冲突错误。",
+  "detail": "状态按 disabled→enabling→listening→draining→stopped 流转，只绑定 127.0.0.1。重复启动幂等并返回当前地址；停止先取消再等待在途请求，5 秒未排空记录告警；端口被占用返回明确的 PortInUse 并让服务回到 stopped；disable 在停止后停在 disabled。移动端前台/播放期策略与设置页随后续条目接入。"
+}

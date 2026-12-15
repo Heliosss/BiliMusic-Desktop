@@ -1,3 +1,4 @@
+import {HistoryDeleteDialog} from './HistoryDeleteDialog'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
 import {VideoDescriptionBody, videoDescriptionBvid} from '../video/VideoDescription'
 import {CollectionDialog} from '../../shared/CollectionDialog'
@@ -37,6 +38,7 @@ export function TrackActionsHost() {
   const [matching, setMatching] = useState<Track | null>(null)
   const [trimming, setTrimming] = useState<Track | null>(null)
   const [error, setError] = useState('')
+  const [historyTrack, setHistoryTrack] = useState<Track>()
   const [removal, setRemoval] = useState<{playlistId: string; track: Track}>()
   const element = useRef<HTMLDivElement>(null)
   const menuLayer = useRef<HTMLDivElement>(null)
@@ -47,6 +49,7 @@ export function TrackActionsHost() {
       ++editRequest.current
       useTrackActions.setState({menu: null, adding: null})
       setEditing(null)
+      setHistoryTrack(undefined)
       setRemoval(undefined)
       setMatching(null)
       setTrimming(null)
@@ -300,6 +303,20 @@ export function TrackActionsHost() {
                 <Trash2 size={15} />从 B 站收藏夹移除
               </button>
             )}
+            {menu.recentHistory && (
+              <button
+                type="button"
+                role="menuitem"
+                className="action-danger"
+                onClick={() => {
+                  setHistoryTrack(menu.track)
+                  closeMenu()
+                }}
+              >
+                <Trash2 size={15} />
+                删除播放记录
+              </button>
+            )}
             {menu.playlistId && menu.playlistId !== FAVORITES_PLAYLIST_ID && (
               <button
                 role="menuitem"
@@ -314,6 +331,16 @@ export function TrackActionsHost() {
             )}
           </div>
         </div>
+      )}
+      {historyTrack && (
+        <HistoryDeleteDialog
+          tracks={[historyTrack]}
+          onClose={() => setHistoryTrack(undefined)}
+          onDeleted={() => {
+            setHistoryTrack(undefined)
+            refresh()
+          }}
+        />
       )}
       {removal && (
         <ConfirmRemovalDialog

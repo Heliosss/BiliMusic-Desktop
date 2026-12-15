@@ -1,0 +1,6 @@
+{
+  "kind": "fixed",
+  "platforms": ["android", "android-large"],
+  "summary": "修复华为等厂商 WebView 因包版本号非 Chromium 编号被车机版误判过旧无法启动的问题。",
+  "detail": "检测 WebView 版本时优先读取默认 User-Agent 中的真实 Chromium 内核号，避免将华为 WebView（如 12.1.2.326）等厂商应用版本号误判为低于 66 并在车机端拦截启动或影响插件兼容性判断。"
+}

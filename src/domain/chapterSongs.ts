@@ -59,6 +59,11 @@ export function replaceChapterSong(songs: readonly ChapterSong[], previous: Chap
   return kept
 }
 
+export function chapterRawLyricLines(song: Pick<ChapterSong, 'lyrics' | 'translation' | 'romanization'>): LyricLine[] {
+  const timed = parseLrc(song.lyrics)
+  return timed.length ? attachSupplementalLyrics(timed, song.translation, song.romanization) : []
+}
+
 // Keep the player and all seek operations on the original video clock.
 export function chapterPlayback(songs: readonly ChapterSong[], items: readonly PlaybackChapter[], index: number, official: boolean, duration: number, biasOverrideMs?: number) {
   const song = boundSong(songs, items, index, official)

@@ -332,6 +332,7 @@ function VideoResultsView({query, active = true, onCollectionOpen}: VideoResults
               {(partCount, current, access) => (
                 <>
                   <VideoResultRow
+                    playback
                     title={item.title || item.bvid}
                     coverUrl={item.coverUrl}
                     durationSeconds={item.durationSeconds}

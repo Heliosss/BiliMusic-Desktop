@@ -1,5 +1,6 @@
 /* Library controls share sizing and spacing across tabs and the desktop sidebar. */
 .playlist-sticky-toolbar { display:flow-root;min-width:0; }
+.playlist-sticky-toolbar.downloads-toolbar { display:flex; }
 /* Sticky offsets start inside the scroller’s top padding. Keep that space only before scrolling. */
 .playlist-sticky-toolbar,.downloads-toolbar { position:sticky;top:calc(var(--playlist-toolbar-top,0px) - var(--list-scroll-inset,0px));z-index:var(--layer-toolbar);background:var(--playlist-toolbar-background,var(--base)); }
 .library-toolbar-icons { --library-icon-target:36px;display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:none;min-width:0; }
@@ -144,3 +145,53 @@
 .track-selection-checkbox { position:absolute;top:0;bottom:0;right:0;display:flex;align-items:center;justify-content:center;width:44px;cursor:pointer; }
 .track-selection-checkbox > input { margin:0; }
 [data-track-selecting] { padding-bottom:70px; }
+
+/* Unified geometry for sticky list toolbars across playlists, collections, and creator uploads. */
+.playlist-sticky-toolbar .library-list-toolbar,
+.playlist-sticky-toolbar .collection-detail-toolbar.collection-unified-toolbar,
+.playlist-sticky-toolbar .video-parts-toolbar,
+.playlist-sticky-toolbar .collections-heading.collections-tools-only {
+  min-height:38px;
+  align-items:center;
+}
+.playlist-sticky-toolbar .video-parts-toolbar {
+  padding:0 2px 0 8px;
+  flex-wrap:nowrap;
+}
+.playlist-sticky-toolbar .video-parts-toolbar > span {
+  padding-top:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.playlist-sticky-toolbar .video-parts-toolbar .video-parts-actions .collection-flat-button {
+  background:transparent;
+  color:var(--muted);
+  border-radius:9px;
+}
+.playlist-sticky-toolbar .collection-primary,
+.playlist-sticky-toolbar .collection-resume {
+  border-radius:20px;
+}
+.playlist-sticky-toolbar .detail-search {
+  margin:8px 0 0;
+}
+@media (max-width:960px) {
+  .playlist-sticky-toolbar .library-list-toolbar,
+  .playlist-sticky-toolbar .collection-detail-toolbar.collection-unified-toolbar,
+  .playlist-sticky-toolbar .video-parts-toolbar,
+  .playlist-sticky-toolbar .collections-heading.collections-tools-only {
+    min-height:var(--control-touch);
+  }
+  .playlist-sticky-toolbar .collection-primary,
+  .playlist-sticky-toolbar .collection-resume {
+    height:var(--control-touch);
+    min-height:var(--control-touch);
+    padding-top:0;
+    padding-bottom:0;
+  }
+  .playlist-sticky-toolbar .video-parts-toolbar .creator-video-sort button {
+    min-height:var(--control-touch);
+    border-radius:9px;
+  }
+}

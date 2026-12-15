@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {EntryList} from './EntryList'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
 import {createPortal} from 'react-dom'
@@ -120,7 +121,7 @@ function QueueVideo({id, tracks, activeId, expanded, onToggle, index, count, sta
   return (
     <div className="queue-video" data-queue-block={first.id}>
       <div className="queue-entry queue-video-heading playing-row" onContextMenu={startDrag ? undefined : menu.onContextMenu} data-current-row={!expanded && activeId ? id : undefined}>
-        <button type="button" className="queue-row-main" aria-current={!expanded && activeId ? 'true' : undefined} onClick={() => void usePlayerStore.getState().play(first)}>
+        <button type="button" className="queue-row-main" aria-current={!expanded && activeId ? 'true' : undefined} onClick={playbackClick(() => void usePlayerStore.getState().play(first), '.queue-row-number')}>
           <span className="queue-row-number">{!expanded && activeId ? <PlayingMark /> : index + 1}</span>
           <strong>{title}</strong>
         </button>
@@ -173,7 +174,7 @@ function QueueTrack({
   const play = () => void usePlayerStore.getState().play(track)
   return (
     <div ref={ref} className={`queue-entry queue-track-row playing-row${child ? ' queue-part-row' : ''}`} data-current-row={active ? track.id : undefined} data-queue-block={child ? undefined : track.id} data-queue-part={child ? track.id : undefined} onContextMenu={startDrag ? undefined : menu.onContextMenu}>
-      <button type="button" className="queue-row-main" aria-current={active ? 'true' : undefined} aria-label={`播放 ${title}`} onClick={play}>
+      <button type="button" className="queue-row-main" aria-current={active ? 'true' : undefined} aria-label={`播放 ${title}`} onClick={playbackClick(play, '.queue-row-number')}>
         <span className="queue-row-number">{active ? <PlayingMark /> : label}</span>
         <strong className="queue-track-title">
           {title}

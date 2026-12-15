@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {usePlayingChapter} from '../chapters/playingChapter'
 import {EntryList} from './EntryList'
 import {useEffect, useRef, useState} from 'react'
@@ -153,7 +154,7 @@ function TrackQueue() {
         <small>{queue.length} 首</small>
       </header>
       {queue.map((track, index) => (
-        <button key={track.id} type="button" aria-current={track.id === current?.id || undefined} onClick={() => void usePlayerStore.getState().playFromList(queue, track.id, usePlayerStore.getState().queueSource)}>
+        <button key={track.id} type="button" aria-current={track.id === current?.id || undefined} onClick={playbackClick(() => void usePlayerStore.getState().playFromList(queue, track.id, usePlayerStore.getState().queueSource), '.mini-queue button > span')}>
           <span>{index + 1}</span>
           <strong>{track.title}</strong>
           <small>{formatTrackDuration(track.durationSeconds)}</small>

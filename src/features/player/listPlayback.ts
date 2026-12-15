@@ -4,6 +4,14 @@ import {replaceSeasonEntry} from './seasonQueue'
 
 export type PlaybackCheckpoint = {bvid: string; cid: number; positionMs: number}
 export type PreparedList = {queue: Track[]; trackId: string; sourceTrackId?: string; startAt?: number}
+// Only offer a resume action for a playable entry in the current section.
+// A text search always plays its own results, even if one matches the checkpoint.
+export function collectionPlayAction<T extends PlaybackCheckpoint>(tracks: readonly Track[], checkpoint: T | null | undefined, query: string, canPlay: (track: Track) => boolean) {
+  const searching = Boolean(query.trim())
+  const resume = !searching && checkpoint && tracks.some(track => track.source.bvid === checkpoint.bvid && (track.source.cid === checkpoint.cid || track.resolveParts) && canPlay(track)) ? checkpoint : undefined
+  return {resume, label: searching ? '播放搜索结果' : resume ? '继续播放' : '播放全部', disabled: !tracks.some(canPlay)}
+}
+
 /** Missing checkpoints must never apply their time to a different song. */
 export async function prepareListPlayback(entries: readonly Track[], checkpoint: PlaybackCheckpoint | undefined, resolveParts: (entry: Track) => Promise<Track[]>, current: () => boolean, allowed: (entry: Track) => boolean = () => true, localParts?: (entry: Track) => Track[]): Promise<PreparedList | null> {
   let queue = [...entries]

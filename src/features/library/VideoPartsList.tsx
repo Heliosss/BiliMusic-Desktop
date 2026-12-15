@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {useQueryClient} from '@tanstack/react-query'
 import {applyLinkedTrackOverrides, refreshVideoTrackOverrides, useLinkedMatchedCovers} from '../../services/linkedMatchedCovers'
 import {useListRows} from '../../shared/useListRows'
@@ -346,6 +347,7 @@ function VideoPartsRow({
     return (
       <div ref={ref} data-multipart-selecting={canExpand || undefined} className={`video-result-card${hidden ? ' visibility-hidden' : ''}`} data-offline-unavailable={unavailable || undefined} data-video-result-context onContextMenu={onContextMenu}>
         <VideoResultRow
+          playback={!selecting}
           title={title}
           ariaLabel={`${selecting ? '选择' : '播放'} ${title}`}
           coverUrl={track.coverUrl}
@@ -375,7 +377,7 @@ function VideoPartsRow({
   const label = track.partCount === 1 ? '视频' : `P${track.source.page}`
   return (
     <div ref={ref} data-offline-unavailable={unavailable || undefined} data-current-row={currentId} className={`part-entry video-part-row${selecting ? '' : ' playing-row'}${hidden ? ' visibility-hidden' : ''}`} onContextMenu={onContextMenu}>
-      <button type="button" className="video-part-play" disabled={!selecting && (hidden || unavailable)} aria-current={active ? 'true' : undefined} aria-label={`${selecting ? '选择' : '播放'} ${track.title}`} onClick={selecting ? onSelect : play}>
+      <button type="button" className="video-part-play" disabled={!selecting && (hidden || unavailable)} aria-current={active ? 'true' : undefined} aria-label={`${selecting ? '选择' : '播放'} ${track.title}`} onClick={selecting ? onSelect : playbackClick(play, '.video-part-index, .video-part-play > svg')}>
         <span className="video-part-index">{active ? <PlayingMark /> : label}</span>
         <span className="video-part-copy">
           <strong>{track.title}</strong>

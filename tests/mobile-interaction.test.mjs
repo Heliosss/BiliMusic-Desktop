@@ -615,3 +615,37 @@ test('iOS left-edge swipe returns to previous tab before popping the page', asyn
     Object.assign(globalThis, original)
   }
 })
+
+test('back preview reveals only the uncovered strip during release and cancellation', async () => {
+  const original = globalThis.window
+  globalThis.window = {matchMedia: () => Object.assign(new EventTarget(), {matches: false})}
+  try {
+    for (const end of [0, 390]) {
+      const moves = []
+      const target = {
+        isConnected: true,
+        animate(frames, options) {
+          moves.push({frames, options})
+          return {finished: Promise.resolve(), cancel() {}}
+        }
+      }
+      let settled = false
+      slideNavigation(
+        target,
+        140,
+        end,
+        190,
+        () => {
+          settled = true
+        },
+        {element: target, from: 140, to: end, reveal: true}
+      )
+      assert.deepEqual(moves[1].frames, [{clipPath: 'inset(0 calc(100% - 140px) 0 0)'}, {clipPath: 'inset(0 calc(100% - ' + end + 'px) 0 0)'}])
+      assert.deepEqual(moves[0].options, moves[1].options)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(settled, true)
+    }
+  } finally {
+    globalThis.window = original
+  }
+})

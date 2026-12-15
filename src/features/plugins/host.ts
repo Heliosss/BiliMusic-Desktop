@@ -298,13 +298,14 @@ async function request(call: Call) {
 }
 
 export function executeExtension(plugin: string, action: SlotAction, selection?: ExtensionSelection, trigger: 'menu' | 'shortcut' = 'menu') {
+  const actionAt = Date.now()
   const command = useDesktopExtensions
     .getState()
     .extensions.find(item => item.manifest.id === plugin)
     ?.manifest.contributes?.commands?.find(item => item.id === action.command)
   if (!command) return Promise.resolve(undefined)
   const selected = selection && holdSelection(plugin, selection)
-  return dispatchExtension(plugin, 'command', {id: action.command, args: action.args ?? null, context: {trigger, userInitiated: true, selection: selected?.id}}).finally(() => selected?.release())
+  return dispatchExtension(plugin, 'command', {id: action.command, args: action.args ?? null, context: {trigger, userInitiated: true, actionAt, selection: selected?.id}}).finally(() => selected?.release())
 }
 
 export function extensionSlotVisibility(plugin: string, slot: string, visible: boolean) {

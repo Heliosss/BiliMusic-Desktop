@@ -1654,13 +1654,33 @@ fn playback_candidates(urls: &[String]) -> Vec<usize> {
     indices
 }
 
-pub async fn fetch_upstream(
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpstreamError {
+    pub status: Option<u16>,
+    pub timed_out: bool,
+    pub message: String,
+}
+
+impl std::fmt::Display for UpstreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for UpstreamError {}
+
+pub async fn fetch_upstream_detailed(
     client: &Client,
     urls: &[String],
     range: Option<&HeaderValue>,
-) -> Result<(reqwest::Response, usize), String> {
-    let mut failure = "没有可用的媒体地址".to_string();
-    for (index, url) in urls.iter().enumerate() {
+) -> Result<(reqwest::Response, usize), UpstreamError> {
+    let mut failure = UpstreamError {
+        status: None,
+        timed_out: false,
+        message: "没有可用的媒体地址".to_string(),
+    };
+    for index in playback_candidates(urls) {
+        let url = &urls[index];
         let mut request = client
             .get(url)
             .header(header::USER_AGENT, MEDIA_USER_AGENT)
@@ -1676,15 +1696,39 @@ pub async fn fetch_upstream(
         {
             Ok(response) => return Ok((response, index)),
             Err(error) => {
-                failure = if let Some(status) = error.status() {
-                    format!("媒体服务器返回 {status}")
-                } else {
-                    "媒体服务器连接失败".into()
-                };
+                if let Some(status) = error.status() {
+                    failure = UpstreamError {
+                        status: Some(status.as_u16()),
+                        timed_out: false,
+                        message: format!("媒体服务器返回 {}", status.as_u16()),
+                    };
+                } else if failure.status.is_none() {
+                    let timed_out = error.is_timeout();
+                    failure = UpstreamError {
+                        status: None,
+                        timed_out,
+                        message: if timed_out {
+                            "媒体服务器连接超时".into()
+                        } else {
+                            "媒体服务器连接失败".into()
+                        },
+                    };
+                }
             }
         }
     }
     Err(failure)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn fetch_upstream(
+    client: &Client,
+    urls: &[String],
+    range: Option<&HeaderValue>,
+) -> Result<(reqwest::Response, usize), String> {
+    fetch_upstream_detailed(client, urls, range)
+        .await
+        .map_err(|error| error.message)
 }
 
 async fn serve_local(

@@ -49,21 +49,18 @@
   box-shadow: var(--bm-surface-group-shadow, var(--bm-surface-shadow, none));
   border-color: transparent;
 }
-:root[data-extension-theme][data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
-  background: var(--bm-surface-tile-fill, var(--bm-surface-fill, var(--panel)));
-  border-radius: var(--bm-surface-tile-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
-  box-shadow: var(--bm-surface-tile-shadow, var(--bm-surface-shadow, none));
-  border-color: transparent;
-}
 :root[data-extension-theme][data-theme-paint~='surface-card'] .library-entry[data-material-role='surface'] > .playlist-card,
 :root[data-extension-theme][data-theme-paint~='surface'] .library-entry[data-material-role='surface'] > .playlist-card {
   background: transparent;
   box-shadow: none;
   border-color: transparent;
 }
+:root[data-extension-theme] .settings-group-body {
+  --bm-group-line: var(--line);
+}
 :root[data-theme-paint~='surface-group'] .settings-group-body > .settings-card + .settings-card,
 :root[data-theme-paint~='surface'] .settings-group-body > .settings-card + .settings-card {
-  border-top: var(--bm-surface-group-line, var(--bm-surface-line, 1px solid var(--line)));
+  border-top: var(--bm-surface-group-line, var(--bm-surface-line, 1px solid var(--bm-group-line, var(--line))));
   box-shadow: none;
 }
 :root[data-extension-theme][data-theme-paint~='overlay'] [data-material-role='overlay']:not([data-host-trusted]) {
@@ -201,6 +198,29 @@
   color: var(--ink);
   background: var(--panel);
 }
+/* Grouped settings rows sit on the contrast-guarded group surface; preserve
+   trusted typography, icons and foreground contrast without punching an
+   opaque block through translucent or tinted theme cards. */
+:root[data-extension-theme][data-theme] .settings-organized .settings-group-body > .settings-card[data-host-trusted] {
+  background: transparent;
+}
+:root[data-extension-theme][data-theme='light'] .settings-card[data-host-trusted] > .settings-icon,
+:root[data-extension-theme][data-theme='light'] .settings-card[data-host-trusted] > summary > .settings-icon {
+  background: var(--panel-raised);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-extension-theme][data-theme='light'] .settings-card[data-host-trusted] > .settings-icon,
+  :root[data-extension-theme][data-theme='light'] .settings-card[data-host-trusted] > summary > .settings-icon {
+    background: color-mix(in srgb, var(--cyan) 12%, var(--panel-raised));
+  }
+}
+:root[data-extension-theme][data-theme][data-theme-paint~='surface-tile'] .settings-card > .settings-icon,
+:root[data-extension-theme][data-theme][data-theme-paint~='surface-tile'] .settings-card > summary > .settings-icon {
+  background: var(--bm-surface-tile-fill, var(--bm-surface-fill, var(--panel)));
+  border-radius: var(--bm-surface-tile-radius, var(--bm-surface-radius, var(--radius-panel, 14px)));
+  box-shadow: var(--bm-surface-tile-shadow, var(--bm-surface-shadow, none));
+  border-color: transparent;
+}
 :root[data-extension-theme] [data-host-trusted] * {
   font-family: system-ui, sans-serif;
 }
@@ -217,13 +237,26 @@
   :root[data-theme-paint~='surface-featured'] [data-material-role='surface'][data-surface='featured'] { --glass-rim: var(--bm-surface-featured-rim); }
   :root[data-theme-paint~='surface-card'] [data-material-role='surface'][data-surface='card'] { --glass-rim: var(--bm-surface-card-rim); }
   :root[data-theme-paint~='surface-group'] [data-material-role='surface'][data-surface='group'] { --glass-rim: var(--bm-surface-group-rim); }
-  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon { --glass-rim: var(--bm-surface-tile-rim); }
+  :root[data-theme-paint~='surface-tile'] .settings-card > .settings-icon,
+  :root[data-theme-paint~='surface-tile'] .settings-card > summary > .settings-icon { --glass-rim: var(--bm-surface-tile-rim); }
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .playlist-sticky-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .playlist-sticky-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .downloads-toolbar[data-stuck='true'],
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .downloads-toolbar[data-stuck='true'] {
+    --glass-rim: var(--bm-surface-card-rim, var(--bm-surface-rim, var(--bm-chrome-rim, none)));
+  }
   :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface],
-  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon {
+  :root[data-theme-paint~='surface-tile'] .settings-card > .settings-icon,
+  :root[data-theme-paint~='surface-tile'] .settings-card > summary > .settings-icon {
     position: relative;
   }
   :root[data-theme-paint~='surface-glass'] [data-material-role='surface'][data-surface]::before,
-  :root[data-theme-paint~='surface-tile'] .settings-card:not([data-host-trusted]) > .settings-icon::before {
+  :root[data-theme-paint~='surface-tile'] .settings-card > .settings-icon::before,
+  :root[data-theme-paint~='surface-tile'] .settings-card > summary > .settings-icon::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .playlist-sticky-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .playlist-sticky-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .stage-scroll .downloads-toolbar[data-stuck='true']::before,
+  :root[data-theme-material~='background'][data-theme-paint~='surface-glass'] .mobile-page-content .downloads-toolbar[data-stuck='true']::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -235,5 +268,11 @@
     -webkit-mask-composite: xor;
     mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
     mask-composite: exclude;
+  }
+  /* Repeated card glass rims use offscreen mask-composite passes; skip them
+     while a swipe track is translating so mobile WebViews stay at 60/120fps. */
+  :root[data-theme-paint~='surface-glass'] .swipe-pages[data-navigation-drag] [data-material-role='surface'][data-surface='card']::before,
+  :root[data-theme-paint~='surface-glass'] .swipe-pages[data-swipe-settling] [data-material-role='surface'][data-surface='card']::before {
+    display: none;
   }
 }

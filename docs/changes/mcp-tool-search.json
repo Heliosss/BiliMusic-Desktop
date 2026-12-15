@@ -1,0 +1,7 @@
+{
+  "pr": 196,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "新增 bm.tool_search 内置工具，按可见性搜索工具描述符并分页。",
+  "detail": "只返回调用方可见的工具：内置工具始终可见，插件工具要求实例运行且 requiredPermissions 仍全部授予，被过滤的工具不暴露名称与 schema。查询匹配名称、标题与描述，结果与 tools/list 使用同一描述符形状（不含 risk/confirm 等宿主策略字段），按注册表名称游标分页，单页最多 100 条。未知参数、非字符串 query/cursor 与非正整数 limit 返回 invalid_params。工具注册与执行接线随后续条目完成。"
+}

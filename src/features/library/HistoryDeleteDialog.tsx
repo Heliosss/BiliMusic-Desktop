@@ -56,7 +56,7 @@ export function HistoryDeleteDialog({tracks, onClose, onDeleted, renderDialog}: 
     }
   }
 
-  const body = <HistoryDeletePanel count={tracks.length} scope={scope} busy={busy} error={error} onCancel={close} onRemove={() => void remove()} onRetry={() => setRetry(attempt => attempt + 1)} />
+  const body = <HistoryDeletePanel count={tracks.length} trackTitle={tracks.length === 1 ? tracks[0].title : undefined} scope={scope} busy={busy} error={error} onCancel={close} onRemove={() => void remove()} onRetry={() => setRetry(attempt => attempt + 1)} />
   if (renderDialog) return <>{renderDialog(body, close)}</>
   return (
     <CollectionDialog trusted title="删除播放记录" mobileSheet canClose={() => !deleting.current} onClose={close}>
@@ -65,10 +65,28 @@ export function HistoryDeleteDialog({tracks, onClose, onDeleted, renderDialog}: 
   )
 }
 
-export function HistoryDeletePanel({count, scope, busy, error, onCancel, onRemove, onRetry}: {readonly count: number; readonly scope: DeletionScope; readonly busy: boolean; readonly error: string; readonly onCancel: () => void; readonly onRemove: () => void; readonly onRetry: () => void}) {
+export function HistoryDeletePanel({
+  count,
+  trackTitle,
+  scope,
+  busy,
+  error,
+  onCancel,
+  onRemove,
+  onRetry
+}: {
+  readonly count: number
+  readonly trackTitle?: string
+  readonly scope: DeletionScope
+  readonly busy: boolean
+  readonly error: string
+  readonly onCancel: () => void
+  readonly onRemove: () => void
+  readonly onRetry: () => void
+}) {
   return (
     <>
-      <p>从最近播放中删除 {count} 首歌曲？</p>
+      <p style={{overflowWrap: 'anywhere'}}>{trackTitle ? `删除《${trackTitle}》的播放记录？` : `从最近播放中删除 ${count} 首歌曲？`}</p>
       {scope.state === 'checking' && (
         <p className="history-delete-scope" role="status">
           正在读取同步设置…

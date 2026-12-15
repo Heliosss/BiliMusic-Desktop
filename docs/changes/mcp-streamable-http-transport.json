@@ -1,0 +1,7 @@
+{
+  "pr": 190,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "宿主新增 MCP Streamable HTTP 传输层，按工具注册表提供 tools/list 与 tools/call。",
+  "detail": "使用固定版本 rmcp 3.12.1 承载协议：tools/list 读取实时注册表并按名称游标分页，插件实例停止后其工具立即不可列出；tools/call 在调用时重新查找工具，未注册或未列出的名称返回结构化 invalid_params，取消请求会停止等待并释放执行中的工具 Future。单条消息上限 1 MiB，超限请求由传输层返回 413，超限工具结果返回结构化错误。服务只由调用方挂载到回环监听，服务状态机随后续条目接入。"
+}

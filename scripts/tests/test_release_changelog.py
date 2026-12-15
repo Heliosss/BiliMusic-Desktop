@@ -76,7 +76,8 @@ class ReleaseChangelogTests(unittest.TestCase):
         digest = hashlib.sha256(json.dumps(prior_notes, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         with patch.object(release_changelog, 'ROOT', self.repo), patch.object(release_changelog, 'REVIEWED_051_NOTES_DIGEST', digest):
             candidate = {}
-            generate_changelog(candidate, previous, '0.5.2', 'build1-all', {'android': (1, source)}, repo=self.repo)
+            notes = generate_changelog(candidate, previous, '0.5.2', 'build1-all', {'android': (1, source)}, repo=self.repo)
+            self.assertIn('Android 手机 / 平板 0.5.2 build 1', notes)
             self.assertEqual(candidate['history'][0]['changes'], highlights)
             self.assertEqual(candidate['history'][1:], reviewed['history'])
             self.assertEqual([change['text'] for change in candidate['updateNotes'][0]['changes']], highlights)

@@ -5,8 +5,8 @@ import {mobileVersion} from '../scripts/mobile-version.mjs'
 const result = await build({entryPoints: ['src/shared/version.ts'], bundle: true, write: false, format: 'esm'})
 const {compareVersions, formatReleaseVersion} = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 test('release labels include each platform build and keep legacy versions readable', () => {
-  assert.equal(formatReleaseVersion('0.4.0', 1), '0.4.0.1')
-  assert.equal(formatReleaseVersion('0.4.0', 12), '0.4.0.12')
+  assert.equal(formatReleaseVersion('0.4.0', 1), '0.4.0 build 1')
+  assert.equal(formatReleaseVersion('0.4.0', 12), '0.4.0 build 12')
   assert.equal(formatReleaseVersion('0.3.7'), '0.3.7')
   assert.equal(formatReleaseVersion('0.3.7', 0), '0.3.7')
 })

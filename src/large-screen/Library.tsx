@@ -20,7 +20,7 @@ import {VisibilityControls} from '../shared/VisibilityControls'
 import {matchesTrackSearch} from '../shared/ListSearch'
 import {trackSubtitle} from '../domain/sourceTitle'
 import {accountKeyAt, accountQueryKey} from '../services/queryKeys'
-import {prepareListPlayback} from '../features/player/listPlayback'
+import {collectionPlayAction, prepareListPlayback} from '../features/player/listPlayback'
 import {resolveSeasonEntry, playbackIntent} from '../features/player/playerStore'
 import {ListSort, useListSort} from '../shared/ListSort'
 import {CoverBadge} from '../shared/CoverBadge'
@@ -904,7 +904,8 @@ export function LargeCollection({
   const resumeTracks = sortTracks(collectionTracks, sorting.rule, sorting.dates, sorting.playCounts)
   const canPlay = (track: Track) => !isHidden(track) && offlineEntries(track, offline).some(part => !isHidden(part))
   const checkpoint = parentRef ? undefined : progress.data
-  const canResume = checkpoint && resumeTracks.some(canPlay) && resumeTracks.some(t => t.source.bvid === checkpoint.bvid && (t.source.cid === checkpoint.cid || t.resolveParts))
+  const primary = collectionPlayAction(tracks, checkpoint, filter, canPlay)
+  const [moreOpen, setMoreOpen] = useState(false)
   const source = {...collectionContext(detail?.title || item.title, item.bvid, Boolean(season), catalogTracks.length || 0), ...(parentRef && {collectionRef: parentRef}), visibilityManaged: Boolean(queueScope)}
   const [playError, setPlayError] = useState('')
   const playVersion = useRef(0)
@@ -939,7 +940,7 @@ export function LargeCollection({
         setSelectedSection(selection.sectionId)
         setFilter('')
       }
-      await usePlayerStore.getState().playFromList(selection.tracks, prepared.trackId, source, prepared.startAt, true)
+      await usePlayerStore.getState().playFromList(selection.tracks, prepared.trackId, source, resume ? prepared.startAt : 0, Boolean(resume))
     } catch (error) {
       if (current()) setPlayError(commandErrorMessage(error))
     }
@@ -974,15 +975,31 @@ export function LargeCollection({
             </button>
           )}
           <DownloadListButton tracks={tracks} visibilityScope={scope} />
-          {canResume && (
-            <button type="button" onClick={() => void play(checkpoint)}>
-              继续上次
+          <button type="button" data-focus="collection-play" className="large-primary" disabled={primary.disabled} onClick={() => void play(primary.resume)}>
+            <Play />
+            {primary.label}
+          </button>
+          {primary.resume && (
+            <button type="button" data-focus="collection-more" className="large-icon" aria-label="更多操作" onClick={() => setMoreOpen(true)}>
+              <MoreHorizontal />
             </button>
           )}
-          <button type="button" className="large-primary" disabled={!tracks.some(canPlay)} onClick={() => void play()}>
-            <Play />
-            播放全部
-          </button>
+          {moreOpen && (
+            <LargeDialog title="更多操作" onClose={() => setMoreOpen(false)}>
+              <button
+                type="button"
+                data-focus="collection-restart"
+                className="large-primary"
+                disabled={primary.disabled}
+                onClick={() => {
+                  setMoreOpen(false)
+                  void play()
+                }}
+              >
+                从头播放
+              </button>
+            </LargeDialog>
+          )}
         </div>
         <ListFilter value={filter} onChange={setFilter} />
         {selection.selecting && (

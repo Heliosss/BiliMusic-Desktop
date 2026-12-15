@@ -22,6 +22,7 @@
   right: var(--material-bleed);
   background: var(--extension-theme-backgrounds-app, none) center / cover;
   filter: var(--material-filter);
+  transform: translate3d(0, 0, 0);
 }
 .theme-backdrop-image img {
   width: 100%;
@@ -115,12 +116,69 @@
 :root[data-theme-material~="background"] .library-stage-pager .swipe-pages-fill {
   --playlist-toolbar-background: transparent;
 }
-:root[data-layout="desktop"][data-theme-material~="background"] .playlist-sticky-toolbar,
-:root[data-layout="desktop"][data-theme-material~="background"] .downloads-toolbar {
-  position: static;
-  top: auto;
-  z-index: auto;
-  background: transparent;
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .downloads-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar {
+  --playlist-toolbar-background: transparent;
+  top: calc(var(--playlist-toolbar-top, 0px) + 6px);
+  margin-left: -6px;
+  margin-right: -6px;
+  border-radius: 20px;
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+:root[data-theme-material~="background"] .swipe-pages .playlist-sticky-toolbar {
+  margin-left: 0;
+  margin-right: 0;
+}
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar {
+  margin-top: 6px;
+  margin-bottom: 10px;
+  padding: 6px;
+}
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .library-list-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .library-list-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .collection-detail-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .collection-detail-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .video-parts-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .video-parts-toolbar,
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar .collections-heading.collections-tools-only,
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar .collections-heading.collections-tools-only {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+:root[data-theme-material~="background"] .stage-scroll .downloads-toolbar,
+:root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar {
+  height: auto;
+  min-height: 44px;
+  padding: 6px;
+}
+:root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar[data-stuck="true"],
+:root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar[data-stuck="true"],
+:root[data-theme-material~="background"] .stage-scroll .downloads-toolbar[data-stuck="true"],
+:root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"],
+:root[data-theme-material~="background"] .stage-scroll .standard-sticky-header[data-stuck="true"] {
+  background: var(--bm-overlay-fill, var(--material-overlay, var(--material-chrome-layer, var(--material-chrome, var(--panel)))));
+  box-shadow: var(--bm-overlay-shadow, var(--bm-surface-card-shadow, 0 8px 24px rgba(8, 19, 39, 0.14)));
+  -webkit-backdrop-filter: var(--bm-overlay-filter, var(--bm-glass-filter, var(--material-chrome-filter, blur(16px) saturate(1.35))));
+  backdrop-filter: var(--bm-overlay-filter, var(--bm-glass-filter, var(--material-chrome-filter, blur(16px) saturate(1.35))));
+}
+:root[data-platform="android"][data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar[data-stuck="true"],
+:root[data-platform="android"][data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar[data-stuck="true"],
+:root[data-platform="android"][data-theme-material~="background"] .stage-scroll .downloads-toolbar[data-stuck="true"],
+:root[data-platform="android"][data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"],
+:root[data-platform="android"][data-theme-material~="background"] .stage-scroll .standard-sticky-header[data-stuck="true"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar,
+  :root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar,
+  :root[data-theme-material~="background"] .stage-scroll .downloads-toolbar,
+  :root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar {
+    transition: none;
+  }
 }
 :root[data-list-divider="off"] .library-track,
 :root[data-list-divider="off"] .track-row,
@@ -263,6 +321,7 @@
       pointer-events: none;
       position: relative;
       overflow: hidden;
+      transform: translate3d(0, 0, 0);
       border-radius: 20px 20px 0 0;
       box-shadow: 0 -4px 20px var(--line);
     }
@@ -281,6 +340,9 @@
       backdrop-filter: url("#bm-edge-lens");
       -webkit-mask-image: linear-gradient(currentColor 55%, transparent);
       mask-image: linear-gradient(currentColor 55%, transparent);
+    }
+    :root[data-swipe-active][data-theme-paint~='chrome-refract'] .dock-glass::after {
+      display: none;
     }
     :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .rail,
     :root[data-layout='mobile'][data-theme-paint~='chrome-glass'] .app-shell:not(.lyrics-immersive) > .player-dock:not([data-dock-crossfade]),

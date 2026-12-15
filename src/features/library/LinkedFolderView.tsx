@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {LocateCurrentButton} from '../../shared/LocateCurrentButton'
 import {useListRows} from '../../shared/useListRows'
 import {ListActivity, useListDataDuringNavigation, useListReveal} from '../../shared/useListMotion'
@@ -25,6 +26,7 @@ import {toTrack} from '../../services/collectionTrack'
 import {PlayingMark} from '../../shared/PlayingMark'
 import {Artwork} from '../../shared/Artwork'
 import {useLocateCurrentRow} from '../../shared/useLocateCurrentRow'
+import {StickyListToolbar} from '../../shared/StickyListToolbar'
 import {TrackMenuButton} from './TrackMenuButton'
 import {showTrackMenu} from './trackActionStore'
 import {ConfirmRemovalDialog} from '../../shared/ConfirmRemovalDialog'
@@ -120,7 +122,7 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
           <p>{folder.data?.videos.length ?? playlist.trackCount} 个视频 · 关联 B 站收藏夹</p>
         </div>
       </header>
-      <div className="linked-folder-tools playlist-sticky-toolbar">
+      <StickyListToolbar className="linked-folder-tools">
         <LinkedSelectionActions
           folderId={folderId}
           total={visibleTracks.length}
@@ -175,7 +177,7 @@ export function LinkedFolderView({playlist, onUnlink}: {readonly playlist: Playl
             </button>
           </form>
         )}
-      </div>
+      </StickyListToolbar>
       <LinkedMatchStatus folderId={folderId} refreshPause={pause} />
       {filter.trim() && !visibleVideos.length && <p className="collection-empty">没有匹配的视频</p>}
       {message && (
@@ -295,7 +297,7 @@ function LinkedVideoRow({
   }
   const [playError, setPlayError] = useState('')
   const play = () => void playVideo().catch(error => setPlayError(commandErrorMessage(error)))
-  const openOrPlay = multiple ? onOpen : play
+  const openOrPlay = multiple ? onOpen : playbackClick(play)
   const rowTitle = entry.title || video.bvid
   const disclosure = useMultipartDisclosure(rowTitle, expanded, onOpen, `expand-${entry.id}`)
   const playing = current && !expanded
@@ -318,7 +320,7 @@ function LinkedVideoRow({
             onClick={event => {
               event.stopPropagation()
               if (selecting) selection.toggle(entry.id)
-              else play()
+              else playbackClick(play, '.result-cover')(event)
             }}
           >
             <Artwork variant="thumbnail" src={entry.coverUrl || video.cover} />

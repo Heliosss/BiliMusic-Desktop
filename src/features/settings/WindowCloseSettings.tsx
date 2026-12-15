@@ -1,27 +1,53 @@
 import {useEffect, useState} from 'react'
-import {invoke} from '@tauri-apps/api/core'
+import {listen} from '@tauri-apps/api/event'
 import {PanelBottomClose} from '../../shared/icons'
+import {Select} from '../../shared/Select'
+import {commands, type WindowCloseBehavior} from '../../services/bindings.gen'
 import {inDesktopShell, commandErrorMessage} from '../../services/desktopApi'
 import {isMobile} from '../../services/platform'
 
+const options = [
+  {value: 'ask', label: '每次询问'},
+  {value: 'tray', label: '最小化到托盘'},
+  {value: 'exit', label: '退出应用'}
+] as const
+
 export function WindowCloseSettings() {
-  const [enabled, setEnabled] = useState(false),
-    [busy, setBusy] = useState(true),
-    [error, setError] = useState('')
+  const [behavior, setBehavior] = useState<WindowCloseBehavior>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const available = inDesktopShell && !isMobile && /Windows/i.test(navigator.userAgent)
   useEffect(() => {
-    if (available)
-      void invoke<boolean>('window_close_to_tray')
-        .then(setEnabled)
-        .catch(e => setError(commandErrorMessage(e)))
-        .finally(() => setBusy(false))
+    if (!available) return
+    let current = true
+    let changed = false
+    const subscription = listen<WindowCloseBehavior>('window-close-changed', ({payload}) => {
+      changed = true
+      if (current) setBehavior(payload)
+    }).catch(e => {
+      if (current) setError(commandErrorMessage(e))
+    })
+    void commands
+      .windowCloseBehavior(null)
+      .then(value => {
+        if (current && !changed) setBehavior(value)
+      })
+      .catch(e => {
+        if (current) setError(commandErrorMessage(e))
+      })
+    return () => {
+      current = false
+      void subscription.then(unlisten => unlisten?.())
+    }
   }, [available])
   if (!available) return null
-  const toggle = async () => {
+  const save = async (value: string) => {
+    const choice = options.find(option => option.value === value)
+    if (!choice || busy) return
     setBusy(true)
     setError('')
     try {
-      setEnabled(await invoke<boolean>('window_close_to_tray', {enabled: !enabled}))
+      setBehavior(await commands.windowCloseBehavior(choice.value))
     } catch (e) {
       setError(commandErrorMessage(e))
     } finally {
@@ -35,12 +61,10 @@ export function WindowCloseSettings() {
           <PanelBottomClose />
         </div>
         <div>
-          <strong id="close-to-tray-label">关闭时最小化到托盘</strong>
-          <small>关闭窗口后继续播放，可从托盘重新打开</small>
+          <strong>关闭窗口时</strong>
+          <small>最小化到托盘后继续播放</small>
         </div>
-        <button type="button" className="auto-resume-switch" role="switch" aria-labelledby="close-to-tray-label" aria-checked={enabled} disabled={busy} onClick={() => void toggle()}>
-          <span aria-hidden="true" />
-        </button>
+        <Select label="关闭窗口时" options={options} value={behavior ?? ''} disabled={busy || !behavior} onChange={value => void save(value)} />
       </div>
       {error && (
         <p role="alert" className="settings-error">

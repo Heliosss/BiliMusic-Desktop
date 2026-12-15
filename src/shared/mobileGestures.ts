@@ -4,7 +4,7 @@ import {isIOS, isMobile} from '../services/platform'
 import {dispatchBack, isTopOverlay} from './overlayStack'
 import {edgeBackDirection, edgeBackTiming, edgeSwipeOffset, navigationSwipeDirection} from './gestureRelease'
 import {stopPageMotion} from './pageMotion'
-import {slideNavigation, transformX} from './slideNavigation'
+import {revealLeft, slideNavigation, transformX} from './slideNavigation'
 import {holdListUpdates} from './navigationListMotion'
 import {isNativeTextInteraction} from './nativeTextEditing'
 
@@ -37,10 +37,20 @@ type NavigationDrag = {
   base: number
   offset: number
   paintedOffset: number
+  dragDirection?: '' | 'next' | 'previous'
+  swipeActive?: boolean
   sample?: {offset: number; time: number; velocity: number}
   releaseLists: () => void
   frame?: number
+  preview?: HTMLElement
   indicator?: {element: HTMLElement; base: number; step: number}
+}
+
+function swipeDirection(back: boolean, offset: number, fallback?: '' | 'next' | 'previous'): '' | 'next' | 'previous' {
+  if (back) return ''
+  if (offset < 0) return 'next'
+  if (offset > 0) return 'previous'
+  return fallback ?? ''
 }
 
 function canSlide(owner: HTMLElement, offset: number) {
@@ -60,6 +70,17 @@ export function installMobileGestures() {
   let menuTimer: ReturnType<typeof setTimeout> | undefined
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined
   let suppressUntil = 0
+  let activeSwipes = 0
+  const beginSwipe = (drag: NavigationDrag) => {
+    if (drag.swipeActive) return
+    drag.swipeActive = true
+    if (++activeSwipes === 1) document.documentElement?.setAttribute('data-swipe-active', '')
+  }
+  const endSwipe = (drag: NavigationDrag) => {
+    if (!drag.swipeActive) return
+    drag.swipeActive = false
+    if (activeSwipes > 0 && --activeSwipes === 0) document.documentElement?.removeAttribute('data-swipe-active')
+  }
   const cancelHold = () => {
     clearTimeout(menuTimer)
     clearTimeout(feedbackTimer)
@@ -80,15 +101,18 @@ export function installMobileGestures() {
         track.style.removeProperty('transform')
         indicator?.element.style.removeProperty('transform')
       }
+      drag.preview?.style.removeProperty('clip-path')
       owner.removeAttribute('data-navigation-drag')
       owner.removeAttribute('data-swipe-settling')
       track.style.removeProperty('--navigation-drag-x')
+      endSwipe(drag)
     }
     // A portal keeps its current transform and finishes its own exit.
     const portal = back && owner.hasAttribute('data-mobile-page')
     if (portal && direction) {
       dispatchBack({element: owner, timing: edgeBackTiming(width - paintedOffset, width, velocity)})
       if (owner.hasAttribute('data-page-closing') || !owner.isConnected) {
+        endSwipe(drag)
         drag.releaseLists()
         return
       }
@@ -102,16 +126,21 @@ export function installMobileGestures() {
       return
     }
     if (commitTab && !reducedMotion.matches && !owner.hasAttribute('data-navigation-drag')) {
-      owner.setAttribute('data-navigation-drag', '')
+      const dir = direction < 0 ? 'next' : 'previous'
+      drag.dragDirection = dir
+      owner.setAttribute('data-navigation-drag', dir)
     }
+    beginSwipe(drag)
     owner.setAttribute('data-swipe-settling', '')
     const route = owner.dataset.stageRoute
     const end = advance ? direction * width : 0
-    const linked = indicator && {
-      element: indicator.element,
-      from: indicatorPosition(drag, paintedOffset),
-      to: indicatorPosition(drag, end)
-    }
+    const linked = drag.preview
+      ? {element: drag.preview, from: paintedOffset, to: end, reveal: true}
+      : indicator && {
+          element: indicator.element,
+          from: indicatorPosition(drag, paintedOffset),
+          to: indicatorPosition(drag, end)
+        }
     const timing = back ? edgeBackTiming(end - paintedOffset, width, velocity) : advance ? 205 : 175
     const motion = slideNavigation(
       track,
@@ -193,7 +222,10 @@ export function installMobileGestures() {
         const step = indicator?.getBoundingClientRect().width || 0
         const index = back ? 0 : Number(owner.style.getPropertyValue('--swipe-index') || 0)
         if (!back) owner.removeAttribute('data-animate-tab-tap')
-        press.dragging = {owner, track, back, width, base: -index * width, offset: 0, paintedOffset: 0, releaseLists: holdListUpdates(), indicator: indicator && step ? {element: indicator, base: index * step, step} : undefined}
+        // Keep the app wallpaper visible through both routes. Clip only the
+        // previous page's content to the strip uncovered by the foreground.
+        const preview = back && track !== owner ? (owner.querySelector<HTMLElement>(':scope > .stage-back-preview') ?? undefined) : undefined
+        press.dragging = {owner, track, back, width, preview, base: -index * width, offset: 0, paintedOffset: 0, releaseLists: holdListUpdates(), indicator: indicator && step ? {element: indicator, base: index * step, step} : undefined}
       }
       if (event.cancelable) event.preventDefault()
       const drag = press.dragging
@@ -211,9 +243,16 @@ export function installMobileGestures() {
       drag.frame = requestAnimationFrame(() => {
         drag.frame = undefined
         drag.paintedOffset = drag.offset
-        if (!owner.hasAttribute('data-navigation-drag')) owner.setAttribute('data-navigation-drag', '')
-        if (back) track.style.setProperty('--navigation-drag-x', `${drag.offset}px`)
-        else {
+        beginSwipe(drag)
+        const nextDir = swipeDirection(back, drag.offset, drag.dragDirection)
+        if (!owner.hasAttribute('data-navigation-drag') || drag.dragDirection !== nextDir) {
+          drag.dragDirection = nextDir
+          owner.setAttribute('data-navigation-drag', nextDir)
+        }
+        if (back) {
+          track.style.setProperty('--navigation-drag-x', `${drag.offset}px`)
+          if (drag.preview) drag.preview.style.clipPath = revealLeft(drag.offset)
+        } else {
           track.style.transform = transformX(base + drag.offset)
           if (indicator) indicator.element.style.transform = transformX(indicatorPosition(drag, drag.offset))
         }

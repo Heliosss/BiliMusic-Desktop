@@ -320,7 +320,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
                       </label>
                       <label>
                         应用密码
-                        <input type="password" required value={password} autoComplete="new-password" placeholder="坚果云中生成的应用密码" onChange={e => setPassword(e.target.value)} />
+                        <input type="password" required value={password} autoComplete="new-password" placeholder="非登录密码，在坚果云「安全选项」中生成" onChange={e => setPassword(e.target.value)} />
                       </label>
                     </div>
                     <details className="sync-address">
@@ -329,7 +329,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
                         <input aria-label="服务器地址" value={config.url} required type="url" onChange={e => setConfig({...config, url: e.target.value})} spellCheck={false} />
                       </label>
                     </details>
-                    <p className="sync-note">凭据保存在系统安全存储中，直接连接坚果云。</p>
+                    <p className="sync-note">请填写坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」生成的专用「应用密码」，不要填写登录密码。凭据仅保存在系统安全存储中。</p>
                   </>
                 ) : (
                   <p className="sync-note">BiliMusic 云暂不可用，请选择坚果云连接。</p>

@@ -36,50 +36,58 @@
 {"id":"home","title":"首页","presentation":"page","renderer":"standard","registration":"home","uiEntry":"code/ui.js","components":["Button"]}
 ```
 
-标准页优先选 Preact，工具链中的 `standard-js`、`standard-svelte`（Svelte 5 store）、`standard-vue`（Vue 单文件组件中的响应式脚本）也输出同一套组件与动作。标准页只访问受限元素树。需要完整浏览器 API 时选择自定义页。标准页仅把 `preact` 核心交给宿主加载，Hooks 和 JSX 运行时跟随 UI 入口打包。业务入口单独打包，负责通过 SDK 发起授权调用。
+标准页优先选 Preact，`create-bmplugin` 默认的 `standard-preact` 模板即生成标准页；Svelte、React、Vue 模板使用各自的自定义页（WebView），可直接在浏览器预览。标准页只访问受限元素树。需要完整浏览器 API 时选择自定义页。标准页仅把 `preact` 核心交给宿主加载，Hooks 和 JSX 运行时跟随 UI 入口打包。业务入口单独打包，负责通过 SDK 发起授权调用。
 
 目录中的每次出现都有稳定的 `sourceEntryId`。顺序、过滤条件或成员变化时更新 `listRevision`。整列播放前检查 `player.queue-entries` 和 `player.control`，按实际播放来源声明搜索或解析权限。权限不足时仍可浏览。发现页入口和命令均可使用 `{"kind":"plugin","id":"chart"}`，对应的 `icons/list.json` 可以写成 `{"format":"vector-v1","icons":{"bars":["M4 20V12H7V20Z","M10 20V4H13V20Z","M16 20V8H19V20Z"]}}`。资源解析限定在所属插件及安装版本中。详见[协议与上限](PROTOCOLS.md)和[列表播放](SDK.md)。
 
 ## 选择开发工具
 
-BiliMusic 官方推荐常规和复杂插件优先使用 Vite 适配器 `@bilimusic/vite-bmplugin`，尤其是 TypeScript 项目和带自定义页面的插件。纯声明主题、图标包和轻量脚本可用官方零配置 CLI `bilimusic-plugin`。
+BiliMusic 官方推荐常规和复杂插件优先使用 Vite 适配器 `@bilimusic/vite-bmplugin`，尤其是 TypeScript 项目和带自定义页面的插件；脚手架 `create-bmplugin` 与适配器同步发布。纯声明主题、图标包和轻量脚本可用官方零配置 CLI `bilimusic-plugin`。
 
 ### 用 Vite 预览和构建
 
-`@bilimusic/vite-bmplugin` 和 `create-bmplugin` 尚未发布到 npm。使用 Node.js 24 和 pnpm 12.26.0，从源码体验。
+`@bilimusic/vite-bmplugin` 与 `create-bmplugin` 已发布到 npm，直接使用最新版本即可。工具链要求 Node.js 22.18 或更高、pnpm 12.26.0；`create-bmplugin` 生成的项目已经按验证过的版本固定依赖。
 
-个人插件「音乐榜」锁定了随源码提供的 Vite 适配器。克隆已上架的 0.1.3 版本，在项目目录安装依赖并构建。此前的 Vite 实装已在 macOS 宿主验证签名安装和开页。 [音乐榜源码](https://github.com/licpp/music-charts) · [0.1.3 发布](https://github.com/licpp/music-charts/releases/tag/plugin-licpp.music-charts-v0.1.3) · [实装记录](https://github.com/Sunsy30/bilimusic-plugin/pull/44)
-
-```sh
-git clone --depth 1 --branch plugin-licpp.music-charts-v0.1.3 https://github.com/licpp/music-charts.git
-cd music-charts
-pnpm install --frozen-lockfile
-pnpm build
-```
-
-运行 `pnpm dev` 后，在浏览器打开 Vite 地址下的 `/src/views/home/`。要预览榜单数据，按音乐榜 README 准备预览快照。
-
-Vite 生产构建默认输出到 `dist/plugin/production/<id>-<version>.bmplugin`。从本机临时签名目录安装包，在实际宿主验证授权、页面和原生能力。 [本机目录回归](#本机目录回归)
-
-### 从 Vite 源码创建新项目
-
-在独立目录克隆上游，先构建适配器和脚手架。用 `--no-install` 生成项目，再用本地 tarball 安装适配器。以下步骤使用已验证的 0.1.0 源码提交。 [上游源码与模板](https://github.com/Sunsy30/bilimusic-plugin/blob/main/README.md)
+在已有的 Vite 插件项目中添加适配器（`vite` 按项目自己的版本安装；标准页还需要 `preact` 与 `@bilimusic/plugin-ui`）：
 
 ```sh
-git clone https://github.com/Sunsy30/bilimusic-plugin.git
-cd bilimusic-plugin
-git checkout --detach 54a82278f301eaa76344b131493589b3374cc1b9
-pnpm install --frozen-lockfile
-pnpm --filter @bilimusic/vite-bmplugin build
-pnpm --filter create-bmplugin build
-pnpm --filter @bilimusic/vite-bmplugin pack --pack-destination ..
-node packages/create-bmplugin/dist/cli.js ../my-plugin --template vanilla-ts --minimal --id author.my-plugin --no-install --no-git
-cd ../my-plugin
-pnpm add -D --allow-build=esbuild ../bilimusic-vite-bmplugin-0.1.0.tgz
-pnpm build
+pnpm add -D @bilimusic/vite-bmplugin@latest
+# 或
+npm install --save-dev @bilimusic/vite-bmplugin@latest
 ```
 
-最小模板生成 `dist/plugin/production/author.my-plugin-0.1.0.bmplugin`。在 `bmplugin.config.ts` 中填写稳定 ID、用途、入口、支持平台和所需权限。 [清单格式](PACKAGE.md#包格式) · [权限与平台](PERMISSIONS.md)
+适配器按约定自动发现 `src/views`、`src/commands`、`src/themes`、`src/icons`、`src/activation.ts` 与 `src/configuration.ts`，并把结果与 `bmplugin.config.ts` 的显式声明合并。配置字段、默认值与合并优先级见 [vite-bmplugin README](https://github.com/Sunsy30/bilimusic-plugin/blob/main/packages/vite-bmplugin/README.md)。
+
+运行 `pnpm run dev` 预览：自定义页在浏览器打开 Vite 地址下的 `/src/views/home/`（或视图对应的路径）；标准页由宿主渲染，Vite dev server 单独打开看不到页面，需要先构建 `.bmplugin` 后在 BiliMusic 中打开。Vite 生产构建默认输出到 `dist/plugin/production/<id>-<version>.bmplugin`。从本机临时签名目录安装包，在实际宿主验证授权、页面和原生能力。 [本机目录回归](#本机目录回归)
+
+个人插件「音乐榜」是最早使用 Vite 适配器的实装例子，可作为完整插件参考：[音乐榜源码](https://github.com/licpp/music-charts) · [实装记录](https://github.com/Sunsy30/bilimusic-plugin/pull/44)
+
+### 用 create-bmplugin 创建新项目
+
+在独立目录执行：
+
+```sh
+pnpm create bmplugin@latest my-plugin
+# 或
+npx create-bmplugin@latest my-plugin
+```
+
+默认模板 `standard-preact` 生成标准页项目；自定义页模板有 `svelte`、`react`、`vue`、`vanilla-ts` 与 `view-only`，workspace 使用 `--template monorepo`。常用参数：`--id author.my-plugin`、`--platforms windows,macos,linux`、`--minimal`（只保留骨架）、`--no-install`、`--no-git`、`--package-manager <pnpm|npm|yarn|bun>`；`monorepo` 模板要求 pnpm。除 `view-only` 与 `--minimal` 外，生成项目都带有可构建的命令、主题、图标主题、激活事件与设置示例。
+
+脚手架结束时会按模板提示下一步、查看 demo 的顺序与常用命令。单插件项目通常为：
+
+```sh
+cd my-plugin
+pnpm install
+pnpm run dev        # 自定义页：打开 Vite 打印地址下的 /src/views/home/
+pnpm run test
+pnpm run typecheck
+pnpm run build      # 生成 dist/plugin/production/<id>-<version>.bmplugin
+```
+
+标准页（默认 `standard-preact`）由宿主渲染，改为先 `pnpm run build` 安装 `.bmplugin` 查看；`view-only` 与 `--minimal` 保持最小骨架。在生成的 `bmplugin.config.ts` 中填写稳定 ID、用途、支持平台与所需权限，并在 `package.json` 补上 `repository`、`bugs`、`homepage` 等发布所需信息。模板与参数详情见 [create-bmplugin README](https://github.com/Sunsy30/bilimusic-plugin/blob/main/packages/create-bmplugin/README.md)。 [清单格式](PACKAGE.md#包格式) · [权限与平台](PERMISSIONS.md)
+
+需要未发布的工具链版本或参与工具链开发时，从 [Sunsy30/bilimusic-plugin](https://github.com/Sunsy30/bilimusic-plugin) 源码构建：先 `pnpm install --frozen-lockfile`，再分别执行 `pnpm --filter @bilimusic/vite-bmplugin build` 与 `pnpm --filter create-bmplugin build`；本地 CLI 位于 `packages/create-bmplugin/dist/cli.js`。仓库内运行 `pnpm test`、`pnpm typecheck` 与 `pnpm lint` 做本地验证。
 
 ### 用官方 CLI 开发和调试
 
@@ -134,7 +142,7 @@ export function activate(sdk) {
 
 递增插件版本，先构建并测试，再在源码仓库发布 GitHub Release，显式上传公开的 `.bmplugin` 资产。使用已登录的 GitHub CLI，按所用构建工具发起收录 PR。
 
-- **Vite 项目**在 `bmplugin.config.ts` 的 `marketplace` 中填写 `category`、`name`、`description`、`repository` 和 `supportUrl`。进入插件项目目录，运行 `pnpm exec vite-bmplugin publish --repo licpp/BiliMusic-Plugins`。命令使用现成产物，构建和上传需事先完成。默认根据 GitHub `origin`、标签 `plugin-<id>-v<version>` 和文件名 `<id>-<version>.bmplugin` 定位 Release 资产。地址不同时用 `--release-url <资产HTTPS地址>` 指定。
+- **Vite 项目**在 `bmplugin.config.ts` 的 `marketplace` 中填写 `category`；`name`、`description`、`keywords`、`repository`、`supportUrl` 未写时会从 `package.json` 推断，缺失时发布会报错。先执行 `pnpm run build`，并创建标签 `plugin-<id>-v<version>` 的 GitHub Release 上传 `<id>-<version>.bmplugin`，再进入插件项目目录运行 `pnpm run plugin:publish`（即 `vite-bmplugin publish`，可加 `--repo licpp/BiliMusic-Plugins`）。命令使用现成产物，不隐式构建或上传 Release；默认根据 GitHub `origin`、标签和文件名定位 Release 资产，地址不同时用 `--release-url <资产HTTPS地址>` 指定；可先用 `--dry-run` 在本地预览。
 - **CLI 项目**运行 `npx @bilimusic/plugin-tools publish ./my-plugin --release-url <资产HTTPS地址>`。CLI 校验项目、运行测试、重新构建两次并比对摘要和远端包。也可通过 GitHub `origin` 自动查找同版本 Release 资产。项目根目录可放投稿用的 `plugin.json`，填写名称、描述、分类、关键词和该版本的 `changelog`。用 `--author-name`、`--repository`、`--support-url` 补充归属。
 - 两种命令都支持 `--dry-run` 离线查看文件和 PR 摘要。加 `--registry-dir <本机收录仓路径>` 可预览与既有记录合并后的结果。
 - 在 PR 补充源码提交号、依赖锁、实际构建和测试步骤、权限用途与已验证的平台。收录仓 CI 比对权限和归属变化，将首次上架或扩权提交交给维护者复核。通过审核的插件由维护者签入 v4，并同步官网和 Gitee。紧急撤回由维护者运行 `npm run plugins:revoke -- --id <插件ID> --version <版本>`。 [投稿仓库](https://github.com/licpp/BiliMusic-Plugins) · [签发与撤回](../PLUGINS.md#维护与发布)

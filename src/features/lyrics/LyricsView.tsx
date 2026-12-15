@@ -1,4 +1,5 @@
 import {ChapterSongEditor} from '../chapters/ChapterSongEditor'
+import {chapterAlignmentKey, markChapterAlignmentAttempted, useChapterAutoAlignment} from '../chapters/useChapterAutoAlignment'
 import {boundSong, replaceChapterSong} from '../../domain/chapterSongs'
 import {videoDescriptionBvid} from '../video/VideoDescription'
 import {useOverlayDismiss} from '../../shared/useOverlayDismiss'
@@ -607,11 +608,36 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
       setBiasActivity(Date.now())
     }
   })
+  const chapterAlignment = useChapterAutoAlignment({
+    track: current,
+    snapshot: chapters.songLibrary?.query?.data,
+    items: chapters.items,
+    activeIndex: chapter?.index ?? -1,
+    official: chapters.origin === 'official',
+    duration: chapters.duration,
+    enabled: false,
+    manualEnabled: Boolean(chapter && biasOpen && syncedLyrics && !subtitles.lines),
+    biasOpen,
+    isCurrent: chapters.isCurrent,
+    save: chapters.songLibrary?.save ?? (() => Promise.resolve(undefined)),
+    beforeAlign: () => {
+      clearTimeout(chapterBiasTimer.current)
+      setChapterBiasDraft(null)
+    },
+    onAligned: () => {
+      setChapterBiasDraft(null)
+      setBiasSaveError(false)
+      setBiasActivity(Date.now())
+    }
+  })
+  const alignmentBusy = chapter ? chapterAlignment.busy : autoAlignment.busy
+  const alignmentMessage = chapter ? chapterAlignment.message : autoAlignment.message
+  const alignmentFailed = chapter ? chapterAlignment.failed : autoAlignment.failed
   useEffect(() => {
-    if (!biasOpen || autoAlignment.busy) return
+    if (!biasOpen || alignmentBusy) return
     const timer = window.setTimeout(() => setBiasOpen(false), 20000)
     return () => window.clearTimeout(timer)
-  }, [biasOpen, biasActivity, autoAlignment.busy])
+  }, [biasOpen, biasActivity, alignmentBusy])
   const displayLines = subtitles.lines ?? chapter?.lines ?? lines
   const supplementModes = useMemo(() => lyricSupplementModes(displayLines), [displayLines])
   const supplementMode = !subtitles.lines && supplementModes.includes(supplementPreference) ? supplementPreference : 'off'
@@ -737,10 +763,11 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   function adjustBias(delta: number) {
     if (chapter) {
       const base = chapters.songLibrary.query.data
-      if (!current || !base || !chapters.isCurrent()) return
+      if (!current || !base || !chapters.isCurrent() || chapterAlignment.busy) return
       const official = chapters.origin === 'official'
       const existing = boundSong(base.songs, chapters.items, chapter.index, official)
       if (!existing) return
+      if (current.source.bvid) markChapterAlignmentAttempted(chapterAlignmentKey(accountEpoch(), current.source.bvid, current.source.cid, official, existing))
       const nextBias = Math.max(-600_000, Math.min(600_000, roundedLyricBias(effectiveChapterBias + delta)))
       const key = chapterBiasKey
       setChapterBiasDraft({key, biasMs: nextBias})
@@ -1116,7 +1143,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
                       onClick={() => {
                         close()
                         setHoveredLine(null)
-                        if (!chapter) autoAlignment.openBiasEditor()
+                        autoAlignment.openBiasEditor()
                         setBiasOpen(true)
                         setBiasActivity(Date.now())
                       }}
@@ -1385,8 +1412,8 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
           value={chapter ? effectiveChapterBias : stored?.biasMs || 0}
           enabled={syncedLyrics}
           error={biasSaveError}
-          onAutoAlign={chapter ? undefined : () => void autoAlignment.run()}
-          autoBusy={!chapter && autoAlignment.busy}
+          onAutoAlign={() => void (chapter ? chapterAlignment.run() : autoAlignment.run())}
+          autoBusy={alignmentBusy}
           onAdjust={adjustBias}
           onClose={() => {
             setBiasOpen(false)
@@ -1425,9 +1452,9 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
           </div>
         </div>
       )}
-      {!(offline ? videoOfflineNotice : videoIssue?.scope === videoScope) && (floatingError || subtitles.message || autoAlignment.message || (!chapter && error && displayLines.length > 0)) && (
-        <div className={`lyrics-toast${autoAlignment.message && !floatingError && !subtitles.message ? ' lyrics-alignment-toast' : ''}`} role={floatingError || autoAlignment.failed ? 'alert' : 'status'}>
-          {floatingError || subtitles.message || autoAlignment.message || error}
+      {!(offline ? videoOfflineNotice : videoIssue?.scope === videoScope) && (floatingError || subtitles.message || alignmentMessage || (!chapter && error && displayLines.length > 0)) && (
+        <div className={`lyrics-toast${alignmentMessage && !floatingError && !subtitles.message ? ' lyrics-alignment-toast' : ''}`} role={floatingError || alignmentFailed ? 'alert' : 'status'}>
+          {floatingError || subtitles.message || alignmentMessage || error}
           {floatingError && (
             <button type="button" onClick={() => useFloatingLyrics.setState({error: ''})}>
               知道了

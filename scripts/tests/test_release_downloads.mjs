@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp, writeFile, readFile, rm, access} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -23,7 +24,7 @@ async function fixture(t, corrupt, harmony = false, large = false) {
 
 test('download workflow reports all eight hashes before activation', async t => {
   const {plan, report, preload} = await fixture(t, false)
-  await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+  await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
   const data = JSON.parse(await readFile(report, 'utf8'))
   assert.equal(data.results.length, 8)
   assert.equal(new Set(data.results.map(r => r.url)).size, 8)
@@ -32,7 +33,7 @@ test('download workflow reports all eight hashes before activation', async t => 
 
 test('four-platform releases also verify both retained Harmony downloads', async t => {
   const {plan, report, preload} = await fixture(t, false, true)
-  await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+  await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
   const data = JSON.parse(await readFile(report, 'utf8'))
   assert.equal(data.results.length, 10)
   assert.equal(data.results.filter(r => r.platform === 'ohos').length, 2)
@@ -40,7 +41,7 @@ test('four-platform releases also verify both retained Harmony downloads', async
 
 test('six packages verify twelve downloads including the separate large-screen edition', async t => {
   const {plan, report, preload} = await fixture(t, false, true, true)
-  await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+  await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
   const data = JSON.parse(await readFile(report, 'utf8'))
   assert.equal(data.results.length, 12)
   assert.equal(data.results.filter(r => r.platform === 'android-large').length, 2)
@@ -54,7 +55,7 @@ test('the two car update IDs verify each universal APK URL only once', async t =
   const legacy = {...car, id: 'android-large-armv7'}
   data.manifest.platforms.unshift(legacy)
   await writeFile(plan, JSON.stringify(data))
-  const verify = () => run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+  const verify = () => run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
   await verify()
   const {results} = JSON.parse(await readFile(report, 'utf8'))
   assert.equal(results.length, 10)
@@ -66,7 +67,7 @@ test('the two car update IDs verify each universal APK URL only once', async t =
 
 test('a same-size corrupted download prevents the activation proof', async t => {
   const {plan, report, preload} = await fixture(t, true)
-  await assert.rejects(run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)]), /SHA-256 mismatch/)
+  await assert.rejects(run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)]), /SHA-256 mismatch/)
   await assert.rejects(access(report))
 })
 
@@ -80,7 +81,7 @@ test('metadata backups reuse locally verified originals without network requests
   await writeFile(original, 'package')
   await writeFile(preload, 'globalThis.fetch=()=>{throw new Error("Network must not be used") }')
   await writeFile(report, JSON.stringify({planDigest: 'a'.repeat(64), originalMetadata: [{channel: 'github', name: 'build-info.json', size: 7, sha256, id: 123, url: 'https://example.test/build-info.json'}]}))
-  await run(process.execPath, ['--import', preload, resolve('scripts/backup_release_metadata.mjs'), report, root, root])
+  await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/backup_release_metadata.mjs'), report, root, root])
   const proof = JSON.parse(await readFile(join(root, 'metadata-backup-proof.json'), 'utf8'))
   assert.equal(proof.results[0].sha256, sha256)
   assert.equal(await readFile(join(root, 'original-assets/github/build-info.json'), 'utf8'), 'package')
@@ -188,7 +189,7 @@ for (const full of [false, true])
       preload,
       `globalThis.fetch=async(url,options)=>{if(${full ? 'true' : 'false'}){if(options.method==='HEAD')throw Error('Audit must read bytes')}else if(options.method!=='HEAD')throw Error('Fast mode must not download package');const r=new Response(options.method==='HEAD'?null:'package',{headers:{'content-length':'7'}});Object.defineProperty(r,'url',{value:url});return r}`
     )
-    await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64), '--upload-proof', proof, ...(full ? ['--full-download'] : [])])
+    await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64), '--upload-proof', proof, ...(full ? ['--full-download'] : [])])
     const output = JSON.parse(await readFile(report, 'utf8'))
     assert.equal(output.results.length, 8)
     assert.ok(output.results.every(r => r.verification === (full ? 'full-download' : 'uploaded-hash-and-public-headers')))
@@ -201,7 +202,7 @@ test('verified checkpoints resume without repeating completed public probes', as
     c = p.channels[0]
   await writeFile(report + '.partial', JSON.stringify({planDigest: 'a'.repeat(64), results: [{url: c.url, size: p.size, sha256: p.sha256, verification: 'full-download'}]}))
   await writeFile(preload, `globalThis.fetch=async url=>{if(url===${JSON.stringify(c.url)})throw Error('Completed probe must not repeat');const r=new Response('package');Object.defineProperty(r,'url',{value:url});return r}`)
-  await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+  await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
   assert.equal(JSON.parse(await readFile(report, 'utf8')).results.length, 8)
 })
 
@@ -260,7 +261,7 @@ test('new releases verify 11 platform entries while same-version patches still v
   const previous = {version: '0.5.1', platforms: [...manifest.platforms, ...retired]}
   const verify = async (version, platforms) => {
     await writeFile(plan, JSON.stringify({manifest: {version, platforms}, previous}))
-    await run(process.execPath, ['--import', preload, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
+    await run(process.execPath, ['--import', pathToFileURL(preload).href, resolve('scripts/verify_release_downloads.mjs'), plan, report, 'a'.repeat(64)])
     return JSON.parse(await readFile(report, 'utf8')).results
   }
   assert.equal(manifest.platforms.length, 11)

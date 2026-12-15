@@ -48,3 +48,17 @@ test('status diagnostics never echo URLs, credentials, response bodies or arbitr
   assert.equal(syncErrorMessage('读取同步目录失败：连接超时，请检查网络后重试'), '读取同步目录失败：连接超时，请重试')
   assert.equal(syncErrorMessage('bad opaque error'), '同步失败，请稍后重试')
 })
+test('Jianguoyun 401 guidance warns against using the account login password', () => {
+  const message = syncErrorMessage('检查坚果云根目录失败：坚果云返回 HTTP 401')
+  assert.match(message, /请勿填写登录密码/)
+  assert.match(message, /第三方应用管理/)
+  assert.match(message, /应用密码/)
+  assert.match(message, /HTTP 401/)
+})
+test('readable download errors survive commandErrorMessage while legacy prefixed errors stay sanitized', () => {
+  assert.equal(commandErrorMessage('音频链接已失效或被服务器拒绝（403），请重试', '下载失败'), '音频链接已失效或被服务器拒绝（403），请重试')
+  assert.equal(commandErrorMessage('未找到音频资源（404），视频可能已下架', '下载失败'), '未找到音频资源（404），视频可能已下架')
+  assert.equal(commandErrorMessage('音频下载不完整，请重新下载', '下载失败'), '音频下载不完整，请重新下载')
+  assert.equal(commandErrorMessage('设备存储空间不足，请清理后重试', '下载失败'), '设备存储空间不足，请清理后重试')
+  assert.equal(commandErrorMessage('下载失败: raw error https://secret.test/a', '下载失败'), '下载失败')
+})

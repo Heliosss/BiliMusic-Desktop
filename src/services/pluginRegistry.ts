@@ -132,6 +132,40 @@ export type PluginSort = 'recommended' | 'rating' | 'popular'
 export type PluginPlatformFilter = PluginPlatform | 'current' | 'all'
 export const pluginSortLabels: Readonly<Record<PluginSort, string>> = {recommended: '综合', rating: '高评分', popular: '热门'}
 
+const recommendedRatingPrior = 4.2
+const recommendedRatingWeight = 3
+
+function isExamplePlugin(entry: PluginEntry): boolean {
+  return entry.id.startsWith('bilimusic-examples.') || entry.author === 'bilimusic-examples'
+}
+
+function rankRecommendedTier(entries: PluginEntry[], stats: PluginStats | undefined): PluginEntry[] {
+  if (!stats?.available || entries.length <= 1) return entries
+  const total = entries.length
+  const scored = entries
+    .map((entry, index) => {
+      const raw = stats.ratings[entry.id]
+      const count = raw && raw.count > 0 && Number.isFinite(raw.average) ? raw.count : 0
+      const average = count > 0 ? Math.max(0, Math.min(5, raw.average)) : 0
+      const bayesianRating = (average * count + recommendedRatingPrior * recommendedRatingWeight) / (count + recommendedRatingWeight)
+      const downloads = Math.max(0, stats.counts[entry.id] ?? 0)
+      const popularity = Math.log10(10 + downloads) - 1
+      const catalogPrior = total > 1 ? 0.45 * (1 - index / (total - 1)) : 0
+      return {entry, index, base: bayesianRating * 1.2 + popularity * 0.35 + catalogPrior}
+    })
+    .sort((a, b) => b.base - a.base || a.index - b.index)
+
+  const seenByAuthor = new Map<string, number>()
+  return scored
+    .map(item => {
+      const slot = seenByAuthor.get(item.entry.author) ?? 0
+      seenByAuthor.set(item.entry.author, slot + 1)
+      return {...item, score: item.base - 0.85 * Math.log2(1 + slot)}
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(item => item.entry)
+}
+
 export function marketPlugins(snapshot: PluginSnapshot | undefined, query: string, category: PluginCategory | 'all', platform: PluginPlatformFilter, sort: PluginSort, stats?: PluginStats) {
   const catalog = snapshot?.catalog
   const entries = matchingPlugins(catalog, query, category).filter(entry => {
@@ -139,7 +173,13 @@ export function marketPlugins(snapshot: PluginSnapshot | undefined, query: strin
     if (platform === 'current') return Boolean(pluginReleases(snapshot, entry).installable)
     return entry.releases.some(release => release.platforms.includes(platform) && !catalog?.revoked.some(row => row.id === entry.id && row.version === release.version))
   })
-  if (!stats?.available || sort === 'recommended') return entries
+  if (sort === 'recommended') {
+    const practical: PluginEntry[] = []
+    const examples: PluginEntry[] = []
+    for (const entry of entries) (isExamplePlugin(entry) ? examples : practical).push(entry)
+    return [...rankRecommendedTier(practical, stats), ...rankRecommendedTier(examples, stats)]
+  }
+  if (!stats?.available) return entries
   if (sort === 'popular') return entries.sort((a, b) => (stats.counts[b.id] ?? 0) - (stats.counts[a.id] ?? 0))
   const rating = (id: string) => {
     const value = stats.ratings[id]

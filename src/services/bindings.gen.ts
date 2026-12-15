@@ -213,8 +213,9 @@ export const commands = {
 	extensionTaskScope: (options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_task_scope", undefined, options),
 	extensionTheme: (pluginId: string, version: string, themeId: string, options?: InvokeOptions) => __TAURI_INVOKE<ThemeView>("extension_theme", { pluginId, version, themeId }, options),
 	extensionCloseView: (instance: string, view: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_close_view", { instance, view }, options),
+	extensionViewSkeleton: (instance: string, view: string, elapsedMs: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_view_skeleton", { instance, view, elapsedMs }, options),
 	extensionLayoutView: (instance: string, view: string, layout: ViewLayout_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_layout_view", { instance, view, layout }, options),
-	extensionOpenView: (instance: string, id: string, initialState: Value | null, appearance: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_open_view", { instance, id, initialState, appearance }, options),
+	extensionOpenView: (instance: string, id: string, initialState: Value | null, appearance: Value | null, pendingAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_open_view", { instance, id, initialState, appearance, pendingAt }, options),
 	extensionPostView: (instance: string, view: string, event: string, payload: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_post_view", { instance, view, event, payload }, options),
 	extensionViewAppearance: (appearance: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_view_appearance", { appearance }, options),
 	extensionClipboard: (request: string, action: ClipboardAction, kind: ClipboardKind, value: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_clipboard", { request, action, kind, value }, options),
@@ -285,7 +286,7 @@ export const commands = {
 	trayPlayerAction: (action: Action, options?: InvokeOptions) => __TAURI_INVOKE<null>("tray_player_action", { action }, options),
 	trayPlayerSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<TraySnapshot_Serialize>("tray_player_snapshot", undefined, options),
 	desktopMediaUpdate: (snapshot: MediaSnapshot_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_media_update", { snapshot }, options),
-	windowCloseToTray: (enabled: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("window_close_to_tray", { enabled }, options),
+	windowCloseBehavior: (behavior: WindowCloseBehavior | null, options?: InvokeOptions) => __TAURI_INVOKE<WindowCloseBehavior>("window_close_behavior", { behavior }, options),
 	globalShortcutsApply: (bindings: GlobalBinding[], enabled: boolean, suspended: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Registration>("global_shortcuts_apply", { bindings, enabled, suspended }, options),
 	globalShortcutsShow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("global_shortcuts_show", undefined, options),
 	contentVisibility: (options?: InvokeOptions) => __TAURI_INVOKE<Value>("content_visibility", undefined, options),
@@ -3020,7 +3021,7 @@ export type SourceTitleContext_Serialize = {
 	chapterContext: boolean,
 };
 
-export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";
+export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-skeleton" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";
 
 export type StorageOperation = StorageOperation_Serialize | StorageOperation_Deserialize;
 
@@ -3517,3 +3518,5 @@ export type ViewLayout_Serialize = {
 	focus: boolean,
 	motion: PageMotion | null,
 };
+
+export type WindowCloseBehavior = "ask" | "tray" | "exit";

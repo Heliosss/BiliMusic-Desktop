@@ -1,0 +1,7 @@
+{
+  "pr": 197,
+  "kind": "changed",
+  "platforms": ["all"],
+  "summary": "官网插件开发入口改为可切换的 Vite 工具链与轻量 CLI 两组命令。",
+  "detail": "首页插件区默认展示 create-bmplugin（standard-preact 标准页）与 @bilimusic/vite-bmplugin 的脚手架及本地开发命令，另一个标签保留纯主题、图标包和脚本的 bilimusic-plugin CLI，并补充工具链源码入口。"
+}

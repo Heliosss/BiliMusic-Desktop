@@ -3,6 +3,7 @@ import {create} from 'zustand'
 
 type Decoration = {plugin: string; icon: import('../../../packages/plugin-sdk/sdk.mjs').IconReference}
 type Presentation = {
+  onSkeleton?: () => void
   skeleton?: 'list' | 'detail' | 'grid'
   retry?: () => Promise<void>
 }
@@ -32,11 +33,33 @@ let revealedView: string | undefined
 
 const pendingHandle = (revision: number) => `pending:${revision}`
 
+// The first visible frame and the native handle can arrive in either order.
+export function skeletonTiming(instance: string, started: number) {
+  let view: string | undefined
+  let elapsedMs: number | undefined
+  let sent = false
+  function flush() {
+    if (sent || !view || elapsedMs === undefined) return
+    sent = true
+    void invoke('extension_view_skeleton', {instance, view, elapsedMs}).catch(() => undefined)
+  }
+  return {
+    painted() {
+      elapsedMs ??= Math.max(0, Date.now() - started)
+      flush()
+    },
+    attached(handle: string) {
+      view = handle
+      flush()
+    }
+  }
+}
+
 export function beginEmbeddedView(pending?: Presentation & {instance: string; title: string; decoration?: Decoration}) {
   const revision = ++navigation
   const current = useEmbeddedExtensionView.getState().current
   const focusOrigin = current?.focusOrigin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-  const presentation = {skeleton: pending?.skeleton, retry: pending?.retry}
+  const presentation = {onSkeleton: pending?.onSkeleton, skeleton: pending?.skeleton, retry: pending?.retry}
   if (pending && (!current || current.pending)) {
     useEmbeddedExtensionView.setState({current: {...presentation, view: pendingHandle(revision), instance: pending.instance, title: pending.title, decoration: pending.decoration, focusOrigin, pending: true}})
   }

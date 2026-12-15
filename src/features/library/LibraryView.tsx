@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {LocateCurrentButton} from '../../shared/LocateCurrentButton'
 import {WindowedRows} from '../../shared/WindowedRows'
 import {afterListMotion} from '../../shared/navigationListMotion'
@@ -30,6 +31,7 @@ import type {TabOption} from '../../shared/SegmentedTabs'
 import {formatTrackDuration} from '../../shared/time'
 import {useCompactLayout} from '../../shared/useCompactLayout'
 import {useLocateCurrentRow} from '../../shared/useLocateCurrentRow'
+import {StickyListToolbar} from '../../shared/StickyListToolbar'
 import {SwipeTabPages} from '../../shared/SwipeTabPages'
 import {DownloadsView} from '../downloads/DownloadsView'
 import {usePlayerStore} from '../player/playerStore'
@@ -224,7 +226,7 @@ export function LibraryView({
         </div>
       </header>
 
-      <div className="playlist-sticky-toolbar">
+      <StickyListToolbar sticky={!fill}>
         <TrackSelectionToolbar
           selecting={selection.selecting}
           actions={
@@ -317,7 +319,7 @@ export function LibraryView({
             </div>
           </div>
         </TrackSelectionToolbar>
-      </div>
+      </StickyListToolbar>
       {duplicates.count > 0 && (
         <button type="button" className="collection-flat-button playlist-duplicate-notice" disabled={organizer.editing} onClick={() => duplicates.setOpen(true)}>
           可能重复 · 查看 {duplicates.count} 组
@@ -355,6 +357,7 @@ export function LibraryView({
               const entry = imported.byTrack.get(track.id)
               const originalSong = track.titleOverridden ? undefined : entry?.song
               const rowActions = {
+                recentHistory: recent,
                 replaceVideo: editable ? () => (entry ? setReplacement(entry) : setReplaceTrack(track)) : undefined
               }
               return (
@@ -381,7 +384,7 @@ export function LibraryView({
                   <button
                     className="library-art"
                     disabled={unavailable && !selection.selecting}
-                    onClick={() => (selection.selecting ? selection.toggle(track.id) : void play(sortedTracks, track.id, playlistSource))}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : playbackClick(() => void play(sortedTracks, track.id, playlistSource), 'button')}
                     aria-label={`${selection.selecting ? '选择' : '播放'} ${track.title}`}
                     aria-pressed={selection.selecting ? selection.ids.has(track.id) : undefined}
                   >
@@ -398,10 +401,7 @@ export function LibraryView({
                     aria-current={currentId === track.id ? 'true' : undefined}
                     aria-disabled={(!selection.selecting && unavailable) || undefined}
                     tabIndex={selection.selecting || unavailable ? undefined : 0}
-                    onClick={() => {
-                      if (selection.selecting) selection.toggle(track.id)
-                      else if (!unavailable) void play(sortedTracks, track.id, playlistSource)
-                    }}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : unavailable ? undefined : playbackClick(() => void play(sortedTracks, track.id, playlistSource))}
                     onKeyDown={event => {
                       if (!unavailable && !selection.selecting && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()

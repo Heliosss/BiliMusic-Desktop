@@ -1,4 +1,5 @@
 import {useLayoutEffect, useRef, type ReactNode} from 'react'
+import {StickyListToolbar} from '../../shared/StickyListToolbar'
 
 export function TrackSelectionToolbar({selecting, children, actions, sticky, search}: {readonly selecting: boolean; readonly children: ReactNode; readonly actions: ReactNode; readonly sticky?: boolean; readonly search?: ReactNode}) {
   const controls = (
@@ -10,10 +11,10 @@ export function TrackSelectionToolbar({selecting, children, actions, sticky, sea
     </>
   )
   return (
-    <div className={sticky ? 'track-selection-toolbar playlist-sticky-toolbar' : 'track-selection-toolbar'}>
+    <StickyListToolbar sticky={Boolean(sticky)} className="track-selection-toolbar">
       {sticky ? <div className="track-selection-main">{controls}</div> : controls}
       {search}
-    </div>
+    </StickyListToolbar>
   )
 }
 

@@ -13,6 +13,7 @@ import {isIOS, isAndroid, isOHOS, isMobile} from '../../services/platform'
 import {cancelDownload, pauseActiveDownload, removeQueuedTrack, resumeDownload, useDownloadBatch, visibleDownloadQueue} from './downloadBatch'
 import {focusSearch} from '../../shared/focusSearch'
 import {FloatingListAction} from '../../shared/FloatingListActions'
+import {StickyListToolbar} from '../../shared/StickyListToolbar'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {ArrowLeft, Check, CheckCircle2, ChevronRight, Download, Folder, FolderOutput, ListChecks, LoaderCircle, Minus, Pause, Play, RotateCcw, Search, Share, Trash2, TriangleAlert, X} from '../../shared/icons'
 import {useEffect, useMemo, useRef, useState, type MouseEvent} from 'react'
@@ -240,7 +241,7 @@ export function DownloadsView({active = true, fill}: {active?: boolean; fill?: b
   const emptyTitle = group ? '此目录暂无下载' : '还没有下载'
   return (
     <section className="downloads-view library-tab-content">
-      <div className="downloads-toolbar" role="group" aria-label="下载工具栏">
+      <StickyListToolbar sticky={!fill} className="downloads-toolbar" role="group" aria-label="下载工具栏">
         {removal.selecting ? (
           <>
             <button type="button" className="ui-btn ui-btn-ghost" onClick={removal.toggleAll} disabled={!removal.eligibleCount || removal.removing}>
@@ -319,7 +320,7 @@ export function DownloadsView({active = true, fill}: {active?: boolean; fill?: b
             </button>
           </>
         )}
-      </div>
+      </StickyListToolbar>
       {group && (
         <div className="download-directory-meta">
           <small>{downloadCount(group)}</small>

@@ -12,6 +12,9 @@
 .chapter-song-actions .ui-btn + .ui-btn { margin-left:8px; }
 .chapter-song-actions .ui-btn-danger { margin-right:auto; }
 .chapter-song-form .chapter-song-actions button { flex:1 0 auto; }
+.chapter-song-bias-row { display:flex;align-items:center;min-width:0; }
+.chapter-song-bias-row input { flex:1;min-width:0; }
+.chapter-song-align.ui-btn { flex:none;min-height:44px;margin-left:8px;white-space:nowrap; }
 .chapter-seek { position:relative;min-width:0;line-height:0; }
 .chapter-seek > input[type="range"] { position:relative;z-index:1;display:block;width:100%;margin:0; }
 .chapter-seek-preview {

@@ -1,0 +1,7 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "插件运行时升级到 rquickjs 0.15，改用 drain_jobs 并补充 Promise 拒绝回归测试。",
+  "detail": "rquickjs、rquickjs-core 与 bindgen 依赖从 0.11 升到 0.15（引擎 0.11.0 → 0.18.0）。Resolver 与 Loader 接收可选的导入属性，Ctx::execute_pending_job 被 Ctx::drain_jobs 取代；工作线程按 drain_jobs 的返回值区分预算超时与任务拒绝，Promise::result 标记已处理状态，为后续未处理拒绝日志打底。新增两个迁移测试覆盖拒绝被上报和已处理拒绝不影响运行两种情况。platforms/ohos/Cargo.lock 已用 ohos.py 的 update-lock 流程重新生成，cargo metadata --locked 通过。",
+  "pr": 185
+}

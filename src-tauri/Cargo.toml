@@ -39,12 +39,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "i
 tokio-util = { version = "0.7", features = ["io"] }
 url = "2"
 axum = "0.8"
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 uuid = { version = "1", features = ["v4"] }
 quick-xml = "0.42"
 futures-util = "0.3"
-rquickjs = { version = "0.11.0", features = ["loader"] }
+rquickjs = { version = "0.15.0", features = ["loader"] }
 # The wrapper does not forward the multi-ctx feature.
-rquickjs-core = { version = "0.11.0", features = ["multi-ctx"] }
+rquickjs-core = { version = "0.15.0", features = ["multi-ctx"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 # Downloads write embedded tags on every platform, including the Android export copy.
 lofty = "0.25.5"
@@ -87,7 +88,7 @@ percent-encoding = "2"
 wry = "0.57.4"
 
 [target.'cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))'.dependencies]
-rquickjs = { version = "0.11.0", features = ["bindgen"] }
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-ios-player = { path = "../native/ios-player", version = "0.1.0" }
@@ -121,6 +122,7 @@ windows = { version = "0.62", features = [
     "Win32_System_JobObjects",
     "Win32_System_Threading",
     "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

@@ -825,7 +825,7 @@ fn dash_cache_ttl(dash: &DashData) -> Duration {
 }
 
 type DashKey = (String, i64, bool);
-type DashEntry = Arc<tokio::sync::OnceCell<(Instant, Arc<DashData>)>>;
+type DashEntry = Arc<tokio::sync::OnceCell<(Instant, std::time::SystemTime, Arc<DashData>)>>;
 const DASH_TTL: Duration = Duration::from_secs(180);
 const DASH_CACHE_LIMIT: usize = 32;
 type DetailEntry = Arc<tokio::sync::OnceCell<(Instant, VideoParts)>>;
@@ -1549,8 +1549,10 @@ impl BilibiliProvider {
         if video_height != 0 && !expanded {
             let cache = self.dash_cache.read().await;
             let key = (bvid.to_owned(), cid, true);
-            if let Some((expires, dash)) = cache.get(&key).and_then(|entry| entry.get())
+            if let Some((expires, wall_expires, dash)) =
+                cache.get(&key).and_then(|entry| entry.get())
                 && *expires > Instant::now()
+                && *wall_expires > std::time::SystemTime::now()
                 && let Ok(source) =
                     dash.video_source(video_height, cfg!(target_os = "ios"), compatible)
             {
@@ -1581,13 +1583,16 @@ impl BilibiliProvider {
             .into_dash(bvid, cid, Some(part_seconds), true)
             .unwrap();
         let dash = Arc::new(dash);
-        let expires = Instant::now() + dash_cache_ttl(&dash);
+        let ttl = dash_cache_ttl(&dash);
+        let expires = Instant::now() + ttl;
+        let wall_expires = std::time::SystemTime::now() + ttl;
         let mut cache = self.dash_cache.write().await;
         for expanded in [false, true] {
             cache.insert(
                 (bvid.to_owned(), cid, expanded),
                 Arc::new(tokio::sync::OnceCell::new_with(Some((
                     expires,
+                    wall_expires,
                     dash.clone(),
                 )))),
             );
@@ -1605,7 +1610,7 @@ impl BilibiliProvider {
             .await
             .get(&(bvid.to_owned(), cid, false))?
             .get()?
-            .1
+            .2
             .loudness
             .clone()
     }
@@ -1640,7 +1645,12 @@ impl BilibiliProvider {
         let entry = {
             let mut cache = self.dash_cache.write().await;
             let now = Instant::now();
-            cache.retain(|_, entry| entry.get().is_none_or(|(expires, _)| *expires > now));
+            let wall_now = std::time::SystemTime::now();
+            cache.retain(|_, entry| {
+                entry.get().is_none_or(|(expires, wall_expires, _)| {
+                    *expires > now && *wall_expires > wall_now
+                })
+            });
             let key = (bvid.to_owned(), cid, expanded);
             if let Some(entry) = cache.get(&key) {
                 entry.clone()
@@ -1649,7 +1659,7 @@ impl BilibiliProvider {
                     let oldest = cache
                         .iter()
                         .filter(|(_, entry)| Arc::strong_count(entry) == 1)
-                        .min_by_key(|(_, entry)| entry.get().map(|(expires, _)| *expires))
+                        .min_by_key(|(_, entry)| entry.get().map(|(expires, _, _)| *expires))
                         .map(|(key, _)| key.clone());
                     if let Some(oldest) = oldest {
                         cache.remove(&oldest);
@@ -1664,11 +1674,15 @@ impl BilibiliProvider {
         };
         // The same playurl response contains both audio and video URLs. Share
         // the in-flight request when the user enables video during audio startup.
-        let (_, dash) = entry
+        let (_, _, dash) = entry
             .get_or_try_init(|| async {
                 let dash = self.fetch_dash(bvid, cid, expanded, priority).await?;
                 let ttl = dash_cache_ttl(&dash);
-                Ok::<_, ProviderError>((Instant::now() + ttl, Arc::new(dash)))
+                Ok::<_, ProviderError>((
+                    Instant::now() + ttl,
+                    std::time::SystemTime::now() + ttl,
+                    Arc::new(dash),
+                ))
             })
             .await?;
         Ok(dash.clone())

@@ -1,3 +1,4 @@
+import {playbackClick} from './playbackClick'
 import {Play, UserRound} from './icons'
 import type {MouseEventHandler, ReactNode, Ref} from 'react'
 import type {BiliVideoAccess} from '../domain/bilibili'
@@ -24,6 +25,7 @@ export function VideoResultRow({
   access,
   currentId,
   disabled,
+  playback,
   onClick,
   onContextMenu,
   actions
@@ -42,6 +44,7 @@ export function VideoResultRow({
   readonly access?: BiliVideoAccess
   readonly currentId?: string
   readonly disabled?: boolean
+  readonly playback?: boolean
   readonly onClick: () => void
   readonly onContextMenu?: MouseEventHandler<HTMLButtonElement>
   readonly actions?: ReactNode
@@ -49,7 +52,7 @@ export function VideoResultRow({
   const showStats = playCount !== undefined || Boolean(publishedAt)
   return (
     <div className="video-result-row playing-row" data-current-row={currentId}>
-      <button type="button" className="video-result-play" aria-label={ariaLabel} aria-current={currentId ? 'true' : undefined} data-focus={focusId} disabled={disabled} onContextMenu={onContextMenu} onClick={onClick}>
+      <button type="button" className="video-result-play" aria-label={ariaLabel} aria-current={currentId ? 'true' : undefined} data-focus={focusId} disabled={disabled} onContextMenu={onContextMenu} onClick={playback ? playbackClick(onClick, '.video-result-cover') : onClick}>
         <span className="video-result-cover">
           <Artwork variant="thumbnail" src={coverUrl} elementRef={coverRef} />
           {durationSeconds !== undefined && durationSeconds > 0 && <span className="video-result-duration">{formatDuration(durationSeconds)}</span>}
