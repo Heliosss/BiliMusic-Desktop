@@ -17,7 +17,7 @@ const {outputFiles} = await build({
         b.onLoad({filter: /.*/, namespace: 'mock'}, a => ({
           contents:
             a.path === 'ipc'
-              ? `export const invoke=(...args)=>globalThis.api.invoke(...args)`
+              ? `export const invoke=(...args)=>globalThis.api.invoke(...args);export const isTauri=()=>true`
               : a.path === 'account'
                 ? `export const accountEpoch=()=>globalThis.epoch`
                 : `export const searchLyrics=(...args)=>globalThis.api.lyrics(...args);export const searchMetadataCatalog=(...args)=>globalThis.api.catalog(...args);export const getStoredLyrics=async()=>null;export const toTrackInput=track=>({id:track.id,bvid:track.source.bvid,cid:track.source.cid});`

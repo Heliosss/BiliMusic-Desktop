@@ -150,13 +150,9 @@ pub fn library_update_metadata(
     if patch.title.trim().is_empty() {
         return Err(CommandError::validation("歌曲名不能为空"));
     }
-    let connection = database
-        .0
-        .lock()
-        .map_err(|_| CommandError::database("数据库正忙"))?;
-    check_account_session(&connection, &expected_account_session)?;
-    LibraryRepository::update_metadata(&connection, &track_id, &patch)
-        .map_err(CommandError::database)
+    super::track_writes::run_scoped_write_tx(&database, &expected_account_session, |tx| {
+        LibraryRepository::update_metadata(tx, &track_id, &patch).map_err(CommandError::database)
+    })
 }
 
 #[tauri::command]
@@ -364,24 +360,24 @@ pub fn playlist_replace_video(
     keep_existing: Option<bool>,
 ) -> Result<bool, CommandError> {
     validate_track(&track)?;
-    let mut connection = database.0.lock().map_err(CommandError::database)?;
-    check_account_session(&connection, &expected_account_session)?;
-    match PlaylistRepository::replace_video(
-        &mut connection,
-        &database.1,
-        &playlist_id,
-        &previous,
-        &track,
-        keep_existing,
-    )
-    .map_err(CommandError::database)?
-    {
-        None => Ok(true),
-        Some("duplicate") => Ok(false),
-        Some(_) => Err(CommandError::validation(
-            "歌单条目已变化，请重新打开歌曲操作",
-        )),
-    }
+    super::track_writes::run_scoped_write_tx(&database, &expected_account_session, |tx| {
+        match PlaylistRepository::replace_video_in_transaction(
+            tx,
+            &database.1,
+            &playlist_id,
+            &previous,
+            &track,
+            keep_existing,
+        )
+        .map_err(CommandError::database)?
+        {
+            None => Ok(true),
+            Some("duplicate") => Ok(false),
+            Some(_) => Err(CommandError::validation(
+                "歌单条目已变化，请重新打开歌曲操作",
+            )),
+        }
+    })
 }
 
 #[tauri::command]
@@ -1086,15 +1082,14 @@ pub fn lyrics_save_with_metadata(
     lyrics: SaveLyricsInput,
     metadata: MetadataPatch,
 ) -> Result<(StoredLyrics, TrackRecord), CommandError> {
-    let c = database.0.lock().map_err(CommandError::database)?;
-    check_account_session(&c, &expected_account_session)?;
-    if super::batch_matching::pair_version(&c, &track_id)? != expected_version {
-        return Err(CommandError::validation(
-            "这首歌的歌词或资料刚刚更新，请重新选择",
-        ));
-    }
-    let saved = super::batch_matching::save_manual_pair(&c, &track_id, metadata, &lyrics)?;
-    drop(c);
+    let saved = super::batch_matching::save_manual_pair_scoped(
+        &database,
+        &expected_account_session,
+        &track_id,
+        &expected_version,
+        metadata,
+        &lyrics,
+    )?;
     crate::infrastructure::lyric_sidecar::schedule(&app, &track_id);
     Ok(saved)
 }

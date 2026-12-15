@@ -232,6 +232,7 @@ impl PlaylistRepository {
         Ok(true)
     }
 
+    #[cfg(test)]
     pub fn replace_video(
         connection: &mut Connection,
         root: &Path,
@@ -240,9 +241,29 @@ impl PlaylistRepository {
         track: &super::library::TrackInput,
         keep_existing: Option<bool>,
     ) -> rusqlite::Result<Option<&'static str>> {
-        let favorite = playlist_id == FAVORITES_PLAYLIST_ID;
         let tx = connection.transaction()?;
-        if !favorite && super::imported_entries::owned(&tx, playlist_id, previous)? {
+        let result = Self::replace_video_in_transaction(
+            &tx,
+            root,
+            playlist_id,
+            previous,
+            track,
+            keep_existing,
+        )?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub(crate) fn replace_video_in_transaction(
+        tx: &Connection,
+        root: &Path,
+        playlist_id: &str,
+        previous: &str,
+        track: &super::library::TrackInput,
+        keep_existing: Option<bool>,
+    ) -> rusqlite::Result<Option<&'static str>> {
+        let favorite = playlist_id == FAVORITES_PLAYLIST_ID;
+        if !favorite && super::imported_entries::owned(tx, playlist_id, previous)? {
             return Ok(Some("imported"));
         }
         let exists = |id: &str| {
@@ -275,7 +296,7 @@ impl PlaylistRepository {
         }
         let move_to_previous = keep_existing != Some(true);
         if favorite {
-            let positions = Self::tracks(&tx, playlist_id)?
+            let positions = Self::tracks(tx, playlist_id)?
                 .into_iter()
                 .filter_map(|item| {
                     if item.id == previous {
@@ -287,15 +308,15 @@ impl PlaylistRepository {
                     }
                 })
                 .collect::<Vec<_>>();
-            favorite_order::save(&tx, root, &positions)?;
+            favorite_order::save(tx, root, &positions)?;
         }
         if already_present && keep_existing == Some(false) {
             // The competing track takes the original slot, so keep its edits.
-            Self::unlink_track(&tx, playlist_id, &track.id)?;
+            Self::unlink_track(tx, playlist_id, &track.id)?;
         }
         if move_to_previous
             && playlist_id.starts_with("import:")
-            && let Some(order) = playlist_order::positions(&tx, playlist_id)?
+            && let Some(order) = playlist_order::positions(tx, playlist_id)?
             && order.iter().any(|key| key == previous || key == &track.id)
         {
             let order = order
@@ -308,10 +329,10 @@ impl PlaylistRepository {
                     }
                 })
                 .collect::<Vec<_>>();
-            playlist_order::save(&tx, root, playlist_id, &order)?;
+            playlist_order::save(tx, root, playlist_id, &order)?;
         }
         if move_to_previous {
-            LibraryRepository::upsert_source(&tx, track)?;
+            LibraryRepository::upsert_source(tx, track)?;
             if favorite {
                 tx.execute(
                     "UPDATE favorites SET track_id=?2 WHERE track_id=?1",
@@ -324,16 +345,15 @@ impl PlaylistRepository {
                 )?;
             }
         } else {
-            Self::unlink_track(&tx, playlist_id, previous)?;
+            Self::unlink_track(tx, playlist_id, previous)?;
         }
-        super::track_cleanup::collect_unreferenced(&tx, &[previous.to_owned()])?;
+        super::track_cleanup::collect_unreferenced(tx, &[previous.to_owned()])?;
         if !favorite {
             tx.execute(
                 "UPDATE playlists SET updated_at=CURRENT_TIMESTAMP WHERE id=?1",
                 [playlist_id],
             )?;
         }
-        tx.commit()?;
         Ok(None)
     }
 

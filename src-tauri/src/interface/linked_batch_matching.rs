@@ -564,8 +564,8 @@ fn apply_update(
     Ok(())
 }
 
-pub(super) fn commit(
-    c: &Connection,
+fn commit_in_transaction(
+    tx: &Connection,
     lease: &MatchLease,
     session: &str,
     track_id: &str,
@@ -573,22 +573,20 @@ pub(super) fn commit(
     metadata: &MetadataPatch,
     lyrics: &SaveLyricsInput,
 ) -> Result<bool, CommandError> {
-    let tx = c.unchecked_transaction().map_err(CommandError::database)?;
-    account::check_account_session(&tx, session)?;
-    let mut job = load(&tx, lease.folder_id)?
+    let mut job = load(tx, lease.folder_id)?
         .filter(|job| {
             job.session == session
                 && job.progress.run_id == lease.run_id
                 && job.progress.state == JobState::Running
         })
         .ok_or_else(changed)?;
-    let video = head(&tx, lease.folder_id, &job.progress)?;
+    let video = head(tx, lease.folder_id, &job.progress)?;
     let track = next_track(&video, &lease.bvid, track_id)?;
     let mut saved = false;
-    if eligible_video(&tx, lease.folder_id, &lease.bvid)? && eligible_track(&tx, track)? {
+    if eligible_video(tx, lease.folder_id, &lease.bvid)? && eligible_track(tx, track)? {
         batch_matching::validate(metadata, lyrics)?;
         guard.overwrite_legacy = job.progress.overwrite_legacy;
-        saved = batch_matching::apply_pair(&tx, track_id, guard, metadata, lyrics, Some(track))?;
+        saved = batch_matching::apply_pair(tx, track_id, guard, metadata, lyrics, Some(track))?;
         if saved {
             job.progress.counts.matched += 1;
         } else {
@@ -597,9 +595,39 @@ pub(super) fn commit(
     } else {
         job.progress.counts.track(TrackOutcome::Skipped);
     }
-    finish_track(&tx, lease.folder_id, &job.progress, &video)?;
-    prune(&tx, lease.folder_id, &mut job.progress)?;
-    save(&tx, lease.folder_id, &job)?;
+    finish_track(tx, lease.folder_id, &job.progress, &video)?;
+    prune(tx, lease.folder_id, &mut job.progress)?;
+    save(tx, lease.folder_id, &job)?;
+    Ok(saved)
+}
+
+pub(super) fn commit_scoped(
+    database: &Database,
+    lease: &MatchLease,
+    session: &str,
+    track_id: &str,
+    guard: batch_matching::MatchGuard<'_>,
+    metadata: &MetadataPatch,
+    lyrics: &SaveLyricsInput,
+) -> Result<bool, CommandError> {
+    super::track_writes::run_scoped_write_tx(database, session, |tx| {
+        commit_in_transaction(tx, lease, session, track_id, guard, metadata, lyrics)
+    })
+}
+
+#[cfg(test)]
+pub(super) fn commit(
+    c: &Connection,
+    lease: &MatchLease,
+    session: &str,
+    track_id: &str,
+    guard: batch_matching::MatchGuard<'_>,
+    metadata: &MetadataPatch,
+    lyrics: &SaveLyricsInput,
+) -> Result<bool, CommandError> {
+    let tx = c.unchecked_transaction().map_err(CommandError::database)?;
+    account::check_account_session(&tx, session)?;
+    let saved = commit_in_transaction(&tx, lease, session, track_id, guard, metadata, lyrics)?;
     tx.commit().map_err(CommandError::database)?;
     Ok(saved)
 }
