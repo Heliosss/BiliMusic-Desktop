@@ -1,6 +1,6 @@
 import {useLoudnessSettings} from '../../services/loudness'
 import type {NativeControlAction} from './contracts'
-import {normalizeNativeSnapshot} from './contracts'
+import {isDetachedServiceStopped, normalizeNativeAction, normalizeNativeSnapshot} from './contracts'
 import {createSnapshotOrder} from './snapshotOrder'
 import {writeNativeQueue} from './nativeQueue'
 import {sourceTrack} from '../../domain/importedPresentation'
@@ -10,14 +10,14 @@ import {createNativeClock} from './nativeClock'
 import type {QueueSource, RepeatMode} from './playerStore'
 import type {AutomaticResumePolicy, ResumeThreshold} from './resumePolicy'
 
-import type {NativeAudioState as IOSAudioState, PlayerSnapshot} from './contracts'
+import type {NativeAudioState as IOSAudioState} from './contracts'
 export type {NativeAudioState as IOSAudioState} from './contracts'
 
 let ready: Promise<PluginListener> | undefined
 let listener: PluginListener | undefined
 const retiredListeners = new Set<PluginListener>()
 const removingListeners = new Set<PluginListener>()
-let consumer: ((state: PlayerSnapshot) => void) | undefined
+let consumer: ((state: IOSAudioState) => void) | undefined
 let listenerGeneration = 0
 let lastEventAt = performance.now()
 const clock = createNativeClock()
@@ -47,6 +47,11 @@ function bindIOSAudio() {
   ready = addPluginListener<IOSAudioState>('ios-player', 'state', state => {
     if (generation !== listenerGeneration) return
     if (!order.accept(state)) return
+    if (state.action) {
+      lastEventAt = performance.now()
+      consumer?.(normalizeNativeAction(state))
+      return
+    }
     lastEventAt = performance.now()
     clock.update(state, performance.now())
     consumer?.(normalizeNativeSnapshot(state))
@@ -67,7 +72,7 @@ function bindIOSAudio() {
     })
   return ready
 }
-export function observeIOSAudio(callback: (state: PlayerSnapshot) => void) {
+export function observeIOSAudio(callback: (state: IOSAudioState) => void) {
   consumer = callback
   return ready ?? bindIOSAudio()
 }
@@ -98,8 +103,19 @@ export async function playIOSAudio(track: Track, url: string, position: number, 
 }
 export const controlIOSAudio = (action: NativeControlAction, value = 0, settingsRevision?: number, playback?: {id: string; session?: string}) => invoke('plugin:ios-player|control', {action, value, ...playback, ...(settingsRevision !== undefined ? {settingsRevision} : {})})
 export const snapshotIOSAudio = async () => {
+  const observed = order.latest
   const state = await invoke<IOSAudioState>('plugin:ios-player|snapshot')
-  if (!order.accept(state)) return normalizeNativeSnapshot(order.latest!)
+  const serviceStopped = isDetachedServiceStopped(state)
+  const accepted = serviceStopped ? order.retireIfCurrent(observed) : order.accept(state)
+  if (!accepted) return order.latest ? normalizeNativeSnapshot(order.latest) : {stopped: true}
+  if (serviceStopped) {
+    clock.update(state, performance.now())
+    return {...state, stopped: true}
+  }
+  if (state.action) {
+    lastEventAt = performance.now()
+    return normalizeNativeAction(state)
+  }
   lastEventAt = performance.now()
   clock.update(state, performance.now())
   return normalizeNativeSnapshot(state)
