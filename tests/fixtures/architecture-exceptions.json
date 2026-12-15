@@ -11,14 +11,6 @@
   ],
   "stateWriteExceptions": [
     {
-      "store": "usePlaylistImport",
-      "file": "src/features/library/ImportFavorites.tsx",
-      "expression": "usePlaylistImport.setState({ job: { ...current, session: snapshot.session, rows: current.rows.map(row => { const entry = row.entry && entries.get(row.entry.entryId) if (!entry) return row return {...row, entry, status: entry.trackId ? 'saved' : 'missing', chosen: row.chosen?.track.id === entry.trackId ? row.chosen : undefined, candidates: []} }) } })",
-      "reason": "歌单导入页面直接写入导入任务状态，待迁移到歌单导入用例接口。",
-      "targetMilestone": "M3",
-      "targetTask": "R07"
-    },
-    {
       "store": "useFloatingLyrics",
       "file": "src/features/lyrics/floatingLyricsRuntime.ts",
       "expression": "useFloatingLyrics.setState({enabled: (event as CustomEvent<boolean>).detail})",

@@ -20,7 +20,7 @@ import {VisibilityControls} from '../shared/VisibilityControls'
 import {matchesTrackSearch} from '../shared/ListSearch'
 import {trackSubtitle} from '../domain/sourceTitle'
 import {accountKeyAt, accountQueryKey} from '../services/queryKeys'
-import {collectionPlayAction, prepareListPlayback} from '../features/player/listPlayback'
+import {collectionPlayAction, prepareListPlayback, trackListEntry} from '../features/player/listPlayback'
 import {resolveSeasonEntry, playbackIntent} from '../features/player/playerStore'
 import {ListSort, useListSort} from '../shared/ListSort'
 import {CoverBadge} from '../shared/CoverBadge'
@@ -940,7 +940,13 @@ export function LargeCollection({
         setSelectedSection(selection.sectionId)
         setFilter('')
       }
-      await usePlayerStore.getState().playFromList(selection.tracks, prepared.trackId, source, resume ? prepared.startAt : 0, Boolean(resume))
+      await usePlayerStore.getState().applyListPlayback({
+        entries: selection.tracks.map(track => trackListEntry(track)),
+        selection: {kind: 'track', trackId: prepared.trackId},
+        source,
+        startAt: resume ? prepared.startAt : 0,
+        resumeCheckpoint: Boolean(resume)
+      })
     } catch (error) {
       if (current()) setPlayError(commandErrorMessage(error))
     }

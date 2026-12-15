@@ -1,12 +1,168 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
+import {createRequire} from 'node:module'
 import {createSeqId, duplicateSelectionAndManualRebindSample, hiddenPartCheckpointSample, manualBindingPreservedSample, pendingEntriesOrderSample, replaceQueueOnlySample} from './fixtures/m3-list-playback-samples.mjs'
 const output = await build({entryPoints: ['src/features/player/listPlayback.ts'], bundle: true, write: false, platform: 'node', format: 'esm'})
 const {prepareListPlayback, collectionPlayAction, buildListPlayback, trackListEntry, pendingListEntry} = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].text).toString('base64')}`)
 const queueOutput = await build({entryPoints: ['src/domain/playbackQueue.ts'], bundle: true, write: false, platform: 'node', format: 'esm'})
 const {defaultQueueId, newQueue, legacyQueue, replaceOccurrence, trackOccurrence} = await import(`data:text/javascript;base64,${Buffer.from(queueOutput.outputFiles[0].text).toString('base64')}`)
 const row = (cid, resolveParts = false) => ({id: `bilibili:BV123:${cid}`, source: {provider: 'bilibili', bvid: 'BV123', cid}, title: 'part', resolveParts})
+
+const sharedMocks = {
+  visibility: `import {create} from 'zustand'; export const useContentVisibility=create(()=>({session:'test-session',rules:[]})); export const ensureVisibility=async()=>{};`,
+  positions: `export const playbackPositionScope=async()=>undefined; export const readPlaybackPosition=async()=>globalThis[globalThis.fixtureName]?.checkpoint ?? 0; export const readPlaybackCheckpoint=async()=>globalThis[globalThis.fixtureName]?.readCheckpoint?.() ?? null; export const writePlaybackPosition=async(...args)=>globalThis[globalThis.fixtureName]?.writes?.push(args); export const usablePlaybackPosition=p=>p;`,
+  media: `export const videoDetailFromTrack=()=>({parts:[]});`,
+  pages: `export const getVideoPages=async()=>[];`,
+  demo: `export const demoTracks=[];`,
+  iosAudio: `export const iosListenerAge=()=>0; export const restartIOSAudioObservation=async()=>{}; export const syncIOSQueue=async(...args)=>{globalThis[globalThis.fixtureName]?.queues?.push(args)};`,
+  androidAudio: `export const syncAndroidQueue=async(...args)=>{globalThis[globalThis.fixtureName]?.queues?.push(args); return 'account-A1'};`,
+  ohosAudio: `export const syncOHOSQueue=async(...args)=>{globalThis[globalThis.fixtureName]?.queues?.push(args); return 'account-A1'};`,
+  mobileAudio: `export const observeMobileAudio=async cb=>{globalThis[globalThis.fixtureName].receive=state=>{globalThis[globalThis.fixtureName].lastEvent=state;cb(state)}}; export const snapshotMobileAudio=async()=>globalThis[globalThis.fixtureName].snapshot?globalThis[globalThis.fixtureName].snapshot():globalThis[globalThis.fixtureName].state||{}; export const mobilePlaybackClock=()=>globalThis[globalThis.fixtureName].clock??0; export const setMobileCollection=async()=>{}; export const prepareMobileAudio=async(track,position)=>{globalThis[globalThis.fixtureName].prepares.push([track.id,position])}; export const playMobileAudio=async(...args)=>{globalThis[globalThis.fixtureName].plays.push(args)}; export const controlMobileAudio=async(...args)=>{globalThis[globalThis.fixtureName].controls.push(args);await globalThis[globalThis.fixtureName].control?.(...args)};`
+}
+
+const storeBuild = await build({
+  entryPoints: ['src/features/player/playerStore.ts'],
+  bundle: true,
+  write: false,
+  format: 'cjs',
+  platform: 'node',
+  external: ['zustand', 'zustand/middleware'],
+  plugins: [
+    {
+      name: 'list-playback-store-boundary',
+      setup(b) {
+        b.onResolve({filter: /services\/contentVisibility$/}, () => ({path: 'visibility', namespace: 'mock'}))
+        b.onResolve({filter: /services\/platform$/}, () => ({path: 'platform', namespace: 'mock'}))
+        b.onResolve({filter: /services\/desktopApi$/}, () => ({path: 'api', namespace: 'mock'}))
+        b.onResolve({filter: /^\.\/(mobileAudio|iosAudio|androidAudio|ohosAudio)$/}, args => ({path: args.path.slice(2), namespace: 'mock'}))
+        b.onResolve({filter: /\/playbackPosition$/}, () => ({path: 'positions', namespace: 'mock'}))
+        b.onResolve({filter: /services\/mediaSources$/}, () => ({path: 'media', namespace: 'mock'}))
+        b.onResolve({filter: /services\/videoPages$/}, () => ({path: 'pages', namespace: 'mock'}))
+        b.onResolve({filter: /library\/demoTracks$/}, () => ({path: 'demo', namespace: 'mock'}))
+        b.onLoad({filter: /.*/, namespace: 'mock'}, ({path}) => {
+          if (sharedMocks[path]) return {contents: `globalThis.fixtureName='desktopFixture';${sharedMocks[path]}`}
+          if (path === 'platform') return {contents: 'export const isMobile=false;export const isIOS=false;export const isAndroid=false;export const isOHOS=false;'}
+          if (path === 'api')
+            return {
+              contents: `export const inDesktopShell=true;export const recordPlayedTrack=async t=>t;export const getVideoParts=async()=>({parts:[]});export const getTrackPlaybackUrl=async t=>'local://'+t.id;export const configureLoudnessMode=async()=>({gainDb:0});export const getTrackPlaybackPlan=async t=>globalThis[globalThis.fixtureName].plan?globalThis[globalThis.fixtureName].plan(t):({url:'local://'+t.id});`
+            }
+          return {contents: ''}
+        })
+      }
+    }
+  ]
+})
+
+globalThis.window = new EventTarget()
+const importBuild = await build({
+  entryPoints: ['src/services/playlistImport.ts'],
+  bundle: true,
+  write: false,
+  format: 'esm',
+  platform: 'node',
+  plugins: [
+    {
+      name: 'list-playback-import-boundary',
+      setup(b) {
+        b.onResolve({filter: /desktopApi$|accountScope$|^@tauri-apps\/api\/core$/}, args => ({path: args.path, namespace: 'import-mock'}))
+        b.onLoad({filter: /.*/, namespace: 'import-mock'}, args => {
+          if (args.path.endsWith('desktopApi'))
+            return {
+              contents: `export const inDesktopShell=false; export const loadRecognitionUploaderAffinities=async()=>new Map(); export const commandErrorMessage=e=>e.message||String(e); export const listPlaylistTracks=async()=>[]; export const searchBilibili=async()=>({items:[]}); export const getVideoParts=async()=>({parts:[]});`,
+              loader: 'js'
+            }
+          if (args.path.endsWith('accountScope')) return {contents: 'export const accountEpoch=()=>0; export const advanceAccountEpoch=()=>{};', loader: 'js'}
+          return {contents: 'export const invoke=async()=>null;', loader: 'js'}
+        })
+      }
+    }
+  ]
+})
+const importApi = await import(`data:text/javascript;base64,${Buffer.from(importBuild.outputFiles[0].text).toString('base64')}`)
+
+function evaluate(output) {
+  const module = {exports: {}}
+  new Function('require', 'module', 'exports', output.outputFiles[0].text)(createRequire(import.meta.url), module, module.exports)
+  return module.exports
+}
+
+function makeWindow(listeners) {
+  return {
+    addEventListener(type, callback) {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(callback)
+    },
+    removeEventListener(type, callback) {
+      listeners.get(type)?.delete(callback)
+    },
+    dispatchEvent(event) {
+      for (const callback of [...(listeners.get(event.type) ?? [])]) callback(event)
+      return true
+    },
+    setInterval: () => 0,
+    clearInterval() {},
+    setTimeout,
+    clearTimeout
+  }
+}
+
+function setupDesktop() {
+  const listeners = new Map()
+  const audio = []
+  const storage = new Map()
+  globalThis.window = makeWindow(listeners)
+  globalThis.document = {hidden: false, addEventListener() {}, removeEventListener() {}}
+  globalThis.localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)}
+  globalThis.sessionStorage = {removeItem() {}}
+  globalThis.Audio = class {
+    src = ''
+    currentTime = 0
+    volume = 1
+    duration = 120
+    playbackRate = 1
+    paused = true
+    ended = false
+    seeking = false
+    readyState = 3
+    error = null
+    plays = 0
+    handlers = new Map()
+    callbacks = {}
+    constructor() {
+      audio.push(this)
+    }
+    addEventListener(name, callback) {
+      if (!this.handlers.has(name)) this.handlers.set(name, new Set())
+      this.handlers.get(name).add(callback)
+      this.callbacks[name] = () => {
+        for (const handler of [...this.handlers.get(name)]) handler()
+      }
+    }
+    removeEventListener(name, callback) {
+      this.handlers.get(name)?.delete(callback)
+    }
+    pause() {
+      this.paused = true
+      this.callbacks.pause?.()
+    }
+    load() {}
+    removeAttribute() {
+      this.src = ''
+    }
+    async play() {
+      this.paused = false
+      this.plays++
+      this.callbacks.playing?.()
+    }
+  }
+  globalThis.fixtureName = 'desktopFixture'
+  globalThis.desktopFixture = {writes: [], controls: [], plays: [], queues: [], events: [], resolve: async t => `local://${t.id}`}
+  const module = evaluate(storeBuild)
+  return {store: module.usePlayerStore, module, audio, listeners}
+}
+
+const storeTrack = (id, bvid, cid, extra = {}) => ({id, title: id, artist: '歌手', durationSeconds: 120, source: {provider: 'bilibili', bvid, cid, page: 1}, liked: false, ...extra})
 test('unexpanded checkpoint resolves exact non-first part and retains its position', async () => {
   const result = await prepareListPlayback(
     [row(0, true)],
@@ -338,4 +494,184 @@ test('defaultQueueId uses crypto.randomUUID when available and a monotonic fallb
     if (original) Object.defineProperty(globalThis, 'crypto', original)
     else delete globalThis.crypto
   }
+})
+
+test('real playerStore selects the requested duplicate occurrence and rebinds only that row', async () => {
+  const {store, module, audio, listeners} = setupDesktop()
+  const songA = storeTrack('bilibili:BV_DUP_A:1', 'BV_DUP_A', 1)
+  const songB = storeTrack('bilibili:BV_DUP_B:2', 'BV_DUP_B', 2)
+  const replacement = storeTrack('bilibili:BV_DUP_C:3', 'BV_DUP_C', 3)
+  const entries = [
+    {sourceEntryId: songA.id, track: songA},
+    {sourceEntryId: songB.id, track: songB},
+    {sourceEntryId: songA.id, track: songA}
+  ]
+  const built = await store.getState().applyListPlayback({entries, selection: {kind: 'track', trackId: songA.id, occurrenceIndex: 1}})
+  assert.ok(built)
+  const state = store.getState()
+  assert.equal(state.current.id, songA.id)
+  assert.equal(state.occurrences.entries.length, 3)
+  assert.equal(state.occurrences.current, state.occurrences.entries[2].queueEntryId)
+  assert.equal(state.occurrences.entries[2].track.id, songA.id)
+  const queueId = state.occurrences.queueId
+  const firstRowId = state.occurrences.entries[0].queueEntryId
+  const selectedRowId = state.occurrences.entries[2].queueEntryId
+  module.entryPlayer.rebind(queueId, selectedRowId, replacement)
+  const rebound = store.getState().occurrences
+  assert.equal(rebound.entries[2].queueEntryId, selectedRowId)
+  assert.equal(rebound.entries[2].track, replacement)
+  assert.equal(rebound.entries[2].manual, true)
+  assert.equal(rebound.entries[2].bindingVersion, 1)
+  assert.equal(rebound.entries[0].queueEntryId, firstRowId)
+  assert.equal(rebound.entries[0].track, songA)
+  assert.equal(rebound.entries[0].bindingVersion, 0)
+  assert.ok(!rebound.entries[0].manual)
+  assert.equal(audio[0].plays, 1)
+  listeners.forEach((callbacks, type) => {
+    if (type === 'pagehide') for (const callback of callbacks) callback(new Event(type))
+  })
+})
+
+test('real playerStore hidden checkpoint skips hidden part and starts at zero', async () => {
+  const {store, audio} = setupDesktop()
+  const part1 = storeTrack('bilibili:BV_HIDDEN:1', 'BV_HIDDEN', 1)
+  const part2 = storeTrack('bilibili:BV_HIDDEN:2', 'BV_HIDDEN', 2)
+  const part3 = storeTrack('bilibili:BV_HIDDEN:3', 'BV_HIDDEN', 3)
+  const built = await store.getState().applyListPlayback({
+    entries: [
+      {sourceEntryId: part1.id, track: part1},
+      {sourceEntryId: part2.id, track: part2, hidden: true},
+      {sourceEntryId: part3.id, track: part3}
+    ],
+    selection: {kind: 'checkpoint', checkpoint: {bvid: 'BV_HIDDEN', cid: 2, positionMs: 42000}}
+  })
+  assert.ok(built)
+  assert.equal(store.getState().current.id, part3.id)
+  assert.equal(store.getState().progressSeconds, 0)
+  assert.equal(audio[0].currentTime, 0)
+})
+
+test('real playerStore replace-queue updates queue and occurrences without starting playback', async () => {
+  const {store, audio} = setupDesktop()
+  const songA = storeTrack('bilibili:BV_REPLACE_A:1', 'BV_REPLACE_A', 1)
+  const songB = storeTrack('bilibili:BV_REPLACE_B:2', 'BV_REPLACE_B', 2)
+  const entries = [
+    {sourceEntryId: songA.id, track: songA},
+    {sourceEntryId: songB.id, track: songB},
+    {sourceEntryId: songA.id, track: songA}
+  ]
+  const built = await store.getState().applyListPlayback({entries, selection: {kind: 'first'}, mode: 'replace-queue'})
+  assert.ok(built)
+  let state = store.getState()
+  assert.equal(state.status, 'paused')
+  assert.equal(state.current, null)
+  assert.equal(audio.length, 0)
+  assert.equal(state.occurrences.entries.length, 3)
+  assert.equal(state.queue.length, 3)
+  assert.equal(state.queueId, built.queue.queueId)
+  assert.equal(state.queueBase.length, 3)
+  const replaced = await store.getState().replaceQueue({
+    entries: [
+      {sourceEntryId: songB.id, track: songB},
+      {sourceEntryId: songA.id, track: songA},
+      {sourceEntryId: songB.id, track: songB}
+    ],
+    selection: {kind: 'first'}
+  })
+  assert.ok(replaced)
+  state = store.getState()
+  assert.equal(state.status, 'paused')
+  assert.equal(state.current, null)
+  assert.equal(audio.length, 0)
+  assert.equal(state.occurrences.entries.length, 3)
+  assert.equal(state.occurrences.entries[0].track, songB)
+  assert.equal(state.queueId, replaced.queue.queueId)
+})
+
+test('real playerStore preserves manual bindings and pending entries verbatim', async () => {
+  const {store} = setupDesktop()
+  const manualTrack = storeTrack('bilibili:BV_MANUAL:1', 'BV_MANUAL', 1)
+  const autoTrack = storeTrack('bilibili:BV_AUTO:2', 'BV_AUTO', 2)
+  const pendingContent = {sourceEntryId: 'pending-b', title: 'Pending B'}
+  const built = await store.getState().replaceQueue({
+    entries: [
+      {sourceEntryId: 'manual-source', sourceId: 'source-manual', track: manualTrack, manual: true, bindingVersion: 2},
+      {sourceEntryId: 'pending-b', content: pendingContent},
+      {sourceEntryId: autoTrack.id, sourceId: 'source-auto', track: autoTrack}
+    ],
+    selection: {kind: 'sourceEntry', sourceEntryId: 'pending-b'},
+    nextId: createSeqId('real')
+  })
+  assert.ok(built)
+  const queue = store.getState().occurrences
+  assert.equal(queue.queueId, 'real-4')
+  assert.deepEqual(queue.entries[0], {
+    queueEntryId: 'real-1',
+    sourceEntryId: 'manual-source',
+    sourceId: 'source-manual',
+    track: manualTrack,
+    manual: true,
+    bindingVersion: 2,
+    status: 'ready'
+  })
+  assert.deepEqual(queue.entries[1], {
+    queueEntryId: 'real-2',
+    sourceEntryId: 'pending-b',
+    content: pendingContent,
+    bindingVersion: 0,
+    status: 'pending'
+  })
+  assert.deepEqual(queue.entries[2], {
+    queueEntryId: 'real-3',
+    sourceEntryId: autoTrack.id,
+    sourceId: 'source-auto',
+    track: autoTrack,
+    bindingVersion: 0,
+    status: 'ready'
+  })
+  assert.equal(queue.current, 'real-2')
+})
+
+test('applyImportedReplacementSnapshot updates matching job rows and ignores mismatched playlistId', () => {
+  const {usePlaylistImport, applyImportedReplacementSnapshot} = importApi
+  const song = {sourceId: '1', title: 'Song', artists: ['Artist'], durationSeconds: 180}
+  const song2 = {...song, sourceId: '2'}
+  const song3 = {...song, sourceId: '3'}
+  const rows = [
+    {
+      order: 0,
+      song,
+      status: 'saved',
+      candidates: [],
+      entry: {entryId: 'e1', playlistId: 'pl-1', order: 0, song, trackId: 'old-track', revision: '1'},
+      chosen: {track: {id: 'old-track'}, evidence: {}}
+    },
+    {order: 1, song: song2, status: 'pending', candidates: [], entry: {entryId: 'e2', playlistId: 'pl-1', order: 1, song: song2, revision: '1'}},
+    {order: 2, song: song3, status: 'pending', candidates: []}
+  ]
+  usePlaylistImport.setState({
+    job: {id: 'job-1', scope: 'scope', name: 'Import', source: 'text', playlistId: 'pl-1', rows, state: 'done', message: '', retries: 0},
+    scope: 'scope'
+  })
+  const snapshot = {
+    session: 'session-2',
+    entries: [
+      {entryId: 'e1', playlistId: 'pl-1', order: 0, song, trackId: 'new-track', revision: '2'},
+      {entryId: 'e2', playlistId: 'pl-1', order: 1, song: song2, revision: '2'}
+    ]
+  }
+  assert.equal(applyImportedReplacementSnapshot('other-playlist', snapshot), false)
+  assert.equal(usePlaylistImport.getState().job.session, undefined)
+  assert.equal(usePlaylistImport.getState().job.rows[0].entry.trackId, 'old-track')
+  assert.equal(applyImportedReplacementSnapshot(undefined, snapshot), false)
+  assert.equal(applyImportedReplacementSnapshot('pl-1', snapshot), true)
+  const job = usePlaylistImport.getState().job
+  assert.equal(job.session, 'session-2')
+  assert.equal(job.rows[0].entry.trackId, 'new-track')
+  assert.equal(job.rows[0].status, 'saved')
+  assert.equal(job.rows[0].chosen, undefined)
+  assert.equal(job.rows[0].candidates.length, 0)
+  assert.equal(job.rows[1].entry.revision, '2')
+  assert.equal(job.rows[1].status, 'missing')
+  assert.equal(job.rows[2], rows[2])
 })
