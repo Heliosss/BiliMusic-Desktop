@@ -37,7 +37,11 @@ export type NativeAudioState = {
 }
 
 export type PlayerSnapshot = NativeAudioState & {engineInstanceId: string; sessionId: string; sourceRevision: number; sequence: number; capabilities: NativeCapabilities}
-export function normalizeNativeSnapshot(state: NativeAudioState): PlayerSnapshot {
+export function isDetachedServiceStopped(state: NativeAudioState) {
+  return Boolean(state.stopped && !state.engineInstanceId && !state.id && !state.action)
+}
+export function normalizeNativeSnapshot(state: NativeAudioState): PlayerSnapshot | NativeAudioState {
+  if (isDetachedServiceStopped(state)) return {...state, stopped: true}
   return {
     ...state,
     engineInstanceId: state.engineInstanceId ?? 'legacy',

@@ -1,7 +1,7 @@
 import {useAudioFocusSettings} from '../../services/audioFocus'
 import {useLoudnessSettings} from '../../services/loudness'
 import type {NativeControlAction} from './contracts'
-import {normalizeNativeAction, normalizeNativeSnapshot} from './contracts'
+import {isDetachedServiceStopped, normalizeNativeAction, normalizeNativeSnapshot} from './contracts'
 import {createSnapshotOrder} from './snapshotOrder'
 import {addPluginListener, invoke} from '@tauri-apps/api/core'
 import type {Track} from '../../domain/track'
@@ -78,12 +78,12 @@ export function createNativeAudio(plugin: string, bind?: (callback: (state: Stat
   const snapshot = async () => {
     const observed = order.latest
     const state = await invoke<State>(`plugin:${plugin}|snapshot`)
-    const serviceStopped = state.stopped && !state.engineInstanceId && !state.id && !state.action
+    const serviceStopped = isDetachedServiceStopped(state)
     const accepted = serviceStopped ? order.retireIfCurrent(observed) : order.accept(state)
-    if (!accepted) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
+    if (!accepted) return order.latest ? normalizeNativeSnapshot(order.latest) : {stopped: true}
     if (serviceStopped) {
       clock.update(state, performance.now())
-      return normalizeNativeSnapshot(state)
+      return {...state, stopped: true}
     }
     if (state.action) return normalizeNativeAction(state)
     clock.update(state, performance.now())

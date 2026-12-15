@@ -1,4 +1,4 @@
-import type {NativeAudioState} from './contracts'
+import {isDetachedServiceStopped, type NativeAudioState} from './contracts'
 
 export type PlaybackIntent = 'play' | 'pause'
 
@@ -53,10 +53,6 @@ const advanceActions = new Set(['next', 'previous', 'ended'])
 
 function revisionOf(state: Pick<NativeAudioState, 'sourceRevision' | 'revision'>) {
   return state.sourceRevision ?? state.revision
-}
-
-function isServiceStopped(state: NativeAudioState) {
-  return Boolean(state.stopped && !state.engineInstanceId && !state.id && !state.action)
 }
 
 function hasActionStamp(state: NativeAudioState) {
@@ -125,12 +121,18 @@ function isUserInitiatedResume(context: NativeActionContext) {
   return context.userInitiated === true || context.source === 'user' || context.source === 'media-key'
 }
 
-function shouldAcceptResume(state: NativeAudioState, context: NativeActionContext, intent: PlaybackIntent, pauseWatermark: PlaybackWatermark | undefined) {
+function shouldAcceptResume(state: NativeAudioState, context: NativeActionContext, intent: PlaybackIntent, pauseWatermark: PlaybackWatermark | undefined, activeSession: ConfirmedSession | undefined) {
   if (intent !== 'pause') return true
   if (context.source === 'interruption' || context.source === 'focus') return false
   const userInitiated = isUserInitiatedResume(context)
   if (!hasActionStamp(state) || !pauseWatermark) return userInitiated
-  return advancesPast(state, pauseWatermark)
+  if (differs(state.engineInstanceId, pauseWatermark.engineInstanceId) || differs(state.sessionId, pauseWatermark.sessionId)) {
+    // A different session in the action packet is never proof of advancing
+    // past an explicit pause. Only a session/engine already confirmed by a
+    // snapshot after the pause may supersede the watermark.
+    return Boolean(activeSession && activeSession.engineInstanceId === state.engineInstanceId && activeSession.sessionId === state.sessionId)
+  }
+  return revisionAdvances(revisionOf(state), pauseWatermark.sourceRevision ?? pauseWatermark.revision, state.sequence, pauseWatermark.sequence)
 }
 
 function endedKeyFromState(state: NativeAudioState, context: NativeActionContext): EndedIdentity {
@@ -149,23 +151,58 @@ export function createPlaybackHandoff() {
   let activeEngine: string | undefined
   let activeSession: ConfirmedSession | undefined
   const retiredEngines = new Set<string>()
+  const retiredSessions = new Set<string>()
   const acceptedActionKeys = new Set<string>()
   const acceptedEndedKeys = new Set<string>()
   let pendingUnstampedAction: {action: string; playRequest?: number; trackId?: string} | undefined
 
+  function sessionKey(engineInstanceId: string, sessionId: string) {
+    return `${engineInstanceId}:${sessionId}`
+  }
+
+  function isSyntheticLegacy(engineInstanceId?: string, sessionId?: string) {
+    return engineInstanceId === 'legacy' || Boolean(sessionId?.startsWith('legacy:'))
+  }
+
+  function isRetiredSession(engineInstanceId?: string, sessionId?: string) {
+    if (!engineInstanceId || !sessionId || isSyntheticLegacy(engineInstanceId, sessionId)) return false
+    return retiredSessions.has(sessionKey(engineInstanceId, sessionId))
+  }
+
+  function retireActiveSession() {
+    if (!activeSession) return
+    if (!isSyntheticLegacy(activeSession.engineInstanceId, activeSession.sessionId)) {
+      addBounded(retiredSessions, sessionKey(activeSession.engineInstanceId, activeSession.sessionId))
+    }
+    activeSession = undefined
+  }
+
   function retireEngine(engineInstanceId?: string) {
     const id = engineInstanceId ?? activeEngine
-    if (!id) return
-    retiredEngines.add(id)
-    if (activeEngine === id) activeEngine = undefined
+    if (id) {
+      if (id !== 'legacy') retiredEngines.add(id)
+      if (activeEngine === id) activeEngine = undefined
+    }
+    if (activeSession && (engineInstanceId === undefined || activeSession.engineInstanceId === engineInstanceId)) retireActiveSession()
   }
 
   function acceptEngine(engineInstanceId?: string) {
     if (!engineInstanceId) return true
-    if (retiredEngines.has(engineInstanceId)) return false
-    if (activeEngine && activeEngine !== engineInstanceId) retiredEngines.add(activeEngine)
+    if (engineInstanceId !== 'legacy' && retiredEngines.has(engineInstanceId)) return false
+    if (activeEngine && activeEngine !== engineInstanceId) {
+      if (activeEngine !== 'legacy') retiredEngines.add(activeEngine)
+      if (activeSession?.engineInstanceId === activeEngine) retireActiveSession()
+    }
     activeEngine = engineInstanceId
     return true
+  }
+
+  function isAllowedActionSession(state: NativeAudioState) {
+    if (state.engineInstanceId && state.sessionId) {
+      if (isRetiredSession(state.engineInstanceId, state.sessionId)) return false
+      if (activeSession && (activeSession.engineInstanceId !== state.engineInstanceId || activeSession.sessionId !== state.sessionId)) return false
+    }
+    return !state.engineInstanceId || acceptEngine(state.engineInstanceId)
   }
 
   function clearExplicitPause() {
@@ -180,6 +217,7 @@ export function createPlaybackHandoff() {
     const trackId = state.track?.id ?? state.id
     const revision = revisionOf(state)
     if (trackId === undefined || revision === undefined) return
+    if (activeSession && (activeSession.engineInstanceId !== state.engineInstanceId || activeSession.sessionId !== state.sessionId)) retireActiveSession()
     activeSession = {engineInstanceId: state.engineInstanceId, sessionId: state.sessionId, sourceRevision: revision, trackId}
   }
 
@@ -300,6 +338,7 @@ export function createPlaybackHandoff() {
       activeEngine = undefined
       activeSession = undefined
       retiredEngines.clear()
+      retiredSessions.clear()
       acceptedActionKeys.clear()
       acceptedEndedKeys.clear()
       pendingUnstampedAction = undefined
@@ -308,10 +347,11 @@ export function createPlaybackHandoff() {
       pendingUnstampedAction = undefined
     },
     shouldAcceptNativeSnapshot(state: NativeAudioState, _context: NativeActionContext = {}) {
-      if (isServiceStopped(state)) {
+      if (isDetachedServiceStopped(state)) {
         retireEngine()
         return true
       }
+      if (isRetiredSession(state.engineInstanceId, state.sessionId)) return false
       if (state.engineInstanceId && !acceptEngine(state.engineInstanceId)) return false
       if (intent === 'pause' && state.status === 'playing') {
         if (!pauseWatermark) return false
@@ -323,12 +363,9 @@ export function createPlaybackHandoff() {
     shouldAcceptNativeAction(state: NativeAudioState, context: NativeActionContext = {}) {
       const action = state.action
       if (!action) return true
-      if (state.engineInstanceId) {
-        if (retiredEngines.has(state.engineInstanceId)) return false
-        if (!acceptEngine(state.engineInstanceId)) return false
-      }
+      if (!isAllowedActionSession(state)) return false
       if (!mediaActions.has(action)) return true
-      if (action === 'resume') return shouldAcceptResume(state, context, intent, pauseWatermark)
+      if (action === 'resume') return shouldAcceptResume(state, context, intent, pauseWatermark, activeSession)
       if (action === 'ended') return acceptEnded(endedKeyFromState(state, context))
       return acceptActionEvent(state, context, action)
     },

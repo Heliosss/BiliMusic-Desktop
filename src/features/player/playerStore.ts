@@ -1599,9 +1599,6 @@ export const nativeLyricPlaybackSession = (id: string) => (nativeLyricsScope?.id
 let floatingStyleRevision = 0
 function onNativeState(state: IOSAudioState) {
   if (accountResetting) return
-  if (state.capabilities !== undefined || state.autonomousQueue !== undefined) {
-    nativeAutonomousQueue = state.capabilities?.autonomousQueue ?? state.autonomousQueue ?? nativeAutonomousQueue
-  }
   const playerBefore = usePlayerStore.getState()
   if (state.action) {
     if (state.action === 'ended') {
@@ -1619,14 +1616,44 @@ function onNativeState(state: IOSAudioState) {
     )
       return
     if (nativeAutonomousQueue && ['next', 'previous', 'ended'].includes(state.action)) return
-  } else {
-    if (!playbackHandoff.shouldAcceptNativeSnapshot(state, {playRequest})) return
-    playbackHandoff.completeAdvance()
-    lastNativeState = state
+    if (state.id && state.id !== usePlayerStore.getState().current?.id) return
+    if (state.action === 'favorite') {
+      if (state.id) window.dispatchEvent(new CustomEvent('bilimusic-favorite-toggle', {detail: state.id}))
+      return
+    }
+    if (state.action === 'cyclemode') {
+      // Widget mode button: cycle in-app and let the queue write-back repaint the native widget.
+      usePlayerStore.getState().cyclePlaybackMode()
+      return
+    }
+    if (state.action === 'resume') {
+      const player = usePlayerStore.getState()
+      if (!isAndroid || player.status === 'paused' || player.status === 'error') void player.toggle()
+      return
+    }
+    if (state.action === 'next') {
+      trackNativeAdvance(usePlayerStore.getState().next())
+      return
+    }
+    if (state.action === 'previous') {
+      trackNativeAdvance(usePlayerStore.getState().previous())
+      return
+    }
+    if (state.action === 'ended') {
+      trackNativeAdvance(usePlayerStore.getState().next(true))
+      return
+    }
+    return
+  }
+  if (!playbackHandoff.shouldAcceptNativeSnapshot(state, {playRequest})) return
+  playbackHandoff.completeAdvance()
+  lastNativeState = state
+  if (state.capabilities !== undefined || state.autonomousQueue !== undefined) {
+    nativeAutonomousQueue = state.capabilities?.autonomousQueue ?? state.autonomousQueue ?? nativeAutonomousQueue
   }
   const session = state.id && state.engineInstanceId && state.sessionId ? `${state.engineInstanceId}:${state.sessionId}` : undefined
-  const newSession = !state.action && session !== undefined && session !== nativeSession
-  if (!state.action && state.track?.queueEntryId) {
+  const newSession = session !== undefined && session !== nativeSession
+  if (state.track?.queueEntryId) {
     const player = usePlayerStore.getState()
     if (state.track.queueId !== player.occurrences?.queueId || entryPlayer.resolving) return
     if (player.status === 'resolving' && (!player.current || !isLoadedTrack(player.current.id)) && player.occurrences?.current !== state.track.queueEntryId) return
@@ -1647,7 +1674,7 @@ function onNativeState(state: IOSAudioState) {
       usePlayerStore.setState({current: track, progressSeconds: state.position ?? 0, durationSeconds: track.durationSeconds})
     }
   }
-  if (!state.action) nativeLyricsScope = session && state.id ? {id: state.id, session} : undefined
+  nativeLyricsScope = session && state.id ? {id: state.id, session} : undefined
   if (newSession) {
     controlScope.invalidate()
     nativeSession = session
@@ -1702,33 +1729,6 @@ function onNativeState(state: IOSAudioState) {
       if (intro > 0 && (state.position ?? 0) < intro - 0.5) void controlMobileAudio('seek', intro).catch(() => undefined)
       window.dispatchEvent(new Event('bilimusic-data-changed'))
     }
-  }
-  if (state.action && state.id && state.id !== usePlayerStore.getState().current?.id) return
-  if (state.action === 'favorite') {
-    if (state.id) window.dispatchEvent(new CustomEvent('bilimusic-favorite-toggle', {detail: state.id}))
-    return
-  }
-  if (state.action === 'cyclemode') {
-    // Widget mode button: cycle in-app and let the queue write-back repaint the native widget.
-    usePlayerStore.getState().cyclePlaybackMode()
-    return
-  }
-  if (state.action === 'resume') {
-    const player = usePlayerStore.getState()
-    if (!isAndroid || player.status === 'paused' || player.status === 'error') void player.toggle()
-    return
-  }
-  if (state.action === 'next') {
-    trackNativeAdvance(usePlayerStore.getState().next())
-    return
-  }
-  if (state.action === 'previous') {
-    trackNativeAdvance(usePlayerStore.getState().previous())
-    return
-  }
-  if (state.action === 'ended') {
-    trackNativeAdvance(usePlayerStore.getState().next(true))
-    return
   }
   if (!state.id) {
     const player = usePlayerStore.getState()

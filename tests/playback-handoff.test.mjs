@@ -710,3 +710,92 @@ test('review delayed second ended in repeat-one', async () => {
   await flush()
   assert.equal(fixture.plays.length, plays + 1)
 })
+
+test('second review: service stopped twice through actual snapshot normalization', async () => {
+  const {store, fixture, receive, audio} = await bridge()
+  globalThis.mediaIPC = async () => ({stopped: true})
+  for (const engineInstanceId of ['first', 'second']) {
+    receive({...sample, engineInstanceId, position: 37})
+    assert.equal(store.getState().status, 'playing')
+    fixture.receive(await audio.snapshot())
+    await flush()
+    assert.deepEqual([engineInstanceId, store.getState().status, store.getState().progressSeconds], [engineInstanceId, 'paused', 37])
+  }
+})
+test('second review: empty startup snapshot then actual service death', async () => {
+  const {store, fixture, receive, audio} = await bridge()
+  globalThis.mediaIPC = async () => ({stopped: true})
+  fixture.receive(await audio.snapshot())
+  receive({...sample, position: 37})
+  assert.equal(store.getState().status, 'playing')
+  fixture.receive(await audio.snapshot())
+  await flush()
+  assert.equal(store.getState().status, 'paused')
+})
+test('second review: obsolete session cannot resume A2 after explicit pause', async () => {
+  const {store, fixture, receive} = await bridge()
+  receive(sample)
+  await store.getState().play(track('2'))
+  receive({...sample, id: '2', sessionId: 'b', sourceRevision: 2, sequence: 2})
+  await store.getState().play(track('1'))
+  receive({...sample, sessionId: 'a2', sourceRevision: 3, sequence: 3})
+  await store.getState().toggle()
+  assert.equal(store.getState().status, 'paused')
+  const n = fixture.controls.length
+  receive({...sample, sourceRevision: 3, sequence: 4, action: 'resume'})
+  await flush()
+  assert.deepEqual([store.getState().status, fixture.controls.slice(n)], ['paused', []])
+})
+test('second review: obsolete action with track payload cannot replace the current track', async () => {
+  const {store, receive} = await bridge()
+  receive(sample)
+  await store.getState().play(track('2'))
+  receive({...sample, id: '2', sessionId: 'b', sourceRevision: 2, sequence: 2})
+  receive({...sample, track: track('1'), sourceRevision: 2, sequence: 3, action: 'favorite'})
+  await flush()
+  assert.equal(store.getState().current.id, '2')
+})
+test('second review: valid current-session media resume still works after explicit pause and legacy driver recovers after service stop', async () => {
+  const {store, fixture, receive, audio} = await bridge()
+  receive(sample)
+  await store.getState().toggle()
+  assert.equal(store.getState().status, 'paused')
+  const beforeControls = fixture.controls.length
+  receive({...sample, sequence: 2, action: 'resume'})
+  await flush()
+  assert.equal(
+    fixture.controls.slice(beforeControls).some(([action]) => action === 'resume-user' || action === 'resume'),
+    true
+  )
+  globalThis.mediaIPC = async () => ({stopped: true})
+  receive({id: '1', status: 'playing', position: 21})
+  fixture.receive(await audio.snapshot())
+  await flush()
+  assert.equal(store.getState().status, 'paused')
+  receive({id: '1', status: 'playing', position: 25})
+  assert.deepEqual([store.getState().status, store.getState().progressSeconds], ['playing', 25])
+})
+test('desktop A to B to A ignores a late failure and stale ended from the first play', async () => {
+  const {store, audio, listeners, fixture} = setupDesktop()
+  const first = track('1')
+  const second = track('2')
+  let rejectFirst
+  fixture.plan = item => {
+    if (item.id === first.id && !rejectFirst) return new Promise((_resolve, reject) => (rejectFirst = reject))
+    return {url: `local://${item.id}`}
+  }
+  const opening = store.getState().play(first)
+  while (!rejectFirst) await Promise.resolve()
+  await store.getState().play(second)
+  await store.getState().play(first)
+  rejectFirst(new Error('Network error'))
+  await opening
+  await flush()
+  assert.deepEqual([store.getState().current.id, store.getState().occurrences?.current, store.getState().status, store.getState().progressSeconds, store.getState().error], [first.id, store.getState().occurrences?.items.at(-1)?.entryId, 'playing', 0, null])
+  const plays = audio[0].plays
+  audio[0].ended = false
+  audio[0].callbacks.ended()
+  await flush()
+  assert.deepEqual([store.getState().current.id, audio[0].plays], [first.id, plays])
+  dispatchWindow(listeners, 'pagehide')
+})
