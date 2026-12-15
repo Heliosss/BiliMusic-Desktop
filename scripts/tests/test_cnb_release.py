@@ -13,7 +13,7 @@ import publish_release
 class CnbReleaseTest(unittest.TestCase):
     def test_no_gitee_secret_in_release_workflow(self):
         workflow = Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml'
-        self.assertNotIn('GITEE_TOKEN', workflow.read_text())
+        self.assertNotIn('GITEE_TOKEN', workflow.read_text(encoding='utf-8'))
 
     def test_current_feeds_share_one_commit_and_leave_legacy_files_untouched(self):
         import json
@@ -53,7 +53,7 @@ class CnbReleaseTest(unittest.TestCase):
                     release_site.activate(site, before, after, 'test')
                 self.assertEqual(restart.call_count, 2)
                 for key in before:
-                    self.assertEqual(json.loads((site / (key+'.json')).read_text()), before[key])
+                    self.assertEqual(json.loads((site / (key+'.json')).read_text(encoding='utf-8')), before[key])
 
     def test_pull_requires_digest_before_skipping_sftp(self):
         name = 'BiliMusic_new.apk'

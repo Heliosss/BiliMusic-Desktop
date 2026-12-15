@@ -60,12 +60,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
                            sha256=hashlib.sha256(data).hexdigest())
             (root / 'build-info.json').write_text(json.dumps(dict(
                 version=version, source=source, validation={}, platforms=[package],
-            )))
+            )), encoding='utf-8')
             for name in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt', 'notes.md']:
-                (root / name).write_text('# BiliMusic 0.5.0')
+                (root / name).write_text('# BiliMusic 0.5.0', encoding='utf-8')
             (root / 'THIRD_PARTY_LICENSES-Android-Large-Screen.json').write_text(json.dumps(
                 dict(version=version, sourceCommit=source),
-            ))
+            ), encoding='utf-8')
             channels = [{'id': 'github'}, {'id': 'gitee'}]
             previous = dict(version=version, history=[{'version': version, 'changes': ['Earlier update']}], platforms=[
                 dict(id=key, file=f'{key}.apk', build=3, status='available', channels=channels, sha256='1' * 64)
@@ -86,7 +86,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertTrue(channel['url'].endswith('/' + main['file']))
             self.assertEqual(plan['manifest']['history'][0]['changes'], ['Universal APK', 'Earlier update'])
             self.assertEqual([a['name'] for a in plan['assets'] if a['binary']], [main['file']])
-            self.assertEqual((output / 'SHA256SUMS.txt').read_text().count(main['file']), 1)
+            self.assertEqual((output / 'SHA256SUMS.txt').read_text(encoding='utf-8').count(main['file']), 1)
             verifier.assert_called_once_with(output / main['file'], package['platform'], version, None, 'universal', 4)
             with self.assertRaisesRegex(ValueError, 'only supports the Android phone/tablet APK'):
                 prepare(root, {}, root / 'notes.md', root / 'replace-car', 'car-replacement',
@@ -134,10 +134,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 'platforms': [{'platform': 'Android', 'architecture': 'arm64', 'file': name,
                                'source': source, 'version': version, 'build': 2, 'bytes': len(data),
                                'sha256': hashlib.sha256(data).hexdigest()}],
-            }))
+            }), encoding='utf-8')
             for filename in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt', 'notes.md']:
-                (root / filename).write_text('# BiliMusic 0.4.0')
-            (root / 'THIRD_PARTY_LICENSES-Android.json').write_text(json.dumps({'version': version, 'sourceCommit': source}))
+                (root / filename).write_text('# BiliMusic 0.4.0', encoding='utf-8')
+            (root / 'THIRD_PARTY_LICENSES-Android.json').write_text(json.dumps({'version': version, 'sourceCommit': source}), encoding='utf-8')
             channels = [{'id': 'github'}, {'id': 'gitee'}]
             previous = {'version': version, 'history': [
                 {'version': version, 'changes': ['Initial notes']},
@@ -155,32 +155,32 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertEqual(plan['manifest']['platforms'][1:], previous['platforms'][1:])
             self.assertEqual(plan['updater'], ota)
             self.assertEqual(verifier.call_args.args[-1], 2)
-            self.assertIn('  large.apk', (output / 'SHA256SUMS.txt').read_text())
+            self.assertIn('  large.apk', (output / 'SHA256SUMS.txt').read_text(encoding='utf-8'))
             self.assertIn('build-info-android-build-2.json', {asset['name'] for asset in plan['assets']})
             package = root / 'staged' / 'candidate-releases.json'
-            candidate = json.loads(package.read_text())
+            candidate = json.loads(package.read_text(encoding='utf-8'))
             candidate['history'][0]['changes'].insert(0, 'Fixed Android media keys')
-            package.write_text(json.dumps(candidate))
+            package.write_text(json.dumps(candidate), encoding='utf-8')
             published = validate_bundle(output, verifier)
             self.assertEqual(published['manifest']['history'][0]['changes'], ['Fixed Android media keys', 'Initial notes'])
             for index in (0, 1):
                 changes = candidate['history'][index]['changes']
                 original = changes[-1]
                 changes[-1] = 'Rewritten notes'
-                package.write_text(json.dumps(candidate))
+                package.write_text(json.dumps(candidate), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'only add notes to the current release history'):
                     validate_bundle(output, verifier)
                 changes[-1] = original
             candidate['platforms'][1]['build'] = 2
-            package.write_text(json.dumps(candidate))
+            package.write_text(json.dumps(candidate), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'Unbuilt platform'):
                 validate_bundle(output, verifier)
 
             active = plan['manifest']
             build_info_path = root / 'build-info.json'
-            build_info = json.loads(build_info_path.read_text())
+            build_info = json.loads(build_info_path.read_text(encoding='utf-8'))
             build_info['replaceAndroidBuild'] = True
-            build_info_path.write_text(json.dumps(build_info))
+            build_info_path.write_text(json.dumps(build_info), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'Platform build must increase'):
                 prepare(root, {}, root / 'notes.md', root / 'implicit-replacement',
                         'phone-replacement', active, ota)
@@ -203,7 +203,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertEqual(replaced['updater'], ota)
             self.assertEqual([asset['name'] for asset in replaced['assets'] if asset['binary']], [phone['file']])
             verifier.assert_called_with(replacement / phone['file'], 'Android', version, None, 'arm64', 2)
-            (replacement / 'updater.json').write_text(json.dumps(ota | {'metadata': 'changed'}))
+            (replacement / 'updater.json').write_text(json.dumps(ota | {'metadata': 'changed'}), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'preserve the desktop updater feed'):
                 validate_bundle(replacement, verifier)
 
@@ -381,7 +381,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_local_download_proof_cannot_activate_another_plan(self):
         with tempfile.TemporaryDirectory() as directory:
             publisher = Publisher({'version': '0.3.0', 'source': 'a' * 40, 'revision': 'fix'}, {}, directory)
-            Path(directory, 'download-verification.json').write_text(json.dumps({'planDigest': 'wrong', 'results': []}))
+            Path(directory, 'download-verification.json').write_text(json.dumps({'planDigest': 'wrong', 'results': []}), encoding='utf-8')
             publisher.api = Mock()
             with self.assertRaisesRegex(ValueError, 'another plan'):
                 publisher.finish_release()
@@ -399,10 +399,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 (root / name).write_bytes(data)
                 packages.append({'platform': platform, 'file': name, 'source': source, 'version': version, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
                 entries.append({'id': id, 'channels': [{'id': 'github'}, {'id': 'gitee'}]})
-                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': source, 'version': version}))
-            (root / 'build-info.json').write_text(json.dumps({'version': version, 'source': source, 'platforms': packages, 'validation': {}}))
+                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': source, 'version': version}), encoding='utf-8')
+            (root / 'build-info.json').write_text(json.dumps({'version': version, 'source': source, 'platforms': packages, 'validation': {}}), encoding='utf-8')
             for name in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt', 'notes.md']:
-                (root / name).write_text('# BiliMusic 0.3.1\n')
+                (root / name).write_text('# BiliMusic 0.3.1\n', encoding='utf-8')
             template = {'version': version, 'platforms': entries, 'history': [{'version': version, 'changes': ['fixed']} ]}
             previous = {'version': '0.3.0'}
             output = prepare(root, template, root / 'notes.md', root / 'publish', 'fix-1', previous)
@@ -419,13 +419,13 @@ class ReleaseWorkflowTests(unittest.TestCase):
             harmony = {'id': 'ohos', 'version': '0.3.0', 'signature': 'unsigned', 'releaseStatus': 'experimental',
                        'file': 'harmony-unsigned.hap', 'size': 7, 'sha256': 'c' * 64,
                        'channels': [{'id': 'github', 'url': 'https://github.com/harmony'}, {'id': 'gitee', 'url': 'https://gitee.com/harmony'}]}
-            retained = json.loads((output / 'candidate-releases.json').read_text())
+            retained = json.loads((output / 'candidate-releases.json').read_text(encoding='utf-8'))
             retained['platforms'].append(harmony)
-            (output / 'candidate-releases.json').write_text(json.dumps(retained))
-            (output / 'previous-releases.json').write_text(json.dumps({'version': '0.3.0', 'platforms': [harmony]}))
+            (output / 'candidate-releases.json').write_text(json.dumps(retained), encoding='utf-8')
+            (output / 'previous-releases.json').write_text(json.dumps({'version': '0.3.0', 'platforms': [harmony]}), encoding='utf-8')
             self.assertEqual(validate_bundle(output, Mock())['manifest']['platforms'][-1], harmony)
             retained['platforms'][-1] = dict(harmony, sha256='d' * 64)
-            (output / 'candidate-releases.json').write_text(json.dumps(retained))
+            (output / 'candidate-releases.json').write_text(json.dumps(retained), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'preserve the existing Harmony'):
                 validate_bundle(output, Mock())
 
@@ -442,10 +442,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 built = source if platform == 'Android' else prior
                 packages.append({'platform': platform, 'file': name, 'source': built, 'version': '0.3.1', 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
                 entries.append({'id': id, 'channels': [{'id': 'github'}, {'id': 'gitee'}]})
-                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': built, 'version': '0.3.1'}))
-            (root / 'build-info.json').write_text(json.dumps({'version': '0.3.1', 'source': source, 'platforms': packages, 'validation': {}, 'ciRuns': {'Android': 1, 'Windows': 2}}))
+                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': built, 'version': '0.3.1'}), encoding='utf-8')
+            (root / 'build-info.json').write_text(json.dumps({'version': '0.3.1', 'source': source, 'platforms': packages, 'validation': {}, 'ciRuns': {'Android': 1, 'Windows': 2}}), encoding='utf-8')
             for name in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt', 'notes.md']:
-                (root / name).write_text('# BiliMusic 0.3.1\n')
+                (root / name).write_text('# BiliMusic 0.3.1\n', encoding='utf-8')
             output = prepare(root, {'version': '0.3.1', 'platforms': entries, 'history': [{'version': '0.3.1'}]}, root / 'notes.md', root / 'publish', 'first', {'version': '0.3.0', 'platforms': [{'id': 'ohos', 'version': '0.3.0'}]})
             with patch('release_packages.command', return_value='native/android-player/Player.kt\nscripts/publish_release.py'):
                 plan = validate_bundle(output, Mock())
@@ -472,9 +472,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 packages.append(dict(platform=platform,architecture=arch,file=name,source=source,version=version,bytes=len(data),sha256=hashlib.sha256(data).hexdigest()))
             entries = [dict(id=package_id(p),channels=[{'id':'github'},{'id':'gitee'}]) for p in packages]
             for package in packages:
-                (root/license_name(package,packages)).write_text(json.dumps(dict(sourceCommit=source,version=version)))
-            (root/'build-info.json').write_text(json.dumps(dict(version=version,source=source,platforms=packages,validation={})))
-            for name in ['THIRD_PARTY_NOTICES.md','qrc-codec-MIT.txt','notes.md']:(root/name).write_text('# BiliMusic 0.3.5')
+                (root/license_name(package,packages)).write_text(json.dumps(dict(sourceCommit=source,version=version)), encoding='utf-8')
+            (root/'build-info.json').write_text(json.dumps(dict(version=version,source=source,platforms=packages,validation={})), encoding='utf-8')
+            for name in ['THIRD_PARTY_NOTICES.md','qrc-codec-MIT.txt','notes.md']:(root/name).write_text('# BiliMusic 0.3.5', encoding='utf-8')
             output=prepare(root,dict(version=version,platforms=entries,history=[{'version':version}]),root/'notes.md',root/'publish','stable',{'version':'0.3.4'})
             plan=validate_bundle(output,Mock())
             self.assertEqual(len([a for a in plan['assets'] if a['binary']]),11)
@@ -494,10 +494,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 (root / name).write_bytes(data)
                 packages.append({'platform': platform, 'file': name, 'source': source, 'version': version, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
                 entries.append({'id': id, 'channels': [{'id': 'github'}, {'id': 'gitee'}]})
-                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': source, 'version': version}))
-            (root / 'build-info.json').write_text(json.dumps({'version': version, 'source': source, 'platforms': packages, 'validation': {}}))
+                (root / ('THIRD_PARTY_LICENSES-' + platform.replace(' ', '-') + '.json')).write_text(json.dumps({'sourceCommit': source, 'version': version}), encoding='utf-8')
+            (root / 'build-info.json').write_text(json.dumps({'version': version, 'source': source, 'platforms': packages, 'validation': {}}), encoding='utf-8')
             for name in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt', 'notes.md']:
-                (root / name).write_text('# BiliMusic 0.3.4')
+                (root / name).write_text('# BiliMusic 0.3.4', encoding='utf-8')
             output = prepare(root, {'version': version, 'platforms': entries, 'history': [{'version': version}]}, root / 'notes.md', root / 'publish', 'stable', {'version': '0.3.3'})
             verifier = Mock()
             plan = validate_bundle(output, verifier)
@@ -557,11 +557,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 proof = {'planDigest': fingerprint(plan), 'results': [{'url': url, 'manifest': plan['manifest']} for url in urls]}
                 path = Path(directory) / 'public-manifest-verification.json'
                 for invalid in [dict(proof, planDigest='wrong'), dict(proof, results=proof['results'][:-1]), dict(proof, results=[proof['results'][0]] * len(urls)), dict(proof, results=[{'url': url, 'manifest': {'version': '0.3.4', 'platforms': ['wrong']}} for url in urls])]:
-                    path.write_text(json.dumps(invalid))
+                    path.write_text(json.dumps(invalid), encoding='utf-8')
                     with self.assertRaises(ValueError):
                         publisher.verify_manifest_proof()
                     self.assertNotIn('publicManifests', publisher.report)
-                path.write_text(json.dumps(proof))
+                path.write_text(json.dumps(proof), encoding='utf-8')
                 publisher.verify_manifest_proof()
                 self.assertEqual(publisher.report['publicManifests']['verifiedBy'], 'publishing-workstation')
                 self.assertEqual(publisher.report['publicManifests']['urls'], urls)
@@ -633,9 +633,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 sha = hashlib.sha256(b'original').hexdigest()
                 platforms.append({'platform': platform, 'file': name, 'source': 'a' * 40, 'version': '0.3.0', 'bytes': 8, 'sha256': sha})
                 entries.append({'id': id})
-            (root / 'build-info.json').write_text(json.dumps({'source': 'a' * 40, 'version': '0.3.0', 'platforms': platforms, 'validation': {}}))
-            (root / 'candidate-releases.json').write_text(json.dumps({'version': '0.3.0', 'platforms': entries}))
-            (root / 'previous-releases.json').write_text('{}')
+            (root / 'build-info.json').write_text(json.dumps({'source': 'a' * 40, 'version': '0.3.0', 'platforms': platforms, 'validation': {}}), encoding='utf-8')
+            (root / 'candidate-releases.json').write_text(json.dumps({'version': '0.3.0', 'platforms': entries}), encoding='utf-8')
+            (root / 'previous-releases.json').write_text('{}', encoding='utf-8')
             verifier = Mock()
             with self.assertRaisesRegex(ValueError, 'digest mismatch'):
                 validate_bundle(root, verifier)
@@ -696,7 +696,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
                     publisher.record(channel + str(i), {'verified': True})
             publisher.stage_asset = Mock(side_effect=upload)
             publisher.stage()
-            recorded = json.loads((Path(directory) / 'report.json').read_text())
+            recorded = json.loads((Path(directory) / 'report.json').read_text(encoding='utf-8'))
             self.assertTrue(all(channel + str(i) in recorded for channel in ('github', 'gitee') for i in range(15)))
             self.assertEqual(recorded['staged']['binaryAssets'], 2)
 
@@ -750,7 +750,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # A full release bundle has no previousUpdater. Read the live feed separately.
         site_manifests = {'releases.json': previous, 'updater.json': live_updater}
         for name, manifest in site_manifests.items():
-            (site / name).write_text(json.dumps(manifest))
+            (site / name).write_text(json.dumps(manifest), encoding='utf-8')
         releases = [
             {'id': 1, 'tag_name': 'v0.4.4', 'created_at': '2024-01-01T00:00:00+08:00'},
             {'id': 3, 'tag_name': 'v0.4.3', 'created_at': '2023-01-01T00:00:00+08:00'},
@@ -824,7 +824,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             ])
             events = [json.loads(line) for line in stdout.getvalue().splitlines()]
             self.assertIn({'stage': 'giteePrePrune', 'status': 'verified', **publisher.report['giteePrePrune'][0]}, events)
-            self.assertNotIn('DO-NOT-LOG', stdout.getvalue() + (Path(directory) / 'report.json').read_text())
+            self.assertNotIn('DO-NOT-LOG', stdout.getvalue() + (Path(directory) / 'report.json').read_text(encoding='utf-8'))
 
     def test_preflight_is_local(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -857,7 +857,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_gitee_prune_stops_when_the_live_manifest_changed_since_planning(self):
         with tempfile.TemporaryDirectory() as directory:
             plan, api, _, projected = self.gitee_pruning_fixture(directory)
-            (Path(plan['siteRoot']) / 'releases.json').write_text('{"version": "0.4.8", "platforms": []}')
+            (Path(plan['siteRoot']) / 'releases.json').write_text('{"version": "0.4.8", "platforms": []}', encoding='utf-8')
             publisher = Publisher(plan, {}, directory)
             publisher.api = api
             with patch('publish_release.GITEE_REPOSITORY_ATTACHMENT_LIMIT', projected - 10), \
@@ -879,7 +879,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with patch('publish_release.sys.stdin', request), patch('publish_release.Publisher.api', side_effect=locked_api), \
                     patch('publish_release.GITEE_REPOSITORY_ATTACHMENT_LIMIT', projected - 7):
                 remote_main(work, 'preprune')
-            report = json.loads((work / 'report.json').read_text())
+            report = json.loads((work / 'report.json').read_text(encoding='utf-8'))
             self.assertTrue(report['giteeCapacity']['fitsVisibleInventory'])
             self.assertEqual(report['giteePrePrune'][0]['deletedFiles'], ['oldest.apk'])
             self.assertFalse((Path(plan['siteRoot']) / '.release-workflow-owner.json').exists())
@@ -942,11 +942,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
             publisher.release = Mock(return_value={'id': 1})
             path = Path(directory) / 'download-verification.json'
             wrong = json.loads(json.dumps(results)); wrong[0]['uploadProof']['assetId'] = 999
-            path.write_text(json.dumps({'planDigest': fingerprint(plan), 'results': wrong}))
+            path.write_text(json.dumps({'planDigest': fingerprint(plan), 'results': wrong}), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'Upload digest proof'):
                 publisher.finish_release()
             publisher.api.assert_not_called()
-            path.write_text(json.dumps({'planDigest': fingerprint(plan), 'results': results}))
+            path.write_text(json.dumps({'planDigest': fingerprint(plan), 'results': results}), encoding='utf-8')
             publisher.finish_release()
             self.assertEqual(len(publisher.report['downloads']), 8)
 
@@ -976,7 +976,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             publisher.stage_asset('github', {'id': 1}, asset)
             publisher.api.assert_not_called()
             publisher.record('staged', {'count': 1})
-            self.assertNotIn('DO-NOT-LOG', (root / 'report.json').read_text())
+            self.assertNotIn('DO-NOT-LOG', (root / 'report.json').read_text(encoding='utf-8'))
 
     def test_existing_binary_is_never_deleted_during_staging(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1033,13 +1033,13 @@ class ReleaseWorkflowTests(unittest.TestCase):
             work = root / 'backup'
             work.mkdir()
             before, candidate = {'version': '0.2.8'}, {'version': '0.3.0'}
-            (root / 'releases.json').write_text(json.dumps(before))
+            (root / 'releases.json').write_text(json.dumps(before), encoding='utf-8')
             run = Mock()
             def get(path):
                 return {'total': 31} if path.endswith('download-stats') else {'version': 'broken'}
             with patch('publish_release.time.sleep'), self.assertRaisesRegex(RuntimeError, 'restored'):
                 deploy_site(root, work, candidate, before, run, get)
-            self.assertEqual(json.loads((root / 'releases.json').read_text()), before)
+            self.assertEqual(json.loads((root / 'releases.json').read_text(encoding='utf-8')), before)
             self.assertEqual(run.call_count, 2)
 
     def test_deployment_resumes_without_restart_or_counter_reset(self):
@@ -1048,8 +1048,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
             work = root / 'backup'
             work.mkdir()
             before, candidate = {'version': '0.2.8'}, {'version': '0.3.0'}
-            (root / 'releases.json').write_text(json.dumps(candidate))
-            (work / 'previous-live-releases.json').write_text(json.dumps(before))
+            (root / 'releases.json').write_text(json.dumps(candidate), encoding='utf-8')
+            (work / 'previous-live-releases.json').write_text(json.dumps(before), encoding='utf-8')
             run = Mock()
             get = lambda path: {'total': 31} if path.endswith('download-stats') else {'status': 'ok'} if path.endswith('health') else candidate
             result = deploy_site(root, work, candidate, before, run, get)
