@@ -1,4 +1,5 @@
 import {build} from 'esbuild'
+import {statSync} from 'node:fs'
 import {mkdir, readdir, readFile, writeFile} from 'node:fs/promises'
 import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -6,7 +7,7 @@ import ts from 'typescript'
 import {PLUGIN_PLATFORMS} from '../packages/plugin-sdk/contract.mjs'
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const baselineFixture = 'tests/fixtures/architecture-baseline.json'
+const DEFAULT_OUTPUT = 'artifacts/architecture-baseline.json'
 
 export const ENTRY_POINTS = Object.freeze({
   normal: 'src/main.tsx',
@@ -420,61 +421,158 @@ export async function generateArchitectureBaseline(rootDir = process.cwd()) {
   }
 }
 
+function validateGraphFiles(name, files) {
+  if (!Array.isArray(files) || !files.length) throw new Error(`${name} graph files are incomplete`)
+  const fileSet = new Set(files)
+  if (fileSet.size !== files.length) throw new Error(`${name} graph files are not unique`)
+  for (let index = 0; index < files.length; index++) {
+    const file = files[index]
+    if (typeof file !== 'string' || !/^src\/[A-Za-z0-9_./-]+$/.test(file) || file.includes('\\')) throw new Error(`${name} graph has an invalid path: ${file}`)
+    if (index > 0 && compareText(files[index - 1], file) >= 0) throw new Error(`${name} graph files are not sorted unique`)
+  }
+  return fileSet
+}
+
+function validateGraphEdges(name, edges, fileSet) {
+  if (!Array.isArray(edges) || !edges.length) throw new Error(`${name} graph edges are incomplete`)
+  for (let index = 0; index < edges.length; index++) {
+    const edge = edges[index]
+    if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string' || typeof edge.kind !== 'string') throw new Error(`${name} graph has an invalid edge`)
+    if (!fileSet.has(edge.from) || !fileSet.has(edge.to)) throw new Error(`${name} graph edge references a missing file: ${edge.from} -> ${edge.to}`)
+    if (index > 0) {
+      const previous = edges[index - 1]
+      const order = compareText(previous.from, edge.from) || compareText(previous.to, edge.to) || compareText(previous.kind, edge.kind)
+      if (order >= 0) throw new Error(`${name} graph edges are not sorted unique`)
+    }
+  }
+}
+
+function validateGraph(name, graph) {
+  if (!graph) throw new Error(`${name} graph is incomplete`)
+  const fileSet = validateGraphFiles(name, graph.files)
+  validateGraphEdges(name, graph.edges, fileSet)
+}
+
+function validateAssembly(name, graph, assembly) {
+  const shapes = assembly?.[name]
+  if (!shapes || !Array.isArray(shapes.startupRequired) || !Array.isArray(shapes.onDemand)) throw new Error(`${name} assembly is incomplete`)
+  if (new Set(shapes.startupRequired).size !== shapes.startupRequired.length || new Set(shapes.onDemand).size !== shapes.onDemand.length) throw new Error(`${name} assembly contains duplicate files`)
+  const startup = new Set(shapes.startupRequired)
+  for (const file of shapes.onDemand) if (startup.has(file)) throw new Error(`${name} startup and on-demand files overlap: ${file}`)
+  const assemblyFiles = new Set([...shapes.startupRequired, ...shapes.onDemand])
+  const graphFiles = new Set(graph.files)
+  if (assemblyFiles.size !== graphFiles.size) throw new Error(`${name} assembly does not partition graph files`)
+  for (const file of graphFiles) if (!assemblyFiles.has(file)) throw new Error(`${name} assembly is missing graph file: ${file}`)
+  for (const file of assemblyFiles) if (!graphFiles.has(file)) throw new Error(`${name} assembly references unknown file: ${file}`)
+}
+
+function validatePlatforms(platforms) {
+  if (!platforms || !Array.isArray(platforms.releasePlatforms) || !Array.isArray(platforms.pluginPlatforms) || !platforms.frontendEntries) throw new Error('Platform summary is incomplete')
+  for (const platform of [...platforms.releasePlatforms, ...platforms.pluginPlatforms]) {
+    if (platform.frontendEntry !== 'normal' && platform.frontendEntry !== 'largeScreen') throw new Error(`Platform has an invalid frontend entry: ${platform.id}`)
+  }
+  for (const name of ['normal', 'largeScreen']) {
+    const entry = platforms.frontendEntries[name]
+    if (!entry || !Array.isArray(entry.releaseIds) || !Array.isArray(entry.pluginPlatforms)) throw new Error(`Missing ${name} platform entry`)
+    const releaseIds = platforms.releasePlatforms.filter(platform => platform.frontendEntry === name).map(platform => platform.id)
+    const pluginPlatforms = platforms.pluginPlatforms.filter(platform => platform.frontendEntry === name).map(platform => platform.id)
+    if (releaseIds.length !== entry.releaseIds.length || releaseIds.some(id => !entry.releaseIds.includes(id))) throw new Error(`${name} release platforms are not covered`)
+    if (pluginPlatforms.length !== entry.pluginPlatforms.length || pluginPlatforms.some(id => !entry.pluginPlatforms.includes(id))) throw new Error(`${name} plugin platforms are not covered`)
+  }
+}
+
+function validateCompatibilityEntries(entries, rootDir) {
+  if (!Array.isArray(entries) || !entries.length) throw new Error('Compatibility entries are missing')
+  const absoluteRoot = resolve(rootDir)
+  for (const entry of entries) {
+    if (!entry || typeof entry.path !== 'string' || !entry.path) throw new Error('Compatibility entry is missing a path')
+    for (const filePath of entry.path.split(' -> ')) {
+      if (!filePath || isAbsolute(filePath) || filePath.split(/[\\/]/).includes('..')) throw new Error(`Compatibility entry ${entry.id ?? 'unknown'} has an invalid path: ${filePath}`)
+      let info
+      try {
+        info = statSync(join(absoluteRoot, filePath))
+      } catch {
+        throw new Error(`Compatibility entry ${entry.id ?? 'unknown'} references a missing file: ${filePath}`)
+      }
+      if (!info.isFile()) throw new Error(`Compatibility entry ${entry.id ?? 'unknown'} references a non-file: ${filePath}`)
+    }
+  }
+}
+
+export function validateArchitectureBaseline(baseline, rootDir = process.cwd()) {
+  if (!baseline || typeof baseline !== 'object') throw new Error('Architecture baseline is not an object')
+  for (const name of ['normal', 'largeScreen']) {
+    const graph = baseline.graphs?.[name]
+    validateGraph(name, graph)
+    validateAssembly(name, graph, baseline.assembly)
+  }
+  validatePlatforms(baseline.platforms)
+  validateCompatibilityEntries(baseline.compatibilityEntries, rootDir)
+}
+
 function serialize(baseline) {
   return `${JSON.stringify(baseline, null, 2)}\n`
 }
 
-function firstDifference(actual, expected) {
-  let line = 1
-  let column = 1
-  const limit = Math.min(actual.length, expected.length)
-  for (let index = 0; index < limit; index++) {
-    if (actual[index] === expected[index]) {
-      if (actual[index] === '\n') {
-        line++
-        column = 1
-      } else {
-        column++
-      }
+function parseCliArgs(args) {
+  let mode = null
+  let out = null
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]
+    if ((arg === '--write' || arg === '--check') && !mode) {
+      mode = arg
       continue
     }
-    break
+    if (arg === '--out' || arg.startsWith('--out=')) {
+      const value = arg === '--out' ? args[++index] : arg.slice('--out='.length)
+      if (!value) throw new Error('--out requires a path')
+      out = value
+      continue
+    }
+    throw new Error(`Unknown argument: ${arg}`)
   }
-  return {line, column}
+  if (!mode) throw new Error('Expected --write or --check')
+  if (mode === '--check' && out !== null) throw new Error('--out can only be used with --write')
+  return {mode, out}
+}
+
+async function writeBaseline(out) {
+  const baseline = await generateArchitectureBaseline(repositoryRoot)
+  const target = out && isAbsolute(out) ? out : resolve(repositoryRoot, out ?? DEFAULT_OUTPUT)
+  await mkdir(dirname(target), {recursive: true})
+  await writeFile(target, serialize(baseline), 'utf8')
+  console.log(`Wrote ${out ?? DEFAULT_OUTPUT}`)
+}
+
+async function checkBaseline() {
+  const first = await generateArchitectureBaseline(repositoryRoot)
+  const second = await generateArchitectureBaseline(repositoryRoot)
+  if (serialize(first) !== serialize(second)) throw new Error('Architecture baseline is not deterministic across repeated runs')
+  validateArchitectureBaseline(first, repositoryRoot)
+  const normal = first.graphs.normal.files.length
+  const largeScreen = first.graphs.largeScreen.files.length
+  console.log(`Architecture baseline check passed: ${normal} normal files, ${largeScreen} large-screen files, ${first.stateWriters.length} state writers, ${first.compatibilityEntries.length} compatibility entries`)
 }
 
 async function runCli() {
-  const args = process.argv.slice(2)
-  const mode = args.length === 1 && (args[0] === '--write' || args[0] === '--check') ? args[0] : null
-  if (!mode) {
-    console.error(`Usage: node scripts/architecture-baseline.mjs --write|--check`)
+  let options
+  try {
+    options = parseCliArgs(process.argv.slice(2))
+  } catch (error) {
+    console.error(`${error.message}\nUsage: node scripts/architecture-baseline.mjs --write [--out <path>] | --check`)
     process.exitCode = 2
     return
   }
-  const baseline = await generateArchitectureBaseline(repositoryRoot)
-  const serialized = serialize(baseline)
-  const target = join(repositoryRoot, baselineFixture)
-  if (mode === '--write') {
-    await mkdir(dirname(target), {recursive: true})
-    await writeFile(target, serialized, 'utf8')
-    console.log(`Wrote ${baselineFixture}`)
-    return
-  }
-  let actual
   try {
-    actual = await readFile(target, 'utf8')
+    if (options.mode === '--check') {
+      await checkBaseline()
+    } else {
+      await writeBaseline(options.out)
+    }
   } catch (error) {
-    console.error(`Missing ${baselineFixture}: ${error.message}`)
+    console.error(error.message)
     process.exitCode = 1
-    return
   }
-  if (actual === serialized) {
-    console.log(`${baselineFixture} matches the generated architecture baseline`)
-    return
-  }
-  const {line, column} = firstDifference(actual, serialized)
-  console.error(`${baselineFixture} differs from the generated architecture baseline at line ${line}, column ${column}. Run npm run architecture:baseline to refresh it.`)
-  process.exitCode = 1
 }
 
 const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)

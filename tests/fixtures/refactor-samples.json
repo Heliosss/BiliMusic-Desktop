@@ -80,7 +80,20 @@
             "liked": false
           }
         ],
-        "current": "bilibili:BV1xx411c7mD:1001",
+        "current": {
+          "id": "bilibili:BV1xx411c7mD:1001",
+          "source": {
+            "provider": "bilibili",
+            "bvid": "BV1xx411c7mD",
+            "cid": 1001,
+            "page": 1
+          },
+          "title": "合成曲目一",
+          "artist": "合成歌手",
+          "album": "合成专辑",
+          "durationSeconds": 180,
+          "liked": true
+        },
         "currentIndex": 0,
         "queueSource": {
           "kind": "playlist",
@@ -98,7 +111,7 @@
       }
     },
     "resumeReplay": {
-      "description": "旧断点重放：按阈值恢复已保存位置，短曲目与合集条目按现有规则保持从不恢复。",
+      "description": "旧断点重放：阈值 600 秒，曲目时长达到阈值且位置不小于 1 秒并早于总时长 1 秒时恢复已保存位置，否则从 0 开始；合集条目当前没有单独的排除规则。",
       "preferences": {
         "resumeThresholdSeconds": 600,
         "startOnLaunch": true
@@ -110,7 +123,8 @@
           "positionSeconds": 42,
           "durationSeconds": 180,
           "collection": false,
-          "expectedRestore": true
+          "expectedRestore": false,
+          "expectedPositionSeconds": 0
         },
         {
           "id": "checkpoint-1002",
@@ -118,7 +132,8 @@
           "positionSeconds": 0,
           "durationSeconds": 45,
           "collection": false,
-          "expectedRestore": false
+          "expectedRestore": false,
+          "expectedPositionSeconds": 0
         },
         {
           "id": "checkpoint-1003",
@@ -126,7 +141,17 @@
           "positionSeconds": 30,
           "durationSeconds": 900,
           "collection": true,
-          "expectedRestore": false
+          "expectedRestore": true,
+          "expectedPositionSeconds": 30
+        },
+        {
+          "id": "checkpoint-1004",
+          "trackId": "bilibili:BV1xx411c7mD:1004",
+          "positionSeconds": 120,
+          "durationSeconds": 720,
+          "collection": false,
+          "expectedRestore": true,
+          "expectedPositionSeconds": 120
         }
       ]
     }

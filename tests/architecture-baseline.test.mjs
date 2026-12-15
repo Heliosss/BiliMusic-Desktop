@@ -1,15 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFile, stat} from 'node:fs/promises'
-import {generateArchitectureBaseline} from '../scripts/architecture-baseline.mjs'
+import {execFileSync} from 'node:child_process'
+import {cp, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {dirname, join} from 'node:path'
+import {build} from 'esbuild'
+import {createRequire} from 'node:module'
+import {generateArchitectureBaseline, validateArchitectureBaseline} from '../scripts/architecture-baseline.mjs'
 import {loadRefactorSamples, replayAccountSwitchRoundtrip} from './helpers/refactor-samples.mjs'
 
-const baselineFixture = 'tests/fixtures/architecture-baseline.json'
 const compareText = (left, right) => {
   if (left < right) return -1
   if (left > right) return 1
   return 0
 }
+
+async function loadProductionModule(entry) {
+  const result = await build({entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'cjs'})
+  const module = {exports: {}}
+  new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(import.meta.url), module, module.exports)
+  return module.exports
+}
+
+const resumePolicy = await loadProductionModule('src/features/player/resumePolicy.ts')
+const playbackQueue = await loadProductionModule('src/domain/playbackQueue.ts')
 
 function isSorted(values, compare) {
   for (let index = 1; index < values.length; index++) {
@@ -32,23 +46,45 @@ function collectStrings(value, output = []) {
   return output
 }
 
+function writerSignatures(baseline) {
+  return baseline.stateWriters.map(({store, file, ownerDir, external}) => ({store, file, ownerDir, external}))
+}
+
+function writerLines(baseline, file) {
+  return baseline.stateWriters.filter(writer => writer.file === file).map(writer => writer.line)
+}
+
+const compatibilitySources = ['src-tauri/src/infrastructure/playback_queue.rs', 'src-tauri/src/sync/upgrade_merge.rs', 'src-tauri/src/sync/cloud_transport.rs', 'scripts/plugins/catalog.mjs']
+
+async function createContrastRepository() {
+  const artifactsRoot = join(process.cwd(), 'artifacts')
+  await mkdir(artifactsRoot, {recursive: true})
+  const root = await mkdtemp(join(artifactsRoot, 'architecture-contrast-'))
+  const copy = async (source, target) => {
+    await mkdir(dirname(join(root, target)), {recursive: true})
+    await cp(join(process.cwd(), source), join(root, target), {recursive: true})
+  }
+  await copy('package.json', 'package.json')
+  await copy('src', 'src')
+  await copy('packages/plugin-sdk', 'packages/plugin-sdk')
+  await copy('packages/plugin-ui', 'packages/plugin-ui')
+  await copy('website/releases.json', 'website/releases.json')
+  for (const file of compatibilitySources) await copy(file, file)
+  return root
+}
+
 test('architecture baseline generation is deterministic for the same commit', async () => {
   const first = await generateArchitectureBaseline()
   const second = await generateArchitectureBaseline()
   assert.equal(JSON.stringify(first), JSON.stringify(second))
 })
 
-test('checked-in architecture baseline matches generated output', async () => {
-  const baseline = await generateArchitectureBaseline()
-  const expected = `${JSON.stringify(baseline, null, 2)}\n`
-  const actual = await readFile(baselineFixture, 'utf8')
-  assert.equal(actual, expected)
-})
-
 test('architecture baseline records stable graph, assembly and writer facts', async () => {
   const baseline = await generateArchitectureBaseline()
+  validateArchitectureBaseline(baseline)
   for (const name of ['normal', 'largeScreen']) {
     const graph = baseline.graphs[name]
+    const assembly = baseline.assembly[name]
     assert.ok(graph.files.length > 0, `${name} graph has files`)
     assert.ok(graph.edges.length > 0, `${name} graph has edges`)
     assert.ok(isSorted(graph.files, compareText), `${name} files are sorted`)
@@ -68,7 +104,6 @@ test('architecture baseline records stable graph, assembly and writer facts', as
       assert.ok(graph.files.includes(edge.to), `${name} edge target in files: ${edge.to}`)
     }
     assert.equal(graph.summary.settingsToLargeScreenEdges, 5)
-    const assembly = baseline.assembly[name]
     const startup = new Set(assembly.startupRequired)
     const onDemand = new Set(assembly.onDemand)
     for (const file of startup) assert.ok(!onDemand.has(file), `${name} startup and on-demand are disjoint`)
@@ -89,6 +124,91 @@ test('architecture baseline compatibility entries reference existing files', asy
       assert.ok(info.isFile(), `compatibility entry ${entry.id} references a file: ${filePath}`)
     }
   }
+  validateArchitectureBaseline(baseline)
+})
+
+test('architecture baseline CLI writes a complete reproducible report with line numbers', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'bilimusic-baseline-write-'))
+  try {
+    const output = join(directory, 'nested', 'baseline.json')
+    execFileSync(process.execPath, ['scripts/architecture-baseline.mjs', '--write', '--out', output], {cwd: process.cwd(), encoding: 'utf8'})
+    const exported = await readFile(output, 'utf8')
+    const expected = await generateArchitectureBaseline()
+    assert.equal(exported, `${JSON.stringify(expected, null, 2)}\n`)
+    const report = JSON.parse(exported)
+    assert.deepEqual(report.entryPoints, expected.entryPoints)
+    assert.ok(report.graphs.normal.files.length > 0 && report.graphs.normal.edges.length > 0)
+    assert.ok(report.graphs.largeScreen.files.length > 0 && report.graphs.largeScreen.edges.length > 0)
+    assert.ok(report.assembly.normal.startupRequired.length > 0 && report.assembly.largeScreen.startupRequired.length > 0)
+    assert.ok(report.stateWriters.length > 0)
+    assert.ok(report.stateWriters.every(writer => Number.isInteger(writer.line) && writer.line > 0))
+    assert.ok(report.platforms.frontendEntries.normal && report.platforms.frontendEntries.largeScreen)
+    assert.ok(report.compatibilityEntries.length > 0)
+  } finally {
+    await rm(directory, {recursive: true, force: true})
+  }
+})
+
+test('harmless comments and legal imports keep architecture baseline validation stable', async () => {
+  const root = await createContrastRepository()
+  try {
+    const original = await generateArchitectureBaseline(root)
+    validateArchitectureBaseline(original, root)
+    const originalSignatures = writerSignatures(original)
+    const appPath = 'src/app/App.tsx'
+    const originalLines = writerLines(original, appPath)
+    assert.ok(originalLines.length > 0)
+
+    const appFile = join(root, appPath)
+    const appSource = await readFile(appFile, 'utf8')
+    await writeFile(appFile, `// harmless contrast comment\n${appSource}`, 'utf8')
+    const commented = await generateArchitectureBaseline(root)
+    validateArchitectureBaseline(commented, root)
+    assert.deepEqual(writerSignatures(commented), originalSignatures)
+    assert.deepEqual(
+      writerLines(commented, appPath),
+      originalLines.map(line => line + 1)
+    )
+    assert.equal(JSON.stringify(await generateArchitectureBaseline(root)), JSON.stringify(commented))
+
+    const settingsPath = 'src/features/settings/UpdateSettings.tsx'
+    const settingsFile = join(root, settingsPath)
+    const settingsSource = await readFile(settingsFile, 'utf8')
+    await writeFile(settingsFile, `import {requireRandomUuid} from '../../shared/randomUuid'\n${settingsSource}\nexport const contrastLegalUuid = requireRandomUuid\n`, 'utf8')
+    const imported = await generateArchitectureBaseline(root)
+    validateArchitectureBaseline(imported, root)
+    assert.ok(imported.graphs.normal.edges.some(edge => edge.from === settingsPath && edge.to === 'src/shared/randomUuid.ts'))
+    assert.deepEqual(writerSignatures(imported), originalSignatures)
+    assert.equal(JSON.stringify(await generateArchitectureBaseline(root)), JSON.stringify(imported))
+  } finally {
+    await rm(root, {recursive: true, force: true})
+  }
+})
+
+test('shared refactor resume samples replay through production resume policy', async () => {
+  const samples = await loadRefactorSamples()
+  const {preferences, checkpoints} = samples.legacyQueue.resumeReplay
+  for (const checkpoint of checkpoints) {
+    const policy = resumePolicy.automaticResumePolicy(preferences.resumeThresholdSeconds, checkpoint.durationSeconds, checkpoint.collection)
+    const restored = resumePolicy.automaticResumePosition(checkpoint.positionSeconds, checkpoint.durationSeconds, policy)
+    assert.equal(restored, checkpoint.expectedPositionSeconds, checkpoint.id)
+    assert.equal(restored > 0, checkpoint.expectedRestore, checkpoint.id)
+  }
+})
+
+test('shared refactor legacy queue snapshot replays through production legacyQueue', async () => {
+  const samples = await loadRefactorSamples()
+  const state = samples.legacyQueue.legacyLocalStorageSnapshot.state
+  const model = playbackQueue.legacyQueue(state)
+  assert.equal(model.queueId, state.queueId)
+  assert.equal(model.entries.length, 2)
+  assert.ok(model.current)
+  assert.equal(model.current, model.entries[0].queueEntryId)
+  assert.equal(model.entries[0].track.id, 'bilibili:BV1xx411c7mD:1001')
+  assert.deepEqual(
+    playbackQueue.readyTracks(model).map(track => track.id),
+    ['bilibili:BV1xx411c7mD:1001', 'bilibili:BV1xx411c7mD:1002']
+  )
 })
 
 test('shared refactor samples are sanitized and offline replay is deterministic', async () => {
