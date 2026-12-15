@@ -768,7 +768,13 @@ object FloatingLyricsOverlay {
             val lineIndex = row.indices[0]
             val single = row.scrolling && row.indices.size == 1
             val original = if (single) lines.optJSONObject(lineIndex) else null
-            val scroll = if (original == null) 0f else lyricScrollPosition(original, time, lines.optJSONObject(lineIndex + 1)?.optDouble("timeMs"), target)
+            val nextTime = lines.optJSONObject(lineIndex + 1)?.optDouble("timeMs")
+            val scroll =
+                if (original == null) {
+                    0f
+                } else {
+                    lyricScrollPosition(original, time, nextTime, target)
+                }
             val key = "$trackId:flow:$slot:${row.indices.joinToString(",")}:$activeLine"
             target.showLyric(body, key, single && lineIndex == activeLine, scroll)
         }

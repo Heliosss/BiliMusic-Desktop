@@ -31,6 +31,7 @@ internal object FloatingLyricsFlow {
         val rows = mutableListOf<CenteredLyricRow>()
         val current = mutableListOf<Int>()
         var used = 0f
+
         fun flush() {
             if (current.isEmpty()) return
             rows += CenteredLyricRow(current.toList(), used, false)
@@ -73,6 +74,7 @@ internal object FloatingLyricsFlow {
         if (rows.isEmpty()) return null to null
         val current = rows.indexOfFirst { currentLine in it.indices }.let { if (it < 0) 0 else it }
         val other = if (current + 1 < rows.size) current + 1 else current - 1
+
         fun rowFor(slot: Int): CenteredLyricRow? = rows.getOrNull(if (current % 2 == slot) current else other)
         return rowFor(0) to rowFor(1)
     }

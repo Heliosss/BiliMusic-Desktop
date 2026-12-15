@@ -296,14 +296,26 @@ class FloatingLyricsRendererTest {
     @Test fun centeredFlowKeepsFinishedSentencesLitUntilTheirRowLeaves() {
         assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(0, 0, 0))
         assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(1, 0, 0))
-        assertEquals("the finished first sentence stays lit", CenteredLyricState.SUNG, FloatingLyricsFlow.state(0, 1, 1))
+        assertEquals(
+            "the finished first sentence stays lit",
+            CenteredLyricState.SUNG,
+            FloatingLyricsFlow.state(0, 1, 1),
+        )
         assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(1, 1, 1))
         assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, 1, 1))
         assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(0, 2, 2))
         assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(1, 2, 2))
         assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(2, 2, 2))
-        assertEquals("nothing is lit before playback reaches the first line", CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(0, -1, -1))
-        assertEquals("a finished subtitle stays lit during a silent gap", CenteredLyricState.SUNG, FloatingLyricsFlow.state(1, -1, 1))
+        assertEquals(
+            "nothing is lit before playback reaches the first line",
+            CenteredLyricState.UPCOMING,
+            FloatingLyricsFlow.state(0, -1, -1),
+        )
+        assertEquals(
+            "a finished subtitle stays lit during a silent gap",
+            CenteredLyricState.SUNG,
+            FloatingLyricsFlow.state(1, -1, 1),
+        )
         assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, -1, 1))
     }
 
@@ -315,11 +327,20 @@ class FloatingLyricsRendererTest {
                 val bitmap = pixels(view)
                 var left = bitmap.width
                 var right = -1
-                for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) if (Color.alpha(bitmap.getPixel(x, y)) > 0) { if (x < left) left = x; if (x > right) right = x }
-                assertTrue("$text at $size painted no pixels", right > left)
+                for (y in 0 until bitmap.height) {
+                    for (x in 0 until bitmap.width) {
+                        if (Color.alpha(bitmap.getPixel(x, y)) == 0) continue
+                        if (x < left) left = x
+                        if (x > right) right = x
+                    }
+                }
                 val leftMargin = left
                 val rightMargin = bitmap.width - 1 - right
-                assertTrue("not centered: '$text' size=$size left=$leftMargin right=$rightMargin", kotlin.math.abs(leftMargin - rightMargin) <= 2)
+                assertTrue("$text at $size painted no pixels", right > left)
+                assertTrue(
+                    "not centered: '$text' size=$size left=$leftMargin right=$rightMargin",
+                    kotlin.math.abs(leftMargin - rightMargin) <= 2,
+                )
             }
         }
     }

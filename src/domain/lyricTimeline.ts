@@ -104,7 +104,7 @@ export type FloatingCenteredSlot = {segments: FloatingCenteredSegment[]; scrolli
 // its own row and the existing time-driven marquee scrolling. Edges, translation and
 // bilingual modes continue to use the fixed two-sentence slots above.
 export function packFloatingCenteredRows(widths: readonly number[], availableWidth: number, gapWidth: number): FloatingCenteredRow[] {
-  if (!(availableWidth > 0) || !widths.length) {
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0 || !widths.length) {
     return widths.map((width, index) => ({indices: [index], width, scrolling: false}))
   }
   const rows: FloatingCenteredRow[] = []
@@ -155,7 +155,7 @@ export function floatingCenteredSlots(lines: LyricLine[], timeMs: number, subtit
         sung: active >= 0 ? i < active : index >= 0 && i <= index
       })),
       scrolling: row.scrolling
-    } as FloatingCenteredSlot
+    }
   }) as [FloatingCenteredSlot, FloatingCenteredSlot]
   return slots
 }

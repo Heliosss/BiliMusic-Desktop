@@ -150,15 +150,27 @@ internal class ScrollingLyricView(
         val centered = centerSlot
         val offset =
             when {
-                travel > 0 -> -travel * progress
+                travel > 0 -> {
+                    -travel * progress
+                }
+
                 flowCentered -> {
                     val parentPadding = parent as? View
                     val shift = if (parentPadding == null) 0f else (parentPadding.paddingRight - parentPadding.paddingLeft) / 2f
                     ((available - widthOfText) / 2f + shift).coerceAtLeast(0f)
                 }
-                centered != null -> centeredLyricOffset(centered, available.toFloat(), widthOfText, 8 * resources.displayMetrics.density)
-                (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT -> available - widthOfText
-                else -> 0f
+
+                centered != null -> {
+                    centeredLyricOffset(centered, available.toFloat(), widthOfText, 8 * resources.displayMetrics.density)
+                }
+
+                (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT -> {
+                    available - widthOfText
+                }
+
+                else -> {
+                    0f
+                }
             }
         val x = start + offset
         val save = canvas.save()
