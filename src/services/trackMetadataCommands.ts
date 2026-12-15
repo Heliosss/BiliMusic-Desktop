@@ -21,7 +21,7 @@ const inDesktopShell = Boolean((globalThis as {isTauri?: boolean}).isTauri)
 // an old receipt.
 const MAX_TRACK_METADATA_VERSIONS = 4096
 let nextTrackMetadataVersion = 0
-let versionEpoch = accountEpoch()
+let versionEpoch: number | undefined
 const trackMetadataVersions = new Map<string, number>()
 
 function syncTrackMetadataVersions() {
