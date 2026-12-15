@@ -115,9 +115,12 @@ export class StandardPage {
   get visible() {
     return this.alive && this.active
   }
+  get canPlay() {
+    return Boolean(this.registry.actions?.play) && this.session.grants.some(grant => grant.name === 'player.control')
+  }
   play(snapshot: import('./content').Snapshot, id: string) {
     if (!this.visible || !this.registry.actions?.play) return false
-    if (!this.session.grants.some(grant => grant.name === 'player.control')) return false
+    if (!this.canPlay) return false
     void this.registry.actions.play(this.session, snapshot, id, this.declaration.title).catch(() => {
       if (this.visible) this.fail()
     })

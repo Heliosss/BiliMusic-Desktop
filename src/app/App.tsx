@@ -1,3 +1,4 @@
+import {playbackClick} from '../shared/playbackClick'
 import {useModalFocus} from '../shared/useModalFocus'
 import {OverlayRoot} from '../shared/Frames'
 import {ConfirmRemovalDialog} from '../shared/ConfirmRemovalDialog'
@@ -1357,9 +1358,9 @@ export function App() {
                                 }
                                 void usePlayerStore.getState().playFromList(homeTracks.data || [], track.id)
                               }}
-                              onContextMenu={event => showTrackMenu(event, track, undefined, homeTracks.data)}
+                              onContextMenu={event => showTrackMenu(event, track, undefined, homeTracks.data, {recentHistory: true})}
                             >
-                              <button className="row-play" disabled={offlineUnavailable(track, offline)} onClick={() => void usePlayerStore.getState().playFromList(homeTracks.data || [], track.id)} aria-current={isCurrent ? 'true' : undefined} aria-label={`播放 ${track.title}`}>
+                              <button className="row-play" disabled={offlineUnavailable(track, offline)} onClick={playbackClick(() => void usePlayerStore.getState().playFromList(homeTracks.data || [], track.id), 'button')} aria-current={isCurrent ? 'true' : undefined} aria-label={`播放 ${track.title}`}>
                                 {isCurrent ? (
                                   <PlayingMark />
                                 ) : (
@@ -1370,7 +1371,7 @@ export function App() {
                                 )}
                               </button>
                               <span className="track-title">
-                                <button className="home-cover-button" disabled={offlineUnavailable(track, offline)} onClick={() => void usePlayerStore.getState().playFromList(homeTracks.data || [], track.id)} aria-label={`播放 ${track.title} 封面`}>
+                                <button className="home-cover-button" disabled={offlineUnavailable(track, offline)} onClick={playbackClick(() => void usePlayerStore.getState().playFromList(homeTracks.data || [], track.id), 'button')} aria-label={`播放 ${track.title} 封面`}>
                                   <Artwork variant="thumbnail" src={track.coverUrl} className="mini-cover" adaptAspect />
                                 </button>
                                 <strong>{track.title}</strong>
@@ -1380,7 +1381,7 @@ export function App() {
                               <span>{formatDuration(track.durationSeconds)}</span>
                               <div className="row-actions">
                                 <PlaylistButton track={track} />
-                                <TrackMenuButton track={track} tracks={homeTracks.data} />
+                                <TrackMenuButton track={track} tracks={homeTracks.data} actions={{recentHistory: true}} />
                               </div>
                             </div>
                           )

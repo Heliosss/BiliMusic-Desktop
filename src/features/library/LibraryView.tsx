@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {LocateCurrentButton} from '../../shared/LocateCurrentButton'
 import {WindowedRows} from '../../shared/WindowedRows'
 import {afterListMotion} from '../../shared/navigationListMotion'
@@ -356,6 +357,7 @@ export function LibraryView({
               const entry = imported.byTrack.get(track.id)
               const originalSong = track.titleOverridden ? undefined : entry?.song
               const rowActions = {
+                recentHistory: recent,
                 replaceVideo: editable ? () => (entry ? setReplacement(entry) : setReplaceTrack(track)) : undefined
               }
               return (
@@ -382,7 +384,7 @@ export function LibraryView({
                   <button
                     className="library-art"
                     disabled={unavailable && !selection.selecting}
-                    onClick={() => (selection.selecting ? selection.toggle(track.id) : void play(sortedTracks, track.id, playlistSource))}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : playbackClick(() => void play(sortedTracks, track.id, playlistSource), 'button')}
                     aria-label={`${selection.selecting ? '选择' : '播放'} ${track.title}`}
                     aria-pressed={selection.selecting ? selection.ids.has(track.id) : undefined}
                   >
@@ -399,10 +401,7 @@ export function LibraryView({
                     aria-current={currentId === track.id ? 'true' : undefined}
                     aria-disabled={(!selection.selecting && unavailable) || undefined}
                     tabIndex={selection.selecting || unavailable ? undefined : 0}
-                    onClick={() => {
-                      if (selection.selecting) selection.toggle(track.id)
-                      else if (!unavailable) void play(sortedTracks, track.id, playlistSource)
-                    }}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : unavailable ? undefined : playbackClick(() => void play(sortedTracks, track.id, playlistSource))}
                     onKeyDown={event => {
                       if (!unavailable && !selection.selecting && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()

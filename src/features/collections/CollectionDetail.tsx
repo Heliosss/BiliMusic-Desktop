@@ -28,7 +28,7 @@ import {SeasonSections, useSeasonSection} from '../../shared/SeasonSections'
 import {formatDuration} from '../../shared/time'
 import {MobilePartsContent} from '../library/MobilePartsContent'
 import {VideoPartsList} from '../library/VideoPartsList'
-import {prepareListPlayback} from '../player/listPlayback'
+import {collectionPlayAction, prepareListPlayback} from '../player/listPlayback'
 import {offlineEntries} from '../player/offlinePlayback'
 import {playbackIntent, resolveSeasonEntry, seasonPlaybackQueue, usePlayerStore} from '../player/playerStore'
 import {CollectionBookmark} from './CollectionBookmark'
@@ -135,20 +135,23 @@ function StandardCollectionDetail({
   }, [detail, sections, selectedSection, detailSort.rule, detailSort.dates, detailSort.playCounts])
   const queueSource = {kind: reference ? ('season' as const) : ('video' as const), title: detail?.title || item.title, collectionRef: item.bvid, visibilityManaged: Boolean(visibilityScope)}
   const unit = reference ? '个视频' : '个分 P'
-  const keyword = (searchQuery ?? filter).toLowerCase()
+  const keyword = (searchQuery ?? filter).trim().toLowerCase()
   const visibleTracks = tracks.filter(track => track.title.toLowerCase().includes(keyword) || Boolean(reference && track.videoTitle?.toLowerCase().includes(keyword)))
   const checkpoint = eligible ? progress.data : undefined
   const canPlay = (track: Track) => !isHidden(track) && offlineEntries(track, offline).some(part => !isHidden(part))
   const mayResume = (point: CollectionProgress) => resumePlaybackTracks.some(track => track.source.bvid === point.bvid && (track.source.cid === point.cid || track.resolveParts)) && resumePlaybackTracks.some(canPlay)
-  const canResume = checkpoint && mayResume(checkpoint)
+  const matchingIds = keyword ? new Set(visibleTracks.map(track => (reference ? track.source.bvid : track.id))) : undefined
+  const primaryTracks = matchingIds ? playbackTracks.filter(track => matchingIds.has(reference ? track.source.bvid : track.id)) : playbackTracks
+  const primary = collectionPlayAction(primaryTracks, checkpoint, keyword, canPlay)
   const resumeTime = checkpoint?.positionMs ? formatDuration(Math.floor(checkpoint.positionMs / 1000)) : ''
   const resumeSuffix = resumeTime ? ` · ${resumeTime}` : ''
   const playable = (rows: Track[]) => [...new Map(rows.flatMap(track => (isHidden(track) ? [] : offlineEntries(track, offline).filter(part => !isHidden(part)))).map(track => [track.id, track])).values()]
   const playAll = () => {
-    const queue = fallback ? playable(playbackTracks) : playbackTracks
-    if (queue.length) void player.playFromList(queue, queue[0].id, queueSource)
+    const queue = fallback ? playable(primaryTracks) : primaryTracks
+    const first = queue.find(canPlay)
+    if (first) void player.playFromList(queue, first.id, queueSource, 0)
   }
-  const resumeLabel = resuming ? '正在读取选集' : `继续上次播放${resumeSuffix}`
+  const playTitle = primary.resume ? `继续播放${resumeSuffix}` : primary.label
   const resume = async (point: CollectionProgress) => {
     if (resuming || !active) return
     if (!mayResume(point)) {
@@ -266,18 +269,10 @@ function StandardCollectionDetail({
         probeVideoPages={false}
         toolbar={{
           primary: (
-            <>
-              <button className="collection-primary" aria-label="播放全部" title="播放全部" disabled={!playbackTracks.some(canPlay)} onClick={playAll}>
-                <Play size={15} />
-                播放全部
-              </button>
-              {canResume && (
-                <button className="collection-resume" disabled={resuming} aria-busy={resuming} aria-label={resumeLabel} title={resumeLabel} onClick={() => void resume(checkpoint)}>
-                  {resuming ? <LoaderCircle size={15} className="spin" /> : <History size={15} />}
-                  <span>续播</span>
-                </button>
-              )}
-            </>
+            <button className="collection-primary" aria-label={playTitle} title={playTitle} disabled={primary.disabled || resuming} aria-busy={resuming} onClick={() => (primary.resume ? void resume(primary.resume) : playAll())}>
+              {resuming ? <LoaderCircle size={15} className="spin" /> : <Play size={15} />}
+              {primary.label}
+            </button>
           ),
           actions: (
             <>
@@ -303,6 +298,19 @@ function StandardCollectionDetail({
                   contextPosition={context}
                   additionalActions={close => (
                     <>
+                      {primary.resume && (
+                        <button
+                          role="menuitem"
+                          disabled={resuming}
+                          onClick={() => {
+                            close()
+                            playAll()
+                          }}
+                        >
+                          <History size={16} />
+                          从头播放
+                        </button>
+                      )}
                       <button
                         role="menuitem"
                         disabled={!playbackTracks.some(canPlay)}

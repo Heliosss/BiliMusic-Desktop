@@ -1,3 +1,4 @@
+import {playbackClick} from '../../shared/playbackClick'
 import {useSyncExternalStore, useState, useCallback, useEffect, useMemo, useRef, type ReactNode} from 'react'
 import type {StandardNode, ContentEntry} from '../../../packages/plugin-sdk/sdk.mjs'
 import {WindowedRows} from '../../shared/WindowedRows'
@@ -90,8 +91,8 @@ function picker(page: StandardPage, snapshot: Snapshot, entry: ContentEntry, clo
   }
 }
 
-type RowProps = {hasMenu: boolean; owner: StandardPage['owner']; item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
-function Song({hasMenu, owner, item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
+type RowProps = {hostPlayback: boolean; hasMenu: boolean; owner: StandardPage['owner']; item: ContentEntry; rank?: number; cover: ReactNode; expanded: boolean; selected: boolean; bound: boolean; play: () => void; select?: () => void; toggle: () => void}
+function Song({hostPlayback, hasMenu, owner, item, rank, cover, expanded, selected, bound, play, select, toggle}: Readonly<RowProps>) {
   const names = item.artists ?? []
   const artists = names.slice(0, 3).join(' / ') + (names.length > 3 ? ' 等' : '')
   const credit = expanded ? (item.artistCredit ?? names.join(' / ')) : artists
@@ -101,7 +102,7 @@ function Song({hasMenu, owner, item, rank, cover, expanded, selected, bound, pla
     <>
       <div className={css.song} data-material-role="row" data-place={rank} data-directory={item.directory ? true : undefined} data-open={expanded || undefined}>
         {rank !== undefined && <span className={css.rank}>{rank}</span>}
-        <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={play} aria-current={selected || undefined}>
+        <button className={'ui-btn ui-btn-ghost ' + css.primary} type="button" data-focus={key} data-row-primary="" onClick={hostPlayback && (item.playback || bound) && !item.directory ? playbackClick(play, '.' + css.cover) : play} aria-current={selected || undefined}>
           {cover}
           <span className={css.copy} data-expanded={expanded || undefined}>
             <strong>{item.title}</strong>
@@ -146,8 +147,10 @@ export function ContentList(props: Readonly<Props>) {
     )
   function row(item: ContentEntry, rank?: number) {
     const key = item.sourceEntryId
+    const hostPlayback = 'directory' in page.declaration || !page.runtime.tree.row(id)?.actions.press
     return (
       <Song
+        hostPlayback={hostPlayback && page.canPlay}
         item={item}
         owner={page.owner}
         rank={rank}
@@ -159,7 +162,7 @@ export function ContentList(props: Readonly<Props>) {
         play={() => {
           page.remember('selected', key)
           setSelected(key)
-          if (('directory' in page.declaration || !page.runtime.tree.row(id)?.actions.press) && page.play(state!, key)) return
+          if (hostPlayback && page.play(state!, key)) return
           void page.event(id, 'press', key, key)
         }}
         select={page.canSelect && !item.directory ? () => setEditing(item) : undefined}

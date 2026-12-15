@@ -90,7 +90,8 @@ test('delete waits for the local settings check and offers retry if it fails', (
 })
 
 test('delete has one action and states the configured sync scope', () => {
-  const local = panel({state: 'ready', canSync: false})
+  const local = panel({state: 'ready', canSync: false}, {count: 1, trackTitle: '海边的风'})
+  assert.match(local, /删除《海边的风》的播放记录/)
   assert.match(local, /仅删除本机播放记录/)
   assert.equal([...local.matchAll(/>删除</g)].length, 1)
   const synced = panel({state: 'ready', canSync: true})
@@ -101,4 +102,44 @@ test('delete has one action and states the configured sync scope', () => {
 test('a failed delete keeps the dialog open with the command error', () => {
   const html = panel({state: 'ready', canSync: true}, {error: '账号已切换，请重试'})
   assert.match(html, /role="alert"[^>]*>账号已切换，请重试/)
+})
+
+test('desktop song text needs a double click, covers and accessible activations play immediately', async () => {
+  const original = globalThis.document
+  const dataset = {layout: 'desktop'}
+  globalThis.document = {documentElement: {dataset}}
+  try {
+    const {outputFiles} = await build({
+      entryPoints: ['src/shared/playbackClick.ts'],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      plugins: [
+        {
+          name: 'desktop',
+          setup(builder) {
+            builder.onResolve({filter: /services\/platform$/}, () => ({path: 'desktop', namespace: 'mock'}))
+            builder.onLoad({filter: /.*/, namespace: 'mock'}, () => ({contents: 'export const isMobile=false'}))
+          }
+        }
+      ]
+    })
+    const {playbackClick} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
+    let plays = 0
+    const click = playbackClick(() => plays++, '.cover')
+    const tap = (detail, cover = false) => click({detail, target: {closest: () => cover}})
+    tap(1)
+    assert.equal(plays, 0)
+    tap(2)
+    assert.equal(plays, 1)
+    tap(1, true)
+    tap(2, true)
+    assert.equal(plays, 2)
+    tap(0)
+    dataset.layout = 'large'
+    tap(1)
+    assert.equal(plays, 4)
+  } finally {
+    globalThis.document = original
+  }
 })

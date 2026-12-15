@@ -320,7 +320,10 @@
 :root[data-layout="mobile"] .content-stage { position:relative;overflow:hidden;overflow:clip; }
 .stage-back-preview { position:absolute;inset:0;isolation:isolate;visibility:hidden;pointer-events:none; }
 .content-stage[data-navigation-drag] > .stage-back-preview { visibility:visible; }
-.content-stage[data-navigation-drag] > .stage-route-frame { position:relative;z-index:1;background:var(--base); }
+.content-stage[data-navigation-drag] > .stage-route-frame { position:relative;z-index:1; }
+@supports not (clip-path:inset(0)) {
+  .content-stage[data-navigation-drag] > .stage-route-frame { background:var(--base); }
+}
 .content-stage[data-navigation-drag] .stage-scroll { scrollbar-width:none; }
 @media (prefers-reduced-motion:no-preference) {
   .content-stage[data-navigation-drag] { transform:none; }
