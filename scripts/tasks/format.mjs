@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process'
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
-import {root} from './run.mjs'
+import {forwardedArgs, root} from './run.mjs'
 
 const patterns = [
   'src/**/*.{ts,tsx}',
@@ -22,7 +22,8 @@ const patterns = [
 if (existsSync(join(root, 'packages/plugin-platform'))) {
   patterns.push('packages/plugin-platform/**/*.{ts,mts,mjs,js}', '!packages/plugin-platform/src/generated/*.ts')
 }
-const args = [...(process.argv.includes('--check') ? ['--check'] : []), ...patterns]
+const forwarded = forwardedArgs(2).filter(arg => arg !== '--check')
+const args = [...(process.argv.includes('--check') ? ['--check'] : []), ...patterns, ...forwarded]
 const result = spawnSync(process.execPath, [join(root, 'node_modules', 'oxfmt', 'bin', 'oxfmt'), ...args], {
   cwd: root,
   stdio: 'inherit'

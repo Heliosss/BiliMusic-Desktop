@@ -4,8 +4,30 @@ import {fileURLToPath} from 'node:url'
 
 export const root = fileURLToPath(new URL('../..', import.meta.url))
 
-export function runCommand(command) {
-  const result = spawnSync(command, {cwd: root, shell: true, stdio: 'inherit'})
+/** Arguments after the task name, forwarded to the task's final command. */
+export function forwardedArgs(from = 3) {
+  return process.argv.slice(from)
+}
+
+function quoteArgument(value) {
+  if (/^[A-Za-z0-9_./:@=+,~-]+$/.test(value)) return value
+  if (process.platform === 'win32') {
+    let escaped = value.replaceAll('"', '\\"')
+    if (escaped.endsWith('\\')) escaped += '\\'
+    return `"${escaped}"`
+  }
+  const escaped = value.replaceAll("'", "'\\''")
+  return `'${escaped}'`
+}
+
+export function appendArgs(command, args) {
+  if (args.length === 0) return command
+  const forwarded = args.map(quoteArgument).join(' ')
+  return `${command} ${forwarded}`
+}
+
+export function runCommand(command, args = []) {
+  const result = spawnSync(appendArgs(command, args), {cwd: root, shell: true, stdio: 'inherit'})
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
@@ -19,9 +41,12 @@ export function runBin(name, args = []) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
-export function runSteps(steps) {
-  for (const step of steps) {
-    if (Array.isArray(step)) runBin(step[0], step.slice(1))
-    else runCommand(step)
-  }
+export function runSteps(steps, args = []) {
+  steps.forEach((step, index) => {
+    // Trailing CLI arguments only apply to the command the task actually runs,
+    // never to prerequisite build steps.
+    const stepArgs = index === steps.length - 1 ? args : []
+    if (Array.isArray(step)) runBin(step[0], [...step.slice(1), ...stepArgs])
+    else runCommand(step, stepArgs)
+  })
 }
