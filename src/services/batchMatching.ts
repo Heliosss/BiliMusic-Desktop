@@ -1,4 +1,3 @@
-import {invoke} from '@tauri-apps/api/core'
 import type {Track} from '../domain/track'
 import type {CatalogCandidate, MetadataPatch} from '../domain/library'
 import type {LyricCandidate} from '../domain/lyrics'
@@ -7,6 +6,7 @@ import {songTitleIdentity, songTextIdentity} from '../domain/songIdentity'
 import {accountEpoch} from './accountScope'
 import {getStoredLyrics, searchLyrics, searchMetadataCatalog, toTrackInput} from './desktopApi'
 import {chooseAutomaticLyrics} from '../domain/automaticLyrics'
+import {commitAutomaticMatch, preflightAutomaticMatch, prepareAutomaticMatch} from './trackMetadataCommands'
 
 export type BatchMatchProgress = {done: number; total: number; matched: number; skipped: number; failed: number; protected: number; unmatched: number; conflicts: number}
 /** Metadata is derived from the selected lyric's identity. Catalog results may
@@ -26,7 +26,7 @@ export async function metadataForLyric(lyric: LyricCandidate): Promise<MetadataP
 export type BatchMatchPreflight = {total: number; legacy: number; protected: number}
 
 export function batchMatchPreflight(trackIds: string[]): Promise<BatchMatchPreflight> {
-  return trackIds.length ? invoke<BatchMatchPreflight>('batch_match_preflight', {trackIds: [...new Set(trackIds)]}) : Promise.resolve({total: 0, legacy: 0, protected: 0})
+  return trackIds.length ? preflightAutomaticMatch(trackIds) : Promise.resolve({total: 0, legacy: 0, protected: 0})
 }
 
 type MatchJob = {folderId: number; runId: string; bvid: string; session: string}
@@ -34,12 +34,7 @@ type MatchResult = {outcome: 'matched'; track: Track} | {outcome: 'protected' | 
 
 export async function matchBatchTrack(track: Track, check: () => void, {allowNewTracks = false, overwriteLegacy = false, forceOverwrite = false, job, signal}: {allowNewTracks?: boolean; overwriteLegacy?: boolean; forceOverwrite?: boolean; job?: MatchJob; signal?: AbortSignal} = {}): Promise<MatchResult> {
   check()
-  const before = await invoke<{session: string; lyricToken: string | null; pairVersion: string; protected: boolean; trackExists?: boolean}>('batch_match_prepare', {
-    trackId: track.id,
-    overwriteLegacy,
-    forceOverwrite,
-    ...(allowNewTracks && {allowMissing: true})
-  })
+  const before = await prepareAutomaticMatch(track.id, {allowMissing: allowNewTracks, overwriteLegacy, forceOverwrite})
   check()
   if (job && job.session !== before.session) throw new DOMException('账号已切换', 'AbortError')
   if (before.protected) return {outcome: 'protected'}
@@ -49,19 +44,17 @@ export async function matchBatchTrack(track: Track, check: () => void, {allowNew
   if (!lyric) return result.warning ? {outcome: 'failed', reason: result.warning} : {outcome: 'unmatched'}
   const metadata = await metadataForLyric(lyric)
   check()
-  const saved = await invoke<boolean>('batch_match_commit_v2', {
-    request: {
-      trackId: track.id,
-      expectedSession: before.session,
-      expectedLyricToken: before.lyricToken,
-      expectedPairVersion: before.pairVersion,
-      overwriteLegacy,
-      forceOverwrite,
-      metadata,
-      lyrics: {provider: lyric.provider, providerLyricId: String(lyric.id), rawText: lyric.syncedLyrics || lyric.plainLyrics || '', parsedJson: JSON.stringify(candidateLines(lyric))},
-      ...(allowNewTracks && before.trackExists === false && {newTrack: toTrackInput(track)}),
-      ...(job && {job: {folderId: job.folderId, runId: job.runId, bvid: job.bvid}})
-    }
+  const saved = await commitAutomaticMatch({
+    trackId: track.id,
+    expectedSession: before.session,
+    expectedLyricToken: before.lyricToken,
+    expectedPairVersion: before.pairVersion,
+    overwriteLegacy,
+    forceOverwrite,
+    metadata,
+    lyrics: {provider: lyric.provider, providerLyricId: String(lyric.id), rawText: lyric.syncedLyrics || lyric.plainLyrics || '', parsedJson: JSON.stringify(candidateLines(lyric))},
+    ...(allowNewTracks && before.trackExists === false && {newTrack: toTrackInput(track)}),
+    ...(job && {job: {folderId: job.folderId, runId: job.runId, bvid: job.bvid}})
   })
   check()
   if (!saved) return {outcome: 'conflict'}
