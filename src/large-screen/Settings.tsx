@@ -26,6 +26,7 @@ import {FeedbackSettings} from '../features/settings/FeedbackSettings'
 import {UpdateSettings} from '../features/settings/UpdateSettings'
 import {ResumeSettings} from '../features/settings/ResumeSettings'
 import {PlaybackCacheSettings} from '../features/settings/PlaybackCacheSettings'
+import {StorageOverviewSettings} from '../features/settings/StorageOverviewSettings'
 import {SyncSettings} from '../features/sync/SyncSettings'
 import {useSyncAttention} from '../services/syncAttention'
 import {LargeDialog} from './LargeDialog'
@@ -80,6 +81,9 @@ export function LargeSettings({onOpenExtensions, onOpenPluginSettings, loginRequ
         </summary>
         <PlaybackCacheSettings embedded />
       </details>
+      <div className="large-settings-common">
+        <StorageOverviewSettings />
+      </div>
       <section className="large-setting-section large-surface">
         <h2>外观与显示</h2>
         <ThemeSettings large />

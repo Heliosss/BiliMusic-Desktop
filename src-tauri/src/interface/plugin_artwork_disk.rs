@@ -1,6 +1,9 @@
 //! Public CDN image bytes only. One bounded worker keeps SQLite off the UI
 //! thread. Dropping or saturating this cache must not block image delivery.
-use super::{CACHE_TTL, ImageKey, MIB, Partition, inspect};
+use super::{CACHE_TTL, ImageKey, Partition, inspect};
+use crate::infrastructure::storage_governance::{
+    ARTWORK_CACHE_LIMIT_BYTES, plugin_artwork_cache_path,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     path::PathBuf,
@@ -11,7 +14,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::oneshot;
-const DISK_BYTES: usize = 64 * MIB;
+const DISK_BYTES: usize = ARTWORK_CACHE_LIMIT_BYTES as usize;
 const MAX_ENTRIES: usize = 2048;
 enum Job {
     Read(ImageKey, oneshot::Sender<Option<Vec<u8>>>),
@@ -30,7 +33,7 @@ impl MediaDisk {
                     if std::fs::create_dir_all(&dir).is_err() {
                         return;
                     }
-                    let Ok(mut db) = Connection::open(dir.join("plugin-artwork-v1.sqlite")) else {
+                    let Ok(mut db) = Connection::open(plugin_artwork_cache_path(&dir)) else {
                         return;
                     };
                     if init(&db).is_err() {

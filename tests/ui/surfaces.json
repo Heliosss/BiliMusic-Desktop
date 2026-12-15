@@ -862,6 +862,7 @@
       "src/features/settings/SettingsView.tsx": "component",
       "src/features/settings/ShortcutSettings.tsx": "component",
       "src/features/settings/SongRecognitionSettings.tsx": "component",
+      "src/features/settings/StorageOverviewSettings.tsx": "component",
       "src/features/settings/SystemTitleLyricsSettings.tsx": "component",
       "src/features/settings/TextSizeSettings.tsx": "component",
       "src/features/settings/ListDividerSettings.tsx": "component",
@@ -875,6 +876,7 @@
       "src/features/settings/local-data.css": "styles",
       "src/features/settings/plugin-blob-settings.css": "styles",
       "src/features/settings/plugin-settings.css": "styles",
+      "src/features/settings/storage-overview-settings.css": "styles",
       "src/features/settings/text-size-settings.css": "styles",
       "src/features/settings/update-settings.css": "styles"
     },

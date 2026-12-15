@@ -23,3 +23,4 @@ pub mod flac_export;
 pub mod update_install;
 
 pub mod playback_queue;
+pub(crate) mod storage_governance;

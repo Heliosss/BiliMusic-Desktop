@@ -142,6 +142,7 @@ pub fn run() {
             ));
             app.manage(sync::SyncState::default());
             app.manage(media_proxy);
+            app.manage(infrastructure::storage_governance::StorageState::default());
             app.manage(bilibili);
             app.manage(LrclibProvider::new()?);
             app.manage(infrastructure::offline_media::OfflineMedia::default());
@@ -211,6 +212,7 @@ pub fn run() {
             interface::playback_cache::offline_playable_tracks,
             interface::playback_cache::playback_cache_limit,
             interface::playback_cache::playback_cache_clear,
+            interface::storage::storage_overview,
             #[cfg(desktop)]
             desktop_media::desktop_media_update,
             #[cfg(desktop)]

@@ -132,7 +132,7 @@ test('private cache reads cannot introduce unscoped literal query keys', async (
     {readdir, readFile} = await import('node:fs/promises')
   // Recommendations, anonymous hot-search charts and device-scoped playback and
   // plugin storage are independent of the active Bilibili profile.
-  const publicKeys = new Set(['video-detail', 'video-danmaku', 'creator-profile', 'creator-search', 'collection-parts', 'search-suggestions', 'playback-cache', 'plugin-blob-overview', 'plugin-blob-location', 'recommendations', 'music-hot-search'])
+  const publicKeys = new Set(['video-detail', 'video-danmaku', 'creator-profile', 'creator-search', 'collection-parts', 'search-suggestions', 'playback-cache', 'plugin-blob-overview', 'plugin-blob-location', 'storage-overview', 'recommendations', 'music-hot-search'])
   async function walk(dir) {
     for (const e of await readdir(dir, {withFileTypes: true})) {
       const file = `${dir}/${e.name}`

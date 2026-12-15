@@ -129,6 +129,11 @@ export const commands = {
 	playbackCacheClear: (options?: InvokeOptions) => __TAURI_INVOKE<CacheStatus>("playback_cache_clear", undefined, options),
 	playbackCacheLimit: (megabytes: number, options?: InvokeOptions) => __TAURI_INVOKE<CacheStatus>("playback_cache_limit", { megabytes }, options),
 	playbackCacheStatus: (options?: InvokeOptions) => __TAURI_INVOKE<CacheStatus>("playback_cache_status", undefined, options),
+	/**
+	 *  Read-only view of local disk space and the app-managed storage consumers.
+	 *  Phase 0 only reports: nothing is deleted and no write policy changes.
+	 */
+	storageOverview: (options?: InvokeOptions) => __TAURI_INVOKE<StorageOverview_Serialize>("storage_overview", undefined, options),
 	externalPlaylistRead: (input: string, options?: InvokeOptions) => __TAURI_INVOKE<ExternalPlaylist_Serialize>("external_playlist_read", { input }, options),
 	playlistImportArchive: (expectedScope: string, expectedAccountSession: string | null, playlistId: string, document: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("playlist_import_archive", { expectedScope, expectedAccountSession, playlistId, document }, options),
 	playlistImportCommit: (expectedScope: string, expectedAccountSession: string | null, playlistId: string, name: string, entries: ImportEntry_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<PlaylistRecord_Serialize>("playlist_import_commit", { expectedScope, expectedAccountSession, playlistId, name, entries }, options),
@@ -3023,11 +3028,50 @@ export type SourceTitleContext_Serialize = {
 
 export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-skeleton" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";
 
+export type StorageConsumer = StorageConsumer_Serialize | StorageConsumer_Deserialize;
+
+export type StorageConsumer_Deserialize = {
+	id: string,
+	bytes: number,
+	limitBytes?: number | null,
+	reclaimable: boolean,
+	volumeIds: string[],
+	errorKind?: StorageErrorKind | null,
+};
+
+export type StorageConsumer_Serialize = {
+	id: string,
+	bytes: number,
+	limitBytes: number | null,
+	reclaimable: boolean,
+	volumeIds: string[],
+	errorKind: StorageErrorKind | null,
+};
+
+/**  Why a storage operation failed, kept distinct from plugin logical quotas. */
+export type StorageErrorKind = "disk_full" | "quota_exceeded" | "permission_denied" | "path_unavailable" | "other";
+
+export type StorageLevel = "ok" | "warning" | "danger";
+
 export type StorageOperation = StorageOperation_Serialize | StorageOperation_Deserialize;
 
 export type StorageOperation_Deserialize = { kind: "get"; keys: string[] } | { kind: "scan"; prefix: string; cursor?: string | null } | { kind: "commit"; patch: StoragePatch_Deserialize };
 
 export type StorageOperation_Serialize = { kind: "get"; keys: string[] } | { kind: "scan"; prefix: string; cursor: string | null } | { kind: "commit"; patch: StoragePatch_Serialize };
+
+export type StorageOverview = StorageOverview_Serialize | StorageOverview_Deserialize;
+
+export type StorageOverview_Deserialize = {
+	volumes: StorageVolume_Deserialize[],
+	consumers: StorageConsumer_Deserialize[],
+	totalBytes: number,
+};
+
+export type StorageOverview_Serialize = {
+	volumes: StorageVolume_Serialize[],
+	consumers: StorageConsumer_Serialize[],
+	totalBytes: number,
+};
 
 export type StoragePatch = StoragePatch_Serialize | StoragePatch_Deserialize;
 
@@ -3046,6 +3090,24 @@ export type StoragePatch_Serialize = {
 export type StorageRow = {
 	value: Value,
 	revision: string,
+};
+
+export type StorageVolume = StorageVolume_Serialize | StorageVolume_Deserialize;
+
+export type StorageVolume_Deserialize = {
+	id: string,
+	totalBytes?: number | null,
+	availableBytes?: number | null,
+	state: StorageLevel,
+	errorKind?: StorageErrorKind | null,
+};
+
+export type StorageVolume_Serialize = {
+	id: string,
+	totalBytes: number | null,
+	availableBytes: number | null,
+	state: StorageLevel,
+	errorKind: StorageErrorKind | null,
 };
 
 export type StoredLyrics = {

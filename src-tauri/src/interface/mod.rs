@@ -32,6 +32,7 @@ mod plugin_statistics;
 pub mod plugin_storage;
 pub mod plugin_tools;
 pub mod plugins;
+pub mod storage;
 
 pub mod recommendation;
 pub mod track_enrichment;
