@@ -2,12 +2,21 @@ import {useEffect, useState, type CSSProperties} from 'react'
 import {LoaderCircle} from '../../shared/icons'
 import {FloatingLyricsColors} from '../lyrics/FloatingLyricsColors'
 import {FloatingLyricMarquee} from '../lyrics/FloatingLyricMarquee'
+import {FloatingCenteredLines} from '../lyrics/FloatingCenteredLines'
 import {SettingsDisclosure} from './SettingsDisclosure'
 import {floatingLanguages, useFloatingPreferences} from '../../services/floatingLyricsPreferences'
 import {floatingCapability, setFloatingLyrics, useFloatingLyrics, type FloatingCapability} from '../../services/floatingLyrics'
 import {isMobile, isOHOS, isAndroid} from '../../services/platform'
 import {commandErrorMessage} from '../../services/desktopApi'
 
+// Centered original preview uses several short sentences so packing and true centering are visible.
+const previewFlowLines = [
+  {timeMs: 0, text: '起风了'},
+  {timeMs: 1200, text: '听'},
+  {timeMs: 1800, text: '风的声音'},
+  {timeMs: 2400, text: '向前走'},
+  {timeMs: 3000, text: '慢慢听'}
+]
 function previewLine(language: string) {
   if (language === 'bilingual') return 'The wind rises'
   return language === 'translation' ? 'Listen closely' : '慢慢听'
@@ -56,22 +65,33 @@ export function FloatingLyricsSettings() {
             <div className="floating-settings-row">
               <div className="floating-settings-preview" aria-label="悬浮歌词样式预览" style={{'--preview-active': activeColor, '--preview-inactive': inactiveColor, '--preview-font-size': `${fontSize}px`} as CSSProperties}>
                 <small>样式预览</small>
-                <div className="floating-preview-lines">
-                  <FloatingLyricMarquee identity="preview-first" active={false} timeMs={0} centerSlot={alignment === 'center' ? 0 : undefined}>
-                    <p>
-                      {language === 'translation' ? (
-                        'The wind rises'
-                      ) : (
-                        <>
-                          <span>起风</span>了
-                        </>
-                      )}
-                    </p>
-                  </FloatingLyricMarquee>
-                  <FloatingLyricMarquee identity="preview-next" active={false} timeMs={0} centerSlot={alignment === 'center' ? 1 : undefined}>
-                    <p>{previewLine(language)}</p>
-                  </FloatingLyricMarquee>
-                </div>
+                {alignment === 'center' && language === 'original' ? (
+                  <FloatingCenteredLines
+                    lines={previewFlowLines}
+                    timeMs={1300}
+                    fontSize={fontSize}
+                    identityPrefix="preview-flow"
+                    className="floating-lyric-lines floating-preview-lines"
+                    style={{'--floating-font-size': `${fontSize}px`, '--floating-active': activeColor, '--floating-inactive': inactiveColor} as CSSProperties}
+                  />
+                ) : (
+                  <div className="floating-preview-lines">
+                    <FloatingLyricMarquee identity="preview-first" active={false} timeMs={0} centerSlot={alignment === 'center' ? 0 : undefined}>
+                      <p>
+                        {language === 'translation' ? (
+                          'The wind rises'
+                        ) : (
+                          <>
+                            <span>起风</span>了
+                          </>
+                        )}
+                      </p>
+                    </FloatingLyricMarquee>
+                    <FloatingLyricMarquee identity="preview-next" active={false} timeMs={0} centerSlot={alignment === 'center' ? 1 : undefined}>
+                      <p>{previewLine(language)}</p>
+                    </FloatingLyricMarquee>
+                  </div>
+                )}
               </div>
               {colorSupported && (
                 <div className="floating-palette-setting">

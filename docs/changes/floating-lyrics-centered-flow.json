@@ -1,0 +1,17 @@
+{
+  "pr": 218,
+  "kind": "changed",
+  "platforms": [
+    "mac",
+    "mac-intel",
+    "windows",
+    "windows-arm64",
+    "linux-x64-deb",
+    "linux-x64-appimage",
+    "linux-arm64-deb",
+    "linux-arm64-appimage",
+    "android"
+  ],
+  "summary": "悬浮歌词「居中」改为真正的逐行居中：连续的短句在同一行内尽量排满后换行，长句继续整行滚动。",
+  "detail": "Android 原生悬浮歌词、桌面悬浮歌词和设置页预览同步更新；已经唱过的短句保持在同行内并继续使用已唱高亮色；「两端」、译文和双语模式保持原有行为。"
+}
