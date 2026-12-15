@@ -1,5 +1,5 @@
 import {requireRandomUuid} from '../../shared/randomUuid'
-import {readyTracks, type EntryQueue} from '../../domain/playbackQueue'
+import {configureQueueIdGenerator, readyTracks, type EntryQueue} from '../../domain/playbackQueue'
 import {EntryPlayer} from './entryPlayer'
 import type {CreatorVideoOrder} from '../../domain/bilibili'
 import {nextRequestedId, type PlayNextEntry} from '../../domain/playNext'
@@ -38,12 +38,15 @@ import {automaticResumePolicy, automaticResumePosition, isCollectionPlayback, no
 import {preparePlaybackStart} from './playbackStart'
 import {moveQueueTracks, reorderQueueTracks, type QueueReorderScope} from './queueGroups'
 import {replaceSeasonEntry} from './seasonQueue'
+import {buildListPlayback, type BuiltListPlayback, type ListPlaybackInput} from './listPlayback'
 import {isExpiredPlaybackSource, isConnectionError} from '../../services/userErrors'
 import {playbackDiagnosticStep, playbackIssue, type PlaybackIssue} from './playbackIssue'
 import {demoTracks} from '../library/demoTracks'
 import {createDesktopSleepTimer, noSleep, type SleepState} from './desktopSleepTimer'
 import {isDetachedServiceStopped} from './contracts'
 import {createPlaybackHandoff, type PlaybackWatermark} from './playbackHandoff'
+
+configureQueueIdGenerator(requireRandomUuid)
 
 export type PlaybackStatus = 'idle' | 'resolving' | 'buffering' | 'playing' | 'paused' | 'error'
 export const playbackRates = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
@@ -98,6 +101,8 @@ export type PlayerState = {
   play: (track: Track, startAt?: number, refreshing?: boolean, checkpointAt?: number, originPlayback?: boolean, expired?: ReadonlySet<string>) => Promise<void>
   playAll: (tracks: Track[], source?: QueueSource) => Promise<void>
   playFromList: (tracks: Track[], trackId: string, source?: QueueSource, startAt?: number, resumeCheckpoint?: boolean) => Promise<void>
+  applyListPlayback: (input: ListPlaybackInput) => Promise<BuiltListPlayback | null>
+  replaceQueue: (input: Omit<ListPlaybackInput, 'mode'>) => Promise<BuiltListPlayback | null>
   enqueue: (tracks: Track[]) => void
   playNext: (tracks: Track[]) => void
   removeFromQueue: (id: string) => void
@@ -688,6 +693,156 @@ function playerAudio() {
   return audio
 }
 
+type ListPlaybackModeValue = NonNullable<ListPlaybackInput['mode']>
+type VisibilityRules = ReturnType<typeof useContentVisibility.getState>['rules']
+type PlayerStoreAccess = {
+  set: (partial: Partial<PlayerState>) => void
+  get: () => PlayerState
+}
+
+// Two selections can wait on the same library load before either installs a queue.
+let selectionRevision = 0
+type PlaybackIntentStamp = {selection: number; epoch: number; sleep: number; queue: number; play: number}
+
+function beginPlaybackSelection(): PlaybackIntentStamp {
+  return {selection: ++selectionRevision, epoch: accountEpoch(), sleep: sleepPauseRevision, queue: queueIntent, play: playRequest}
+}
+
+function playbackIntentStillValid(initial: PlaybackIntentStamp, requirePlayRequest: boolean) {
+  return !accountResetting && initial.selection === selectionRevision && initial.epoch === accountEpoch() && initial.sleep === sleepPauseRevision && initial.queue === queueIntent && (!requirePlayRequest || initial.play === playRequest)
+}
+
+async function listPlaybackReady(mode: ListPlaybackModeValue, initial: PlaybackIntentStamp): Promise<boolean> {
+  if (accountResetting) return false
+  if (mode === 'play' && !isMobile && desktopSleep.check()) return false
+  const requirePlayRequest = mode === 'play'
+  if (!useContentVisibility.getState().session) await ensureVisibility()
+  if (!playbackIntentStillValid(initial, requirePlayRequest)) return false
+  if (!useOfflinePlayback.getState().offline) return true
+  await waitForOfflineLibrary()
+  return playbackIntentStillValid(initial, requirePlayRequest)
+}
+
+function listPlaybackLocalParts(input: ListPlaybackInput, offline: boolean, origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules) {
+  const source = input.localParts ?? (offline ? (track: Track) => offlineEntries(track) : undefined)
+  if (!source) return undefined
+  return (track: Track) => source(track).filter(part => canQueueTrack(part) && entryAllowed(part, origins(track), rules))
+}
+
+function listPlaybackVisibility(origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules, localParts?: (track: Track) => Track[]): NonNullable<ListPlaybackInput['allowed']> {
+  return entry => {
+    if (!entry.track) return true
+    if (localParts) return localParts(entry.track).length > 0
+    return canQueueTrack(entry.track) && entryAllowed(entry.track, origins(entry.track), rules)
+  }
+}
+
+function listPlaybackNeedsOccurrences(built: BuiltListPlayback, input: ListPlaybackInput): boolean {
+  if (built.queue.entries.some(row => !row.track || row.manual || row.sourceId !== undefined)) return true
+  const readyIds = built.queue.entries.flatMap(row => (row.track ? [row.track.id] : []))
+  if (new Set(readyIds).size !== readyIds.length) return true
+  const selection = input.selection
+  if (selection?.kind === 'occurrence' || selection?.kind === 'sourceEntry') return true
+  return selection?.kind === 'track' && (selection.occurrenceIndex ?? 0) > 0
+}
+
+function listPlaybackTargetTrack(built: BuiltListPlayback, localParts?: (track: Track) => Track[]): Track | undefined {
+  const track = built.selectedEntry?.track
+  if (!track) return undefined
+  if (!localParts || !built.selectedTrackId || built.selectedTrackId === track.id) return track
+  return localParts(track).find(part => part.id === built.selectedTrackId) ?? track
+}
+
+function listPlaybackSelectedTrack(built: BuiltListPlayback, queue: Track[], localParts?: (track: Track) => Track[]): Track | undefined {
+  if (!built.selectedTrackId) return undefined
+  const visible = queue.find(track => track.id === built.selectedTrackId)
+  if (visible) return visible
+  const entryTrack = built.selectedEntry?.track
+  if (entryTrack && localParts) {
+    const part = localParts(entryTrack).find(track => track.id === built.selectedTrackId)
+    if (part) return part
+  }
+  return entryTrack
+}
+
+function listPlaybackQueueChanged(oldSource: QueueSource | undefined, source: QueueSource | undefined, oldQueue: Track[], queue: Track[]) {
+  return oldSource?.collectionRef !== source?.collectionRef || oldSource?.playlistKey !== source?.playlistKey || oldSource?.kind !== source?.kind || oldSource?.title !== source?.title || oldQueue.length !== queue.length || oldQueue.some((track, index) => track.id !== queue[index].id)
+}
+
+function listPlaybackKeepPlaying(mode: ListPlaybackModeValue, selected: Track | undefined, current: Track | null, status: PlaybackStatus) {
+  if (mode !== 'play' || !selected || !current) return false
+  return selected.id === current.id && status !== 'error' && (loadedTrackId === current.id || status === 'resolving')
+}
+
+async function continueListPlayback(selected: Track, built: BuiltListPlayback, keepPlaying: boolean, oldSource: QueueSource | undefined, status: PlaybackStatus, source: QueueSource | undefined) {
+  if (!keepPlaying || built.resumeCheckpoint) {
+    await usePlayerStore.getState().play(selected, built.resumeCheckpoint ? undefined : built.startAt, false, built.resumeCheckpoint ? built.startAt : undefined, true)
+    return
+  }
+  switchCollectionContext(source?.collectionRef)
+  if (built.startAt !== undefined && loadedTrackId === selected.id) {
+    if (built.startAt === 0 || oldSource?.collectionRef !== source?.collectionRef) usePlayerStore.getState().seek(built.startAt)
+  }
+  if (status === 'paused') await ensurePlaying(built.startAt === undefined)
+  if (selected.resolveParts) void prepareSeasonQueueEntry(selected).catch(() => undefined)
+}
+
+function replaceQueueCurrent(queue: EntryQueue, activeTrack: Track | null, activeEntryId?: string): string | undefined {
+  if (!activeTrack) return undefined
+  if (activeEntryId && queue.entries.some(row => row.queueEntryId === activeEntryId && row.track?.id === activeTrack.id && !row.hidden)) return activeEntryId
+  return queue.entries.find(row => row.track?.id === activeTrack.id && !row.hidden)?.queueEntryId
+}
+
+async function applyOccurrenceListPlayback(access: PlayerStoreAccess, built: BuiltListPlayback, input: ListPlaybackInput, mode: ListPlaybackModeValue, origins: (track: Track) => VisibilityOrigin[], localParts?: (track: Track) => Track[]) {
+  const active = access.get()
+  const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
+  const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
+  const installedQueue = mode === 'replace-queue' ? {...built.queue, current: replaceQueueCurrent(built.queue, active.current, active.occurrences?.current)} : built.queue
+  ++queueIntent
+  entryPlayer.reset()
+  access.set({
+    playNextEntries: undefined,
+    queueId: built.queue.queueId,
+    occurrences: installedQueue,
+    queue: built.visibleTracks,
+    queueReversed: false,
+    queueSource: input.source && {...input.source},
+    queueBase: readyAll,
+    queueOrigins,
+    shuffleState: undefined
+  })
+  if (mode === 'replace-queue') return
+  const target = listPlaybackTargetTrack(built, localParts)
+  if (!target) return
+  await access.get().play(target, built.resumeCheckpoint ? undefined : built.startAt, false, built.resumeCheckpoint ? built.startAt : undefined, true)
+}
+
+async function applyStandardListPlayback(access: PlayerStoreAccess, built: BuiltListPlayback, input: ListPlaybackInput, mode: ListPlaybackModeValue, origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules, localParts?: (track: Track) => Track[]) {
+  const allTracks = built.queue.entries.flatMap(row => (row.track && !row.sourceHidden ? [row.track] : []))
+  const queueBase = uniqueTracks(allTracks)
+  const queueOrigins = Object.fromEntries(queueBase.map(track => [track.id, origins(track)]))
+  const queue = projectQueue(queueBase, queueOrigins, rules)
+  ++queueIntent
+  entryPlayer.reset()
+  const {current, status, queue: oldQueue, queueSource: oldSource} = access.get()
+  const selected = listPlaybackSelectedTrack(built, queue, localParts)
+  const keepPlaying = listPlaybackKeepPlaying(mode, selected, current, status)
+  const changed = listPlaybackQueueChanged(oldSource, input.source, oldQueue, queue)
+  access.set({
+    playNextEntries: undefined,
+    queueId: built.queue.queueId,
+    occurrences: undefined,
+    queue: current ? queue.map(item => (item.id === current.id ? {...item, ...current, resolveParts: item.resolveParts} : item)) : queue,
+    queueReversed: false,
+    queueSource: input.source && {...input.source},
+    queueBase,
+    queueOrigins,
+    ...(keepPlaying && changed ? {queueFeedback: {serial: ++queueFeedbackSerial, title: input.source?.title}} : {})
+  })
+  if (mode === 'replace-queue' || !selected) return
+  await continueListPlayback(selected, built, keepPlaying, oldSource, status, input.source)
+}
+
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
@@ -713,6 +868,7 @@ export const usePlayerStore = create<PlayerState>()(
       play: async (track, startAt, refreshing = false, checkpointAt, originPlayback = false, expired) => {
         track = withTrackTitle(track)
         if (accountResetting) return
+        const selection = !originPlayback && !refreshing ? ++selectionRevision : undefined
         if (!originPlayback && !refreshing && get().occurrences) {
           entryPlayer.reset()
           set({occurrences: undefined, queueId: requireRandomUuid(), queue: [], queueBase: [], queueSource: undefined, queueOrigins: {}})
@@ -721,11 +877,11 @@ export const usePlayerStore = create<PlayerState>()(
         const visibilityEpoch = accountEpoch(),
           sleepRevision = sleepPauseRevision
         if (!useContentVisibility.getState().session) await ensureVisibility()
-        if (accountResetting || visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision) return
+        if (accountResetting || visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision || (selection !== undefined && selection !== selectionRevision)) return
         const offlineRequest = playRequest
         if (useOfflinePlayback.getState().offline) {
           await waitForOfflineLibrary()
-          if (visibilityEpoch !== accountEpoch() || offlineRequest !== playRequest || sleepRevision !== sleepPauseRevision) return
+          if (visibilityEpoch !== accountEpoch() || offlineRequest !== playRequest || sleepRevision !== sleepPauseRevision || (selection !== undefined && selection !== selectionRevision)) return
           const local = offlineEntries(track).find(part => entryAllowed(part, queueTrackOrigins(get(), track), useContentVisibility.getState().rules))
           if (!local) return
           track = local
@@ -944,14 +1100,12 @@ export const usePlayerStore = create<PlayerState>()(
       playFromList: async (tracks, trackId, queueSource, startAt, resumeCheckpoint = false) => {
         if (accountResetting) return
         if (!isMobile && desktopSleep.check()) return
-        const visibilityEpoch = accountEpoch(),
-          sleepRevision = sleepPauseRevision
+        const initial = beginPlaybackSelection()
         if (!useContentVisibility.getState().session) await ensureVisibility()
-        if (accountResetting || visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision) return
-        const offlineIntent = queueIntent
+        if (!playbackIntentStillValid(initial, true)) return
         if (useOfflinePlayback.getState().offline) {
           await waitForOfflineLibrary()
-          if (visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision || offlineIntent !== queueIntent) return
+          if (!playbackIntentStillValid(initial, true)) return
         }
         const queueBase = uniqueTracks(tracks)
         const origins = (track: Track) => listVisibilityOrigins(track, queueSource)
@@ -997,6 +1151,24 @@ export const usePlayerStore = create<PlayerState>()(
           if (selected.resolveParts) void prepareSeasonQueueEntry(selected).catch(() => undefined)
         }
       },
+      applyListPlayback: async input => {
+        const mode = input.mode ?? 'play'
+        const initial = beginPlaybackSelection()
+        if (!(await listPlaybackReady(mode, initial))) return null
+        if (!playbackIntentStillValid(initial, mode === 'play')) return null
+        const origins = (track: Track) => listVisibilityOrigins(track, input.source)
+        const rules = useContentVisibility.getState().rules
+        const localParts = listPlaybackLocalParts(input, useOfflinePlayback.getState().offline, origins, rules)
+        const built = buildListPlayback({...input, mode, localParts}, listPlaybackVisibility(origins, rules, localParts))
+        if (!built) return null
+        if (listPlaybackNeedsOccurrences(built, input)) {
+          await applyOccurrenceListPlayback({set, get}, built, input, mode, origins, localParts)
+          return built
+        }
+        await applyStandardListPlayback({set, get}, built, input, mode, origins, rules, localParts)
+        return built
+      },
+      replaceQueue: input => get().applyListPlayback({...input, mode: 'replace-queue'}),
       playAll: async (tracks, source) => {
         if (tracks[0]) await get().playFromList(tracks, tracks[0].id, source)
       },

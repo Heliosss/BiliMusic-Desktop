@@ -35,6 +35,7 @@ import {StickyListToolbar} from '../../shared/StickyListToolbar'
 import {SwipeTabPages} from '../../shared/SwipeTabPages'
 import {DownloadsView} from '../downloads/DownloadsView'
 import {usePlayerStore} from '../player/playerStore'
+import {trackListEntry} from '../player/listPlayback'
 import {PlaylistMenu} from './PlaylistEntry'
 import {showTrackMenu} from './trackActionStore'
 import {TrackMenuButton} from './TrackMenuButton'
@@ -94,8 +95,7 @@ export function LibraryView({
 }) {
   const client = useQueryClient()
   const compact = useCompactLayout()
-  const play = usePlayerStore(state => state.playFromList)
-  const playAll = usePlayerStore(state => state.playAll)
+  const applyListPlayback = usePlayerStore(state => state.applyListPlayback)
   const offline = useOfflinePlayback()
   const playNext = usePlayerStore(state => state.playNext)
   const updatePlayerTrack = usePlayerStore(state => state.updateTrack)
@@ -134,7 +134,22 @@ export function LibraryView({
   if (filter.trim()) playLabel = '播放搜索结果'
   else if (resumeTrack) playLabel = '继续播放'
   const playTitle = resumeTrack ? `继续播放 · ${resumeTrack.title}` : playLabel
-  const playVisible = () => (resumeTrack ? play(visibleTracks, resumeTrack.id, playlistSource) : playAll(visibleTracks, playlistSource))
+  const playVisible = () =>
+    applyListPlayback({
+      entries: visibleTracks.map(track => trackListEntry(track)),
+      selection: resumeTrack ? {kind: 'track', trackId: resumeTrack.id} : {kind: 'first'},
+      source: playlistSource
+    })
+  const playSortedTrack = (source: Track) => {
+    const refIndex = sortedTracks.indexOf(source)
+    const index = refIndex >= 0 ? refIndex : sortedTracks.findIndex(item => item.id === source.id)
+    if (index < 0) return Promise.resolve(null)
+    return applyListPlayback({
+      entries: sortedTracks.map(item => trackListEntry(item)),
+      selection: {kind: 'index', index},
+      source: playlistSource
+    })
+  }
   useListReveal(grid, loadingTracks, visibleTracks.length > 0, active)
   const selection = useTrackSelection(visibleTracks)
   useEffect(() => {
@@ -354,7 +369,7 @@ export function LibraryView({
             {(source, index, measure) => {
               const track = favoriteOverrides[source.id] === undefined ? source : {...source, liked: favoriteOverrides[source.id]}
               const unavailable = offlineUnavailable(track, offline)
-              const playTrack = unavailable ? undefined : playbackClick(() => void play(sortedTracks, track.id, playlistSource))
+              const playTrack = unavailable ? undefined : playbackClick(() => void playSortedTrack(source))
               const entry = imported.byTrack.get(track.id)
               const originalSong = track.titleOverridden ? undefined : entry?.song
               const rowActions = {
@@ -376,7 +391,7 @@ export function LibraryView({
                     if (selection.selecting || unavailable || (event.target as Element).closest('button, a, input, label, [role="button"]')) {
                       return
                     }
-                    void play(sortedTracks, track.id, playlistSource)
+                    void playSortedTrack(source)
                   }}
                   onContextMenu={event => {
                     if (!selection.selecting && !organizer.editing) showTrackMenu(event, track, playlist?.id, sortedTracks, rowActions)
@@ -385,7 +400,7 @@ export function LibraryView({
                   <button
                     className="library-art"
                     disabled={unavailable && !selection.selecting}
-                    onClick={selection.selecting ? () => selection.toggle(track.id) : playbackClick(() => void play(sortedTracks, track.id, playlistSource), 'button')}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : playbackClick(() => void playSortedTrack(source), 'button')}
                     aria-label={`${selection.selecting ? '选择' : '播放'} ${track.title}`}
                     aria-pressed={selection.selecting ? selection.ids.has(track.id) : undefined}
                   >
@@ -406,7 +421,7 @@ export function LibraryView({
                     onKeyDown={event => {
                       if (!unavailable && !selection.selecting && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()
-                        void play(sortedTracks, track.id, playlistSource)
+                        void playSortedTrack(source)
                       }
                     }}
                   >

@@ -62,7 +62,7 @@ export class EntryPlayer {
   filter(allowed: (track: Track) => boolean) {
     const q = this.queue
     if (!q) return
-    const entries = q.entries.map(row => (row.track && Boolean(row.hidden) === allowed(row.track) ? {...row, hidden: !row.hidden} : row))
+    const entries = q.entries.map(row => (row.track && !row.sourceHidden && Boolean(row.hidden) === allowed(row.track) ? {...row, hidden: !row.hidden} : row))
     if (entries.some((row, i) => row !== q.entries[i])) {
       this.order.reset()
       this.commit({...q, entries, revision: q.revision + 1})
