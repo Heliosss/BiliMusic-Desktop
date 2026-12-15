@@ -353,3 +353,219 @@ test('stale direction and state write exceptions fail until removed', async () =
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
   })
 })
+
+test('forward-referenced alias used inside a closure fails with exact location, and removing it passes', async () => {
+  await withFixture(async root => {
+    const file = 'src/features/settings/ForwardClosure.ts'
+    await writeFixtureFile(
+      root,
+      file,
+      `import {usePlayerStore as player} from '../player/playerStore'
+
+const clear = () => target.setState({error: null})
+const target = player
+clear()
+`
+    )
+    const failed = await runGuards(root)
+    assert.equal(failed.ok, false)
+    assert.equal(failed.writeViolations.length, 1, formatArchitectureGuardReport(failed))
+    const [violation] = failed.writeViolations
+    assert.equal(violation.store, 'usePlayerStore')
+    assert.equal(violation.file, file)
+    assert.equal(violation.line, 3)
+    assert.equal(violation.column, 21)
+    assert.equal(violation.expression, 'target.setState({error: null})')
+    const report = formatArchitectureGuardReport(failed)
+    assert.ok(report.includes(`${file}:3:21`), report)
+    assert.match(report, /usePlayerStore/)
+    await unlink(join(root, file))
+    const restored = await runGuards(root)
+    assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+  })
+})
+
+test('multi-hop forward aliases and forward-referenced destructured setState fail with exact locations', async () => {
+  await withFixture(async root => {
+    const aliasFile = 'src/features/settings/ForwardAliasChain.ts'
+    const destructureFile = 'src/features/settings/ForwardDestructure.ts'
+    await writeFixtureFile(
+      root,
+      aliasFile,
+      `import {usePlayerStore as player} from '../player/playerStore'
+
+const reset = () => finalTarget.setState({error: null})
+const finalTarget = middle
+const middle = alias
+const alias = player
+reset()
+`
+    )
+    await writeFixtureFile(
+      root,
+      destructureFile,
+      `import {usePlayerStore as player} from '../player/playerStore'
+
+const reset = () => write({error: null})
+const {setState: write} = target
+const target = player
+reset()
+`
+    )
+    const failed = await runGuards(root)
+    assert.equal(failed.ok, false)
+    assert.equal(failed.writeViolations.length, 2, formatArchitectureGuardReport(failed))
+    assert.deepEqual(
+      failed.writeViolations.map(violation => ({store: violation.store, file: violation.file, line: violation.line, column: violation.column, expression: violation.expression})),
+      [
+        {store: 'usePlayerStore', file: aliasFile, line: 3, column: 21, expression: 'finalTarget.setState({error: null})'},
+        {store: 'usePlayerStore', file: destructureFile, line: 3, column: 21, expression: 'write({error: null})'}
+      ]
+    )
+    const report = formatArchitectureGuardReport(failed)
+    assert.ok(report.includes(`${aliasFile}:3:21`), report)
+    assert.ok(report.includes(`${destructureFile}:3:21`), report)
+    await unlink(join(root, aliasFile))
+    await unlink(join(root, destructureFile))
+    const restored = await runGuards(root)
+    assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+  })
+})
+
+test('lexically shadowed bindings from parameters, locals, destructuring, catch and blocks do not count as store writes', async () => {
+  await withFixture(async root => {
+    const file = 'src/features/settings/Shadowing.ts'
+    await writeFixtureFile(
+      root,
+      file,
+      `import {usePlayerStore as player} from '../player/playerStore'
+
+export function update(player: {setState: (value: {error: null}) => void}) {
+  player.setState({error: null})
+}
+
+function updateLocal() {
+  const player = {setState: (_value: {error: null}) => {}}
+  player.setState({error: null})
+}
+
+function updateDestructured({player}: {player: {setState: (value: {error: null}) => void}}) {
+  player.setState({error: null})
+}
+
+function updateCatch() {
+  try {
+    return 1
+  } catch (player) {
+    player.setState({error: null})
+  }
+}
+
+function updateBlock() {
+  {
+    const player = {setState: (_value: {error: null}) => {}}
+    player.setState({error: null})
+  }
+}
+`
+    )
+    const passed = await runGuards(root)
+    assert.equal(passed.ok, true, formatArchitectureGuardReport(passed))
+    assert.equal(passed.writeViolations.length, 0)
+    assert.equal(passed.staleWriteExceptions.length, 0)
+    const writes = await checkExternalStateWrites(root, baselineExceptions)
+    assert.equal(writes.violations.length, 0)
+    assert.equal(writes.staleExceptions.length, 0)
+    assert.equal(writes.writes.filter(write => write.file === file).length, 0, formatArchitectureGuardReport(passed))
+  })
+})
+
+test('forward assignment to an uninitialized variable resolves aliases while non-matching destructured properties still shadow imports', async () => {
+  await withFixture(async root => {
+    const assignmentFile = 'src/features/settings/ForwardAssignment.ts'
+    const shadowFile = 'src/features/settings/DestructuredShadow.ts'
+    await writeFixtureFile(
+      root,
+      assignmentFile,
+      `import {usePlayerStore as player} from '../player/playerStore'
+
+let target
+
+const clear = () => target.setState({error: null})
+
+target = player
+clear()
+`
+    )
+    await writeFixtureFile(
+      root,
+      shadowFile,
+      `import {usePlayerStore as player, usePlayerStore as store} from '../player/playerStore'
+
+function destructuredShadow() {
+  const {player} = store
+  player.setState({error: null})
+}
+`
+    )
+    const failed = await runGuards(root)
+    assert.equal(failed.ok, false)
+    assert.equal(failed.writeViolations.length, 1, formatArchitectureGuardReport(failed))
+    const [violation] = failed.writeViolations
+    assert.equal(violation.store, 'usePlayerStore')
+    assert.equal(violation.file, assignmentFile)
+    assert.equal(violation.line, 5)
+    assert.equal(violation.column, 21)
+    assert.equal(violation.expression, 'target.setState({error: null})')
+    const report = formatArchitectureGuardReport(failed)
+    assert.ok(report.includes(`${assignmentFile}:5:21`), report)
+    assert.ok(!report.includes(shadowFile), report)
+    await unlink(join(root, assignmentFile))
+    await unlink(join(root, shadowFile))
+    const restored = await runGuards(root)
+    assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+  })
+})
+
+test('comments and legal imports preserve the baseline exception while forbidden imports fail immediately', async () => {
+  await withFixture(async root => {
+    const panelFile = 'src/features/settings/Panel.tsx'
+    const panelPath = join(root, panelFile)
+    const original = await readFile(panelPath, 'utf8')
+    const shiftedContent = `// Reviewed comment line\n${original}`
+    await writeFile(panelPath, shiftedContent, 'utf8')
+    const shifted = await runGuards(root)
+    assert.equal(shifted.ok, true, formatArchitectureGuardReport(shifted))
+    assert.equal(shifted.writeViolations.length, 0)
+    assert.equal(shifted.staleWriteExceptions.length, 0)
+    const shiftedWrites = await checkExternalStateWrites(root, baselineExceptions)
+    const panelWrite = shiftedWrites.writes.find(write => write.file === panelFile)
+    assert.ok(panelWrite, formatArchitectureGuardReport(shifted))
+    assert.equal(panelWrite.line, 6)
+
+    const legalContent = `// Reviewed comment line\nimport {modelValue} from '../../domain/model'\n${original}export const panelModelValue = () => modelValue\n`
+    await writeFile(panelPath, legalContent, 'utf8')
+    const legal = await runGuards(root)
+    assert.equal(legal.ok, true, formatArchitectureGuardReport(legal))
+    assert.equal(legal.directionViolations.length, 0)
+    assert.equal(legal.staleDirectionExceptions.length, 0)
+    assert.equal(legal.writeViolations.length, 0)
+    assert.equal(legal.staleWriteExceptions.length, 0)
+
+    const forbiddenContent = `${legalContent}import {LargeDialog} from '../../large-screen/LargeDialog'\nexport const panelDialog = () => LargeDialog()\n`
+    await writeFile(panelPath, forbiddenContent, 'utf8')
+    const forbidden = await runGuards(root)
+    assert.equal(forbidden.ok, false)
+    assert.equal(forbidden.writeViolations.length, 0, formatArchitectureGuardReport(forbidden))
+    assert.equal(forbidden.staleWriteExceptions.length, 0)
+    const violation = forbidden.directionViolations.find(entry => entry.rule === 'features-no-shell' && entry.from === panelFile && entry.to === 'src/large-screen/LargeDialog.tsx')
+    assert.ok(violation, formatArchitectureGuardReport(forbidden))
+    const report = formatArchitectureGuardReport(forbidden)
+    assert.ok(report.includes(`${panelFile} -> src/large-screen/LargeDialog.tsx`), report)
+    assert.match(report, /features-no-shell/)
+
+    await writeFile(panelPath, original, 'utf8')
+    const restored = await runGuards(root)
+    assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+  })
+})

@@ -479,8 +479,8 @@ function createImportBindings(module, exportsByFile, fileSet) {
   return bindings
 }
 
-function createScope(parent = null) {
-  return {parent, bindings: new Map()}
+function createScope(parent = null, functionScope = false) {
+  return {parent, bindings: new Map(), functionScope}
 }
 
 function lookupBinding(scope, name) {
@@ -490,8 +490,22 @@ function lookupBinding(scope, name) {
   return null
 }
 
-function declareBinding(scope, name, binding) {
+function enclosingFunctionScope(scope) {
+  for (let current = scope; current; current = current.parent) {
+    if (current.functionScope) return current
+  }
+  return scope
+}
+
+function declareShadow(scope, name, assignable = false) {
+  const existing = scope.bindings.get(name)
+  if (existing) {
+    if (existing.kind === 'shadow' && assignable) existing.assignable = true
+    return existing
+  }
+  const binding = {kind: 'shadow', assignable}
   scope.bindings.set(name, binding)
+  return binding
 }
 
 function unwrapExpression(node) {
@@ -584,70 +598,269 @@ function bindingPropertyKey(element) {
   return null
 }
 
-function bindDestructuredElement(element, initializerBinding, scope, exportsByFile) {
-  if (!ts.isIdentifier(element.name)) return
-  const key = bindingPropertyKey(element)
-  if (!key) return
-  if (initializerBinding.kind === 'store' && key === 'setState') {
-    declareBinding(scope, element.name.text, {kind: 'method', store: initializerBinding.store})
+function collectBindingIdentifiers(name, identifiers = []) {
+  if (ts.isIdentifier(name)) {
+    identifiers.push(name)
+    return identifiers
+  }
+  if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+    for (const element of name.elements) {
+      if (ts.isBindingElement(element)) collectBindingIdentifiers(element.name, identifiers)
+    }
+  }
+  return identifiers
+}
+
+function registerBindingName(scope, name, assignable = false) {
+  for (const identifier of collectBindingIdentifiers(name)) declareShadow(scope, identifier.text, assignable)
+}
+
+const MAX_BINDING_ITERATIONS = 16
+
+function applyResolvedBinding(binding, resolved) {
+  if (!binding || binding.kind !== 'shadow' || !resolved) return false
+  if (resolved.kind === 'store') {
+    binding.kind = 'store'
+    binding.store = resolved.store
+    return true
+  }
+  if (resolved.kind === 'method') {
+    binding.kind = 'method'
+    binding.store = resolved.store
+    return true
+  }
+  if (resolved.kind === 'namespace') {
+    binding.kind = 'namespace'
+    binding.target = resolved.target
+    return true
+  }
+  return false
+}
+
+function resolveBindTask(task, exportsByFile) {
+  const binding = task.kind === 'assign' ? lookupBinding(task.scope, task.name) : task.binding
+  if (!binding || (task.kind === 'assign' && !binding.assignable)) return false
+  const resolved = resolveInitializerBinding(task.initializer, task.scope, exportsByFile)
+  return applyResolvedBinding(binding, resolved)
+}
+
+function resolveDestructureTask(task, exportsByFile) {
+  const initializerBinding = resolveInitializerBinding(task.initializer, task.scope, exportsByFile)
+  if (!initializerBinding) return false
+  let changed = false
+  for (const entry of task.entries) {
+    if (entry.binding.kind !== 'shadow') continue
+    if (initializerBinding.kind === 'store' && entry.key === 'setState') {
+      if (applyResolvedBinding(entry.binding, {kind: 'method', store: initializerBinding.store})) changed = true
+      continue
+    }
+    if (initializerBinding.kind !== 'namespace' || !initializerBinding.target) continue
+    const exported = exportsByFile.get(initializerBinding.target)?.get(entry.key)
+    if (exported?.kind === 'store' && applyResolvedBinding(entry.binding, {kind: 'store', store: exported.store})) changed = true
+  }
+  return changed
+}
+
+function applyBindingTask(task, exportsByFile) {
+  if (task.kind === 'destructure') return resolveDestructureTask(task, exportsByFile)
+  return resolveBindTask(task, exportsByFile)
+}
+
+function resolveBindingTasks(tasks, exportsByFile) {
+  for (let iteration = 0; iteration < MAX_BINDING_ITERATIONS; iteration++) {
+    let changed = false
+    for (const task of tasks) {
+      if (applyBindingTask(task, exportsByFile)) changed = true
+    }
+    if (!changed) break
+  }
+}
+
+function visitBindingNameExpressions(name, scope, build) {
+  if (!ts.isObjectBindingPattern(name) && !ts.isArrayBindingPattern(name)) return
+  for (const element of name.elements) {
+    if (!ts.isBindingElement(element)) continue
+    if (element.propertyName && ts.isComputedPropertyName(element.propertyName)) build(element.propertyName.expression, scope)
+    if (element.initializer) build(element.initializer, scope)
+    visitBindingNameExpressions(element.name, scope, build)
+  }
+}
+
+function collectPatternDefaultTasks(pattern, targetScope, resolveScope, tasks) {
+  if (!ts.isObjectBindingPattern(pattern) && !ts.isArrayBindingPattern(pattern)) return
+  for (const element of pattern.elements) {
+    if (!ts.isBindingElement(element)) continue
+    if (element.initializer && ts.isIdentifier(element.name)) {
+      const binding = targetScope.bindings.get(element.name.text)
+      if (binding) tasks.push({kind: 'bind', binding, scope: resolveScope, initializer: element.initializer})
+    }
+    collectPatternDefaultTasks(element.name, targetScope, resolveScope, tasks)
+  }
+}
+
+function collectDestructureEntries(pattern, targetScope) {
+  if (!ts.isObjectBindingPattern(pattern)) return []
+  const entries = []
+  for (const element of pattern.elements) {
+    if (!ts.isBindingElement(element) || !ts.isIdentifier(element.name)) continue
+    const key = bindingPropertyKey(element)
+    if (!key) continue
+    const binding = targetScope.bindings.get(element.name.text)
+    if (binding) entries.push({key, binding})
+  }
+  return entries
+}
+
+function recordPatternInitializerTask(name, targetScope, resolveScope, initializer, tasks) {
+  if (ts.isIdentifier(name)) {
+    const binding = targetScope.bindings.get(name.text)
+    if (binding) tasks.push({kind: 'bind', binding, scope: resolveScope, initializer})
     return
   }
-  if (initializerBinding.kind !== 'namespace' || !initializerBinding.target) return
-  const exported = exportsByFile.get(initializerBinding.target)?.get(key)
-  if (exported?.kind === 'store') declareBinding(scope, element.name.text, {kind: 'store', store: exported.store})
+  if (!ts.isObjectBindingPattern(name)) return
+  const entries = collectDestructureEntries(name, targetScope)
+  if (entries.length) tasks.push({kind: 'destructure', entries, scope: resolveScope, initializer})
 }
 
-function visitObjectBindingPattern(pattern, initializerBinding, scope, visit, exportsByFile) {
-  for (const element of pattern.elements) {
-    if (element.initializer) visit(element.initializer, scope)
-    bindDestructuredElement(element, initializerBinding, scope, exportsByFile)
+function buildVariableDeclarations(list, scope, context) {
+  const blockScoped = (list.flags & ts.NodeFlags.BlockScoped) !== 0
+  const targetScope = blockScoped ? scope : enclosingFunctionScope(scope)
+  for (const declaration of list.declarations) {
+    const assignable = !declaration.initializer && ts.isIdentifier(declaration.name)
+    registerBindingName(targetScope, declaration.name, assignable)
+    collectPatternDefaultTasks(declaration.name, targetScope, scope, context.tasks)
+    visitBindingNameExpressions(declaration.name, scope, context.build)
+    if (!declaration.initializer) continue
+    recordPatternInitializerTask(declaration.name, targetScope, scope, declaration.initializer, context.tasks)
+    context.build(declaration.initializer, scope)
   }
 }
 
-function visitBindingPattern(pattern, initializerBinding, scope, visit, exportsByFile) {
-  if (!initializerBinding) return
-  if (ts.isObjectBindingPattern(pattern)) {
-    visitObjectBindingPattern(pattern, initializerBinding, scope, visit, exportsByFile)
+function isThisParameter(parameter) {
+  return ts.isIdentifier(parameter.name) && parameter.name.text === 'this'
+}
+
+function buildParameters(node, functionScope, context) {
+  const parameters = node.parameters ?? []
+  for (const parameter of parameters) {
+    if (!isThisParameter(parameter)) registerBindingName(functionScope, parameter.name, false)
+  }
+  for (const parameter of parameters) {
+    const thisParameter = isThisParameter(parameter)
+    if (!thisParameter) collectPatternDefaultTasks(parameter.name, functionScope, functionScope, context.tasks)
+    if (parameter.initializer && !thisParameter) recordPatternInitializerTask(parameter.name, functionScope, functionScope, parameter.initializer, context.tasks)
+    if (parameter.initializer) context.build(parameter.initializer, functionScope)
+    if (!thisParameter) visitBindingNameExpressions(parameter.name, functionScope, context.build)
+  }
+}
+
+function buildFunctionLike(node, scope, context) {
+  const functionScope = createScope(scope, true)
+  context.scopes.set(node, functionScope)
+  if (ts.isFunctionDeclaration(node) && node.name) declareShadow(scope, node.name.text, false)
+  else if (ts.isFunctionExpression(node) && node.name) declareShadow(functionScope, node.name.text, false)
+  buildParameters(node, functionScope, context)
+  if (node.body) context.build(node.body, functionScope)
+}
+
+function buildClass(node, scope, context) {
+  if (ts.isClassExpression(node)) {
+    const classScope = createScope(scope)
+    context.scopes.set(node, classScope)
+    if (node.name) declareShadow(classScope, node.name.text, false)
+    node.forEachChild(child => context.build(child, classScope))
     return
   }
-  if (!ts.isArrayBindingPattern(pattern)) return
-  for (const element of pattern.elements) {
-    if (ts.isBindingElement(element) && element.initializer) visit(element.initializer, scope)
+  if (node.name) declareShadow(scope, node.name.text, false)
+  node.forEachChild(child => context.build(child, scope))
+}
+
+function buildCatchClause(node, scope, context) {
+  const catchScope = createScope(scope)
+  context.scopes.set(node, catchScope)
+  if (node.variableDeclaration) {
+    registerBindingName(catchScope, node.variableDeclaration.name, false)
+    visitBindingNameExpressions(node.variableDeclaration.name, catchScope, context.build)
   }
+  if (node.block) context.build(node.block, catchScope)
 }
 
-function visitParameter(parameter, scope, visit, exportsByFile) {
-  if (!parameter.initializer) return
-  visit(parameter.initializer, scope)
-  const binding = resolveInitializerBinding(parameter.initializer, scope, exportsByFile)
-  if (!binding) return
-  if (ts.isIdentifier(parameter.name)) declareBinding(scope, parameter.name.text, binding)
-  else if (ts.isObjectBindingPattern(parameter.name)) visitBindingPattern(parameter.name, binding, scope, visit, exportsByFile)
+function buildScopedBlock(node, scope, context) {
+  const blockScope = createScope(scope)
+  context.scopes.set(node, blockScope)
+  node.forEachChild(child => context.build(child, blockScope))
 }
 
-function visitFunctionLike(node, scope, visit, exportsByFile) {
-  const functionScope = createScope(scope)
-  for (const parameter of node.parameters ?? []) visitParameter(parameter, functionScope, visit, exportsByFile)
-  if (node.body) visit(node.body, functionScope)
+function buildLoop(node, scope, context) {
+  const loopScope = createScope(scope)
+  context.scopes.set(node, loopScope)
+  node.forEachChild(child => context.build(child, loopScope))
 }
 
-function visitCallExpression(node, scope, visit, exportsByFile, record) {
-  const store = resolveMethod(node.expression, scope, exportsByFile)
-  if (store) record(store, node)
-  visit(node.expression, scope)
-  for (const argument of node.arguments) visit(argument, scope)
-}
-
-function visitAssignmentExpression(node, scope, visit, exportsByFile) {
-  if (node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left) && !lookupBinding(scope, node.left.text)) {
-    const binding = resolveInitializerBinding(node.right, scope, exportsByFile)
-    if (binding) declareBinding(scope, node.left.text, binding)
-  }
-  visit(node.right, scope)
+function recordAssignmentTask(node, scope, context) {
+  if (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isIdentifier(node.left)) return
+  context.tasks.push({kind: 'assign', name: node.left.text, scope, initializer: node.right})
 }
 
 function isScopedBlock(node) {
   return ts.isBlock(node) || ts.isModuleBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)
+}
+
+function isLoopStatement(node) {
+  return ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)
+}
+
+function buildNode(node, scope, context) {
+  if (!node) return
+  if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return
+  if (ts.isFunctionLike(node)) return buildFunctionLike(node, scope, context)
+  if (isScopedBlock(node)) return buildScopedBlock(node, scope, context)
+  if (ts.isCatchClause(node)) return buildCatchClause(node, scope, context)
+  if (isLoopStatement(node)) return buildLoop(node, scope, context)
+  if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) return buildClass(node, scope, context)
+  if (ts.isVariableStatement(node)) return buildVariableDeclarations(node.declarationList, scope, context)
+  if (ts.isVariableDeclarationList(node)) return buildVariableDeclarations(node, scope, context)
+  if (ts.isEnumDeclaration(node)) {
+    declareShadow(scope, node.name.text, false)
+    node.forEachChild(child => context.build(child, scope))
+    return
+  }
+  if (ts.isAssignmentExpression(node)) {
+    recordAssignmentTask(node, scope, context)
+    node.forEachChild(child => context.build(child, scope))
+    return
+  }
+  node.forEachChild(child => context.build(child, scope))
+}
+
+function buildScopeTree(module, exportsByFile, fileSet) {
+  const rootScope = createScope(null, true)
+  for (const [name, binding] of createImportBindings(module, exportsByFile, fileSet)) rootScope.bindings.set(name, binding)
+  const scopes = new WeakMap()
+  const tasks = []
+  const context = {
+    scopes,
+    tasks,
+    build: (node, scope) => buildNode(node, scope, context)
+  }
+  scopes.set(module.source, rootScope)
+  context.build(module.source, rootScope)
+  resolveBindingTasks(tasks, exportsByFile)
+  return {rootScope, scopes}
+}
+
+function inspectModuleWrites(source, rootScope, scopes, exportsByFile, record) {
+  function visit(node, scope) {
+    if (!node) return
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return
+    const currentScope = scopes.get(node) ?? scope
+    if (ts.isCallExpression(node)) {
+      const store = resolveMethod(node.expression, currentScope, exportsByFile)
+      if (store) record(store, node)
+    }
+    node.forEachChild(child => visit(child, currentScope))
+  }
+  visit(source, rootScope)
 }
 
 function scanExternalWrites(modules, exportsByFile, fileSet, storeOwners) {
@@ -655,9 +868,7 @@ function scanExternalWrites(modules, exportsByFile, fileSet, storeOwners) {
   for (const module of modules) {
     const {path, source} = module
     const fileDirectory = dirname(path)
-    const importBindings = createImportBindings(module, exportsByFile, fileSet)
-    const rootScope = createScope()
-    for (const [name, binding] of importBindings) declareBinding(rootScope, name, binding)
+    const {rootScope, scopes} = buildScopeTree(module, exportsByFile, fileSet)
     function record(store, node) {
       const ownerDir = storeOwners.get(store)
       if (!ownerDir) return
@@ -674,42 +885,7 @@ function scanExternalWrites(modules, exportsByFile, fileSet, storeOwners) {
         ownerDir
       })
     }
-    function visitVariableDeclaration(declaration, scope) {
-      if (declaration.initializer) visit(declaration.initializer, scope)
-      const initializerBinding = declaration.initializer ? resolveInitializerBinding(declaration.initializer, scope, exportsByFile) : null
-      if (ts.isIdentifier(declaration.name)) {
-        if (initializerBinding) declareBinding(scope, declaration.name.text, initializerBinding)
-        return
-      }
-      visitBindingPattern(declaration.name, initializerBinding, scope, visit, exportsByFile)
-    }
-    function visit(node, scope) {
-      if (!node) return
-      if (ts.isFunctionLike(node)) {
-        visitFunctionLike(node, scope, visit, exportsByFile)
-        return
-      }
-      if (isScopedBlock(node)) {
-        const blockScope = createScope(scope)
-        node.forEachChild(child => visit(child, blockScope))
-        return
-      }
-      if (ts.isVariableDeclarationList(node)) {
-        for (const declaration of node.declarations) visitVariableDeclaration(declaration, scope)
-        return
-      }
-      if (ts.isCallExpression(node)) {
-        visitCallExpression(node, scope, visit, exportsByFile, record)
-        return
-      }
-      if (ts.isAssignmentExpression(node)) {
-        visitAssignmentExpression(node, scope, visit, exportsByFile)
-        return
-      }
-      if (ts.isExportDeclaration(node) || ts.isImportDeclaration(node)) return
-      node.forEachChild(child => visit(child, scope))
-    }
-    visit(source, rootScope)
+    inspectModuleWrites(source, rootScope, scopes, exportsByFile, record)
   }
   return writes.sort((left, right) => compareText(left.file, right.file) || left.line - right.line || left.column - right.column || compareText(left.store, right.store))
 }
