@@ -16,11 +16,18 @@ pub(super) enum WorkerTransport {
 impl WorkerTransport {
     #[cfg(desktop)]
     pub(super) fn spawn() -> Result<Connection, PluginFailure> {
+        let executable = std::env::current_exe()
+            .map_err(|_| PluginFailure::new("internal", "无法定位插件运行程序"))?;
+        Self::spawn_executable(&executable)
+    }
+
+    #[cfg(desktop)]
+    pub(super) fn spawn_executable(
+        executable: &std::path::Path,
+    ) -> Result<Connection, PluginFailure> {
         use std::process::Stdio;
         use tokio::process::Command;
 
-        let executable = std::env::current_exe()
-            .map_err(|_| PluginFailure::new("internal", "无法定位插件运行程序"))?;
         let mut command = Command::new(executable);
         command
             .arg(WORKER_ARG)

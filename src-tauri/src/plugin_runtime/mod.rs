@@ -141,6 +141,25 @@ impl PluginRuntime {
         Self::launch(source, activation, host, false, None).await
     }
 
+    #[cfg(desktop)]
+    #[doc(hidden)]
+    pub async fn start_with_executable(
+        executable: &std::path::Path,
+        source: String,
+        activation: Value,
+        host: HostCallback,
+    ) -> Result<Self, PluginFailure> {
+        Self::launch_with_transport(
+            WorkerTransport::spawn_executable(executable)?,
+            source,
+            activation,
+            host,
+            false,
+            None,
+        )
+        .await
+    }
+
     pub(crate) async fn start_observed(
         source: String,
         activation: Value,
@@ -568,6 +587,24 @@ impl Completion<'_> {
     }
 }
 
+const CANCEL_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InvocationAbort {
+    Active,
+    CallerCancelled,
+    TimedOut,
+}
+
+impl InvocationAbort {
+    fn error(self) -> PluginFailure {
+        match self {
+            Self::Active | Self::CallerCancelled => PluginFailure::stopped(),
+            Self::TimedOut => PluginFailure::new("timeout", "插件执行已超时"),
+        }
+    }
+}
+
 impl Connection {
     fn observe(
         &self,
@@ -609,33 +646,53 @@ impl Connection {
             Some(limit) => limit.min(tokio::time::Instant::now() + OPERATION_TIMEOUT),
             None => tokio::time::Instant::now() + OPERATION_TIMEOUT,
         };
+        let is_invocation = matches!(completion, Completion::Invocation { .. });
         self.write(&frame, &mut completion).await?;
         let mut active = std::collections::HashMap::<u64, watch::Sender<bool>>::new();
         let mut work = JoinSet::new();
-        let mut caller_cancelled = false;
+        let mut abort = InvocationAbort::Active;
         let timeout = tokio::time::sleep_until(effective_deadline);
         tokio::pin!(timeout);
+        let drain = tokio::time::sleep_until(effective_deadline);
+        tokio::pin!(drain);
         let outcome = loop {
             tokio::select! {
                 biased;
-                stop = completion.cancelled(!caller_cancelled) => {
+                stop = completion.cancelled(abort == InvocationAbort::Active) => {
                     if stop {
                         break Err(PluginFailure::stopped());
                     }
-                    caller_cancelled = true;
+                    abort = InvocationAbort::CallerCancelled;
                     for cancel in active.values() {
                         let _ = cancel.send(true);
                     }
+                    drain
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + CANCEL_DRAIN_TIMEOUT);
                 },
-                _ = &mut timeout => break Err(PluginFailure::new("timeout", "插件执行已超时")),
+                _ = &mut timeout, if abort == InvocationAbort::Active => {
+                    if !is_invocation {
+                        break Err(PluginFailure::new("timeout", "插件执行已超时"));
+                    }
+                    abort = InvocationAbort::TimedOut;
+                    for cancel in active.values() {
+                        let _ = cancel.send(true);
+                    }
+                    drain
+                        .as_mut()
+                        .reset(tokio::time::Instant::now() + CANCEL_DRAIN_TIMEOUT);
+                },
+                _ = &mut drain, if abort != InvocationAbort::Active => {
+                    break Err(abort.error());
+                },
                 frame = self.incoming.recv() => match frame {
                     Some(WorkerFrame::Call { id, method, args, programmatic }) => {
                         if id <= self.last_call_id || !valid_method(&method) || args.len() > 32 {
                             break Err(PluginFailure::protocol());
                         }
                         self.last_call_id = id;
-                        if caller_cancelled {
-                            let outcome = Err(PluginFailure::stopped());
+                        if abort != InvocationAbort::Active {
+                            let outcome = Err(abort.error());
                             if let Err(error) = self.write(&HostFrame::Complete { id, outcome }, &mut completion).await {
                                 break Err(error);
                             }
@@ -684,7 +741,7 @@ impl Connection {
                     }
                     Some(WorkerFrame::Ready { protocol: API_VERSION, outcome }) if matches!(completion, Completion::Startup(_)) => break Ok(outcome),
                     Some(WorkerFrame::Return { id, outcome }) if matches!(completion, Completion::Invocation { id: expected, .. } if id == expected) => {
-                        break Ok(if caller_cancelled { Err(PluginFailure::stopped()) } else { outcome });
+                        break Ok(if abort != InvocationAbort::Active { Err(abort.error()) } else { outcome });
                     }
                     Some(_) => break Err(PluginFailure::protocol()),
                     None => break Err(PluginFailure::disconnected()),
@@ -692,8 +749,8 @@ impl Connection {
                 result = work.join_next(), if !work.is_empty() => {
                     let Some(Ok((id, mut outcome))) = result else { break Err(PluginFailure::protocol()); };
                     active.remove(&id);
-                    if caller_cancelled {
-                        outcome = Err(PluginFailure::stopped());
+                    if abort != InvocationAbort::Active {
+                        outcome = Err(abort.error());
                     }
                     if let Err(error) = self.write(&HostFrame::Complete { id, outcome }, &mut completion).await {
                         break Err(error);
@@ -996,6 +1053,88 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, "timeout");
         assert!(!second_ran.load(Ordering::SeqCst));
+        runtime.stop();
+    }
+
+    #[tokio::test]
+    async fn embedded_single_invocation_timeout_cancels_downstream_and_keeps_runtime_alive() {
+        let (started_tx, mut started_rx) = mpsc::unbounded_channel::<()>();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let completed = Arc::new(AtomicBool::new(false));
+        let host: HostCallback = {
+            let cancelled = cancelled.clone();
+            let completed = completed.clone();
+            Arc::new(move |mut call: PluginCall| {
+                let started = started_tx.clone();
+                let cancelled = cancelled.clone();
+                let completed = completed.clone();
+                Box::pin(async move {
+                    match call.method.as_str() {
+                        "host.getInfo" => {
+                            struct CancelDrop {
+                                signal: watch::Receiver<bool>,
+                                flag: Arc<AtomicBool>,
+                            }
+                            impl Drop for CancelDrop {
+                                fn drop(&mut self) {
+                                    if *self.signal.borrow() {
+                                        self.flag.store(true, Ordering::SeqCst);
+                                    }
+                                }
+                            }
+                            let _guard = CancelDrop {
+                                signal: call.cancelled.clone(),
+                                flag: cancelled,
+                            };
+                            let _ = started.send(());
+                            tokio::select! {
+                                _ = call.cancelled.changed() => Err(PluginFailure::stopped()),
+                                _ = tokio::time::sleep(Duration::from_millis(600)) => {
+                                    completed.store(true, Ordering::SeqCst);
+                                    Ok(json!({"platform": "test"}))
+                                }
+                            }
+                        }
+                        "workspace.getAppearance" => Ok(json!({"theme": "light"})),
+                        _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
+                    }
+                })
+            })
+        };
+        let runtime = start_embedded_for_test(SOURCE.into(), json!({"reason": "command"}), host)
+            .await
+            .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(160);
+        let mut first = Box::pin(runtime.invoke_with_budget(
+            "command",
+            command("first"),
+            Some(deadline),
+            Some("embedded-timeout-a".into()),
+        ));
+        tokio::select! {
+            result = &mut first => panic!("first finished early: {result:?}"),
+            started = started_rx.recv() => assert!(started.is_some()),
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let second = runtime.invoke("command", command("second"));
+        let (first_res, second_res) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(first, second)
+        })
+        .await
+        .unwrap();
+        assert_eq!(first_res.unwrap_err().code, "timeout");
+        assert!(cancelled.load(Ordering::SeqCst));
+        assert!(!completed.load(Ordering::SeqCst));
+        assert_eq!(second_res.unwrap(), json!("second-done"));
+        assert!(runtime.is_running());
+        let third_res = tokio::time::timeout(
+            Duration::from_secs(2),
+            runtime.invoke("command", command("second")),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(third_res, json!("second-done"));
         runtime.stop();
     }
 }
