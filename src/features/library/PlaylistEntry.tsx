@@ -11,6 +11,7 @@ import {ActionMenu} from '../../shared/ActionMenu'
 import {CollectionDialog} from '../../shared/CollectionDialog'
 import type {MenuPosition} from '../../shared/useRowContextMenu'
 import {usePlayerStore} from '../player/playerStore'
+import {trackListEntry} from '../player/listPlayback'
 import {ExtensionCommands} from '../plugins/Contributions'
 import {LibraryArtworkEntry} from './LibraryArtworkEntry'
 
@@ -75,8 +76,11 @@ export function PlaylistMenu({
       }
       const source = {kind: 'playlist' as const, title: playlist.name, playlistKey}
       const resumeTrack = resolvePlaylistResume(tracks, savedProgress)
-      if (resumeTrack) await player.playFromList(tracks, resumeTrack.id, source)
-      else await player.playAll(tracks, source)
+      await player.applyListPlayback({
+        entries: tracks.map(track => trackListEntry(track)),
+        selection: resumeTrack ? {kind: 'track', trackId: resumeTrack.id} : {kind: 'first'},
+        source
+      })
     })
   return (
     <>

@@ -38,6 +38,7 @@ pub mod storage;
 
 pub mod recommendation;
 pub mod track_enrichment;
+mod track_writes;
 
 pub mod list_preferences;
 

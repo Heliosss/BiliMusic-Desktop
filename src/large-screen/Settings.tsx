@@ -44,8 +44,8 @@ export function LargeSettings({onOpenExtensions, onOpenPluginSettings, loginRequ
         <ExtensionSettingsEntry onOpen={onOpenExtensions} />
         <PluginSettingsEntry onOpen={onOpenPluginSettings} />
         <PluginBlobSettings />
-        <UpdateSettings large />
-        <DiagnosticsSettings large />
+        <UpdateSettings />
+        <DiagnosticsSettings />
         <FeedbackSettings />
         <LocalDataSettings large />
         <SongRecognitionSettings large />

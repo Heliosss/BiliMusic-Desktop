@@ -26,6 +26,9 @@ import {attachSupplementalLyrics, candidateLines} from '../domain/lrc'
 import {rankCatalogCandidates, rankLyricCandidates} from './musicMatchRanking'
 import {lookupSongs} from './songLookup'
 import {songTextIdentity} from '../domain/songIdentity'
+import {fromStoredTrack, toTrackInput} from './trackSerialization'
+import {getLyricMatchVersion, prepareRecommendationBindings, replacePlaylistTrackVideo, saveManualLyricsWithMetadata, updateTrackMetadata} from './trackMetadataCommands'
+export {fromStoredTrack, toTrackInput} from './trackSerialization'
 export {recognizeTitleOnServer} from './musicLexicon'
 
 export type DesktopCommandError = {code: string; message: string; retryable: boolean}
@@ -145,28 +148,7 @@ export async function saveLibraryTrack(track: Track): Promise<Track> {
 }
 
 export async function prepareRecommendationTracks(tracks: Track[]): Promise<Track[]> {
-  const bound = tracks.filter(track => track.recommendationBinding)
-  if (!inDesktopShell || !bound.length) return tracks
-  const epoch = accountEpoch()
-  const expectedAccountSession = await invoke<string>('account_session')
-  if (epoch !== accountEpoch()) throw new Error('ACCOUNT_SESSION_EXPIRED')
-  const results = await invoke<{track: StoredTrack; lyrics?: StoredLyrics | null; changed: boolean}[]>('recommendation_prepare_tracks', {
-    expectedAccountSession,
-    bindings: bound.map(track => ({track: toTrackInput(track), reference: track.recommendationBinding}))
-  })
-  if (epoch !== accountEpoch()) throw new Error('ACCOUNT_SESSION_EXPIRED')
-  const byId = new Map(results.map(result => [result.track.id, result]))
-  for (const {lyrics} of results) {
-    if (lyrics) window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: lyrics}))
-  }
-  if (results.some(result => result.changed)) window.dispatchEvent(new Event('bilimusic-data-changed'))
-  return tracks.map(track => {
-    const result = byId.get(track.id)
-    if (!result) return track
-    const original = {...track}
-    delete original.recommendationBinding
-    return {...original, ...fromStoredTrack(result.track), partCount: result.track.sourceTitleContext?.partCount ?? original.partCount}
-  })
+  return prepareRecommendationBindings(tracks)
 }
 export const getVideoSource = (bvid: string, cid: number, refresh = false, compatible = false) => invoke<VideoSource>('bili_video_source_v2', {request: {bvid, cid, refresh, compatible}})
 export const getDanmaku = (cid: number) => invoke<DanmakuItem[]>('bili_danmaku', {cid})
@@ -213,7 +195,7 @@ export async function clearSearchHistory(): Promise<void> {
 
 export const toggleStoredFavorite = (trackId: string) => write<boolean>('library_toggle_favorite', {trackId})
 export async function updateStoredMetadata(trackId: string, patch: MetadataPatch): Promise<Track> {
-  return fromStoredTrack(await write<StoredTrack>('library_update_metadata', {trackId, patch}))
+  return updateTrackMetadata(trackId, patch)
 }
 
 export async function searchLyrics(title: string, artist?: string, forceRefresh = false, source?: {uploaderName?: string}, recognition?: {durationSeconds?: number; signal?: AbortSignal; resolvedQuery?: boolean}): Promise<LyricSearchResult> {
@@ -321,23 +303,10 @@ export async function saveStoredLyrics(trackId: string, candidate: LyricCandidat
 
 export const clearStoredLyrics = (expected: StoredLyrics) => write<StoredLyrics>('lyrics_clear', {expected})
 
-export const lyricMatchVersion = (trackId: string) => scopedInvoke<string>('lyric_match_version', {trackId})
+export const lyricMatchVersion = (trackId: string) => getLyricMatchVersion(trackId)
 
 export async function saveLyricsWithMetadata(trackId: string, candidate: LyricCandidate, lines: LyricLine[], metadata: MetadataPatch, expectedVersion: string) {
-  const [stored, track] = await scopedInvoke<[StoredLyrics, StoredTrack]>('lyrics_save_with_metadata', {
-    trackId,
-    metadata,
-    expectedVersion,
-    lyrics: {
-      provider: candidate.provider,
-      providerLyricId: String(candidate.id),
-      rawText: candidate.syncedLyrics || candidate.plainLyrics || '',
-      parsedJson: JSON.stringify(lines)
-    }
-  })
-  window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: stored}))
-  window.dispatchEvent(new Event('bilimusic-data-changed'))
-  return {stored, track: fromStoredTrack(track)}
+  return saveManualLyricsWithMetadata(trackId, candidate, lines, metadata, expectedVersion)
 }
 
 export async function setStoredLyricsBias(trackId: string, biasMs: number, expected: StoredLyrics, biasSource?: LyricBiasSource): Promise<StoredLyrics> {
@@ -371,9 +340,7 @@ export const removeTrackFromPlaylist = (playlistId: string, trackId: string) => 
 export const removeTracksFromPlaylist = (playlistId: string, trackIds: string[]) => write<void>('playlist_remove_tracks', {playlistId, trackIds})
 export const reorderPlaylist = (playlistId: string, expected: string[], ordered: string[]) => write<void>('playlist_reorder', {playlistId, expected, ordered})
 export async function replacePlaylistVideo(playlistId: string, previous: string, track: Track, keepExisting?: boolean) {
-  const saved = await scopedInvoke<boolean>('playlist_replace_video', {playlistId, previous, track: toTrackInput(track), keepExisting})
-  if (saved) window.dispatchEvent(new Event('bilimusic-data-changed'))
-  return saved
+  return replacePlaylistTrackVideo(playlistId, previous, track, keepExisting)
 }
 export const deletePlaylist = (playlistId: string) => write<void>('playlist_delete', {playlistId})
 export const renamePlaylist = (playlistId: string, name: string) => write<void>('playlist_rename', {playlistId, name})
@@ -478,44 +445,6 @@ export const getComments = (aid: number, next = 1) => invoke<CommentPage>('bili_
 export const getCommentReplies = (aid: number, root: number, page = 1) => invoke<BiliComment[]>('bili_comment_replies', {aid, root, page})
 export const setCommentLike = (aid: number, replyId: number, liked: boolean) => invoke<void>('bili_comment_like', {aid, replyId, liked})
 export const replyComment = (aid: number, message: string, root?: number, parent?: number) => invoke<void>('bili_comment_reply', {aid, message, root, parent})
-
-export function toTrackInput(track: Track) {
-  track = sourceTrack(track)
-  return {
-    id: track.id,
-    bvid: track.source.bvid,
-    aid: track.source.aid,
-    cid: track.source.cid,
-    page: track.source.page,
-    sourceTitleContext: track.sourceTitleContext,
-    sourceTitle: track.videoTitle || track.displayTitle || track.title,
-    title: track.displayTitle || track.title,
-    artist: track.artist,
-    album: track.album,
-    coverUrl: track.coverUrl,
-    durationSeconds: track.durationSeconds,
-    uploaderId: track.source.uploaderId,
-    uploaderName: track.source.uploaderName
-  }
-}
-
-export function fromStoredTrack(track: StoredTrack): Track {
-  return withTrackTitle({
-    id: track.id,
-    source: {provider: 'bilibili', bvid: track.bvid, aid: track.aid, cid: track.cid, page: track.page, uploaderId: track.uploaderId, uploaderName: track.uploaderName},
-    displayTitle: track.titleOverridden ? track.title : track.sourceDisplayTitle,
-    sourceTitleContext: track.sourceTitleContext,
-    titleOverridden: track.titleOverridden,
-    videoTitle: track.sourceVideoTitle,
-    partCount: track.sourceTitleContext?.partCount,
-    title: track.title,
-    artist: track.artist,
-    album: track.album,
-    coverUrl: track.coverUrl?.replace(/^http:\/\//, 'https://'),
-    durationSeconds: track.durationSeconds,
-    liked: track.liked
-  })
-}
 
 export {commandErrorMessage} from './userErrors'
 

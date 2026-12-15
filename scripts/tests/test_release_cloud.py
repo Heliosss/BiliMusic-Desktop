@@ -58,11 +58,11 @@ class HarmonyCloudTests(unittest.TestCase):
             with patch.dict(sys.modules, {'paramiko': Mock(SSHException=type('SSHException', (Exception,), {}))}), \
                     patch.object(release_ohos_toolchain, 'PIN_FILE', pin_path), \
                     patch.object(release_ohos_toolchain, 'connect_release_ssh', return_value=ssh) as connect:
-                pin_path.write_text(json.dumps(pin | {'filename': '../' + pin['filename']}))
+                pin_path.write_text(json.dumps(pin | {'filename': '../' + pin['filename']}), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'Invalid HarmonyOS CLI toolchain pin'):
                     release_ohos_toolchain.fetch_toolchain(destination, 'host', 'user')
                 connect.assert_not_called()
-                pin_path.write_text(json.dumps(pin))
+                pin_path.write_text(json.dumps(pin), encoding='utf-8')
                 source = sftp.open.return_value.__enter__.return_value
                 source.read.side_effect = [b'X' + data[1:], b'', data, b'']
                 with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
@@ -102,10 +102,10 @@ class HarmonyCloudTests(unittest.TestCase):
                 hap.writestr('libs/arm64-v8a/libbilimusic_lib.so', b'\x7fELF' + bytes(14) + b'\xb7\x00')
                 hap.writestr('ets/modules.abc', bytes(1001))
             notice = root / 'notice.json'
-            notice.write_text('{}')
+            notice.write_text('{}', encoding='utf-8')
             with patch.object(release_build, 'ROOT', root):
                 release_build.package_target('ohos', '0.5.1', 2, 'a' * 40, root / 'patch', notice)
-            fragment = json.loads((root / 'patch/build-info.json').read_text())['platforms'][0]
+            fragment = json.loads((root / 'patch/build-info.json').read_text(encoding='utf-8'))['platforms'][0]
             self.assertEqual(fragment['file'], name)
             self.assertEqual((root / 'patch' / name).read_bytes(), (base / name).read_bytes())
 
@@ -143,13 +143,13 @@ class GiteeCloudTests(unittest.TestCase):
             git(root, 'init', '-b', 'main', 'source')
             checkout = root / 'source'
             (checkout / 'website').mkdir()
-            (checkout / 'website/releases.json').write_text('{}')
+            (checkout / 'website/releases.json').write_text('{}', encoding='utf-8')
             git(checkout, 'add', '.')
             git(checkout, 'commit', '-m', 'base')
             remote = root / 'remote'
             git(root, 'clone', str(checkout), str(remote))
             git(remote, 'config', 'receive.denyCurrentBranch', 'updateInstead')
-            (checkout / 'code').write_text('release source')
+            (checkout / 'code').write_text('release source', encoding='utf-8')
             git(checkout, 'add', '.')
             git(checkout, 'commit', '-m', 'source')
             source = git(checkout, 'rev-parse', 'HEAD')
@@ -158,23 +158,23 @@ class GiteeCloudTests(unittest.TestCase):
             with patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
                 publish_release.push_gitee_source('owner/repo', source, 'publisher', 'test-token', checkout)
                 self.assertEqual(git(remote, 'rev-parse', 'HEAD'), source)
-                (remote / 'website/releases.json').write_text('{"build": 2}')
+                (remote / 'website/releases.json').write_text('{"build": 2}', encoding='utf-8')
                 git(remote, 'commit', '-am', 'manifest')
                 mirror = git(remote, 'rev-parse', 'HEAD')
-                (checkout / 'website/releases.json').write_text('{"differentFormat": true}')
+                (checkout / 'website/releases.json').write_text('{"differentFormat": true}', encoding='utf-8')
                 git(checkout, 'commit', '-am', 'source mirror edit')
                 source = git(checkout, 'rev-parse', 'HEAD')
                 publish_release.push_gitee_source('owner/repo', source, 'publisher', 'test-token', checkout)
                 self.assertEqual(git(remote, 'rev-list', '--parents', '-n1', 'HEAD').split()[1:], [mirror, source])
-                self.assertEqual((remote / 'website/releases.json').read_text(), '{"build": 2}')
-                (checkout / 'code').write_text('next source')
+                self.assertEqual((remote / 'website/releases.json').read_text(encoding='utf-8'), '{"build": 2}')
+                (checkout / 'code').write_text('next source', encoding='utf-8')
                 git(checkout, 'commit', '-am', 'next source')
                 publish_release.push_gitee_source('owner/repo', git(checkout, 'rev-parse', 'HEAD'),
                                                  'publisher', 'test-token', checkout)
-                (remote / 'other').write_text('remote code')
+                (remote / 'other').write_text('remote code', encoding='utf-8')
                 git(remote, 'add', '.')
                 git(remote, 'commit', '-m', 'remote code')
-                (checkout / 'code').write_text('another source')
+                (checkout / 'code').write_text('another source', encoding='utf-8')
                 git(checkout, 'commit', '-am', 'another source')
                 with self.assertRaisesRegex(ValueError, 'outside the release manifests'):
                     publish_release.push_gitee_source('owner/repo', git(checkout, 'rev-parse', 'HEAD'),

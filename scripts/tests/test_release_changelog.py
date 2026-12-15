@@ -66,11 +66,11 @@ class ReleaseChangelogTests(unittest.TestCase):
         reviewed = {**previous, 'history': [{'version': '0.5.1', 'changes': ['校订后的说明。']}], 'updateNotes': []}
         template = self.repo / 'website/releases.json'
         template.parent.mkdir()
-        template.write_text(json.dumps(reviewed))
+        template.write_text(json.dumps(reviewed), encoding='utf-8')
         highlights = [f'用户可见的更新 {number}。' for number in range(8)]
         for number, summary in enumerate(highlights):
             fragment = self.fragment_dir / f'change-{number}.json'
-            fragment.write_text(json.dumps(note_change(summary, ['all'])))
+            fragment.write_text(json.dumps(note_change(summary, ['all'])), encoding='utf-8')
         source = self.commit('reviewed notes and new changes')
         prior_notes = {key: previous[key] for key in ('history', 'updateNotes')}
         digest = hashlib.sha256(json.dumps(prior_notes, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -116,7 +116,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         decoy = self.decoy_repository()
         head_before = subprocess.check_output(['git', '-C', str(decoy), 'rev-parse', 'HEAD'],
                                               text=True, env=git_environment()).strip()
-        config_before = (decoy / '.git' / 'config').read_text()
+        config_before = (decoy / '.git' / 'config').read_text(encoding='utf-8')
         with patch.dict(os.environ, self.leaked_environment(decoy)):
             top = self.git('rev-parse', '--show-toplevel')
             self.git('config', 'core.hooksPath', str(self.repo / '.missing-hooks'))
@@ -128,12 +128,12 @@ class ReleaseChangelogTests(unittest.TestCase):
                                                  text=True, env=git_environment()).strip(), head_before)
         self.assertEqual(subprocess.check_output(['git', '-C', str(decoy), 'log', '-1', '--format=%s'],
                                                  text=True, env=git_environment()).strip(), 'decoy baseline')
-        self.assertEqual((decoy / '.git' / 'config').read_text(), config_before)
+        self.assertEqual((decoy / '.git' / 'config').read_text(encoding='utf-8'), config_before)
         self.assertEqual(Path(self.git('config', 'core.hooksPath')).resolve(),
                          (self.repo / '.missing-hooks').resolve())
 
     def fragment(self, name, value):
-        (self.fragment_dir / (name + '.json')).write_text(json.dumps(value))
+        (self.fragment_dir / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
 
     def test_uses_each_actual_package_source_and_only_applicable_fragments(self):
         self.fragment('shared-controls', note_change('修复暂停后继续播放。', ['all']))
@@ -196,9 +196,9 @@ class ReleaseChangelogTests(unittest.TestCase):
         package = dict(platform='Android Large Screen', architecture='universal', file=name, source=source,
                        version=version, build=4, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
         for filename in ['THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt']:
-            (work / filename).write_text('fixture')
-        (work / 'THIRD_PARTY_LICENSES-Android-Large-Screen.json').write_text(json.dumps(dict(version=version, sourceCommit=source)))
-        (work / 'build-info.json').write_text(json.dumps(dict(version=version, source=source, validation={}, platforms=[package])))
+            (work / filename).write_text('fixture', encoding='utf-8')
+        (work / 'THIRD_PARTY_LICENSES-Android-Large-Screen.json').write_text(json.dumps(dict(version=version, sourceCommit=source)), encoding='utf-8')
+        (work / 'build-info.json').write_text(json.dumps(dict(version=version, source=source, validation={}, platforms=[package])), encoding='utf-8')
         old_group = note_group(version, {'android': 3}, 'phone-build-3')
         previous = dict(version=version, history=[dict(version=version, changes=['旧版。'])], updateNotes=[old_group], platforms=[
             dict(id=platform, build=3, version=version, file=f'{platform}.apk', channels=[{'id': 'gitee'}, {'id': 'github'}],
@@ -217,7 +217,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         self.assertTrue(plan['appendChangelog'])
         package_file = bundle / 'candidate-releases.json'
         new_group['builds']['android'] = 4
-        package_file.write_text(json.dumps(plan['manifest']))
+        package_file.write_text(json.dumps(plan['manifest']), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'unpublished build or platform'):
             validate_bundle(bundle, Mock())
 
@@ -236,7 +236,7 @@ class ReleaseChangelogTests(unittest.TestCase):
             dict(id=key, build=4, file=f'BiliMusic_{old_version}_{key}.apk', sourceCommit=self.base,
                  status='available', channels=[{'id': 'github'}, {'id': 'gitee'}]) for key in [*ids, "linux-arm64-appimage", "linux-arm64-deb"]
         ])
-        public_key = base64.b64decode(base64.b64decode(KEY.read_text().strip()).decode().splitlines()[1])
+        public_key = base64.b64decode(base64.b64decode(KEY.read_text(encoding='utf-8').strip()).decode().splitlines()[1])
         signature_record = base64.b64encode(public_key[:10] + bytes(64)).decode()
         signature = base64.b64encode(f'untrusted comment: test fixture\n{signature_record}\n'.encode()).decode()
         native_inputs = self.repo / 'native-inputs'
@@ -253,7 +253,7 @@ class ReleaseChangelogTests(unittest.TestCase):
                 package = dict(platform=platform, architecture=arch, file=name, source=source, version=version,
                                build=1, bytes=path.stat().st_size, sha256=digest(path))
                 notice = fragment / f'THIRD_PARTY_LICENSES-{key}.json'
-                notice.write_text(json.dumps(dict(version=version, sourceCommit=source)))
+                notice.write_text(json.dumps(dict(version=version, sourceCommit=source)), encoding='utf-8')
                 if target == 'ios':
                     path = path.rename(native_inputs / name)
                     notice = notice.rename(native_inputs / notice.name)
@@ -261,7 +261,7 @@ class ReleaseChangelogTests(unittest.TestCase):
 
                     def write_ios_acl(*args):
                         Path(args[-1]).write_text(json.dumps({**{k: package[k] for k in ('version', 'build', 'source', 'sha256')},
-                                                             'mainCapability': True, 'commands': ios_commands}))
+                                                             'mainCapability': True, 'commands': ios_commands}), encoding='utf-8')
 
                     with patch('release_build.native_output', return_value=path), \
                             patch('release_build.verify_native') as native_check, \
@@ -278,12 +278,12 @@ class ReleaseChangelogTests(unittest.TestCase):
                         info = tarfile.TarInfo('BiliMusic.app/Contents/Info.plist')
                         info.size = len(metadata)
                         tar.addfile(info, io.BytesIO(metadata))
-                    Path(str(ota) + '.sig').write_text(signature)
+                    Path(str(ota) + '.sig').write_text(signature, encoding='utf-8')
                 if platform == 'Windows':
-                    Path(str(path) + '.sig').write_text(signature)
+                    Path(str(path) + '.sig').write_text(signature, encoding='utf-8')
                 packages.append(package)
             if target != 'ios':
-                (fragment / 'build-info.json').write_text(json.dumps(dict(target=target, version=version, source=source, platforms=packages)))
+                (fragment / 'build-info.json').write_text(json.dumps(dict(target=target, version=version, source=source, platforms=packages)), encoding='utf-8')
 
         aggregate = self.repo / 'packages'
         with patch('release_patch.checked_android_signature') as certificate_check, \
@@ -312,7 +312,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         self.assertTrue(all('/v0.5.2/' in entry['url'] and entry['build'] == 1 for entry in plan['updater']['platforms'].values()))
         self.assertIn('ios-bridge-acl.json', {asset['name'] for asset in plan['assets']})
         self.assertEqual({p['build'] for p in plan['manifest']['platforms']}, {1})
-        build = json.loads((bundle / 'build-info.json').read_text())
+        build = json.loads((bundle / 'build-info.json').read_text(encoding='utf-8'))
         retired = [p for p in previous['platforms'] if p['id'].startswith('linux-arm64-')]
         with self.assertRaisesRegex(ValueError, 'cannot include retired release platforms'):
             validate_release_scope(build, {**plan['manifest'], 'platforms': [*plan['manifest']['platforms'], *retired]}, previous)
@@ -320,7 +320,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'all 11 release entries'):
             validate_release_scope(build, plan['manifest'], previous)
         acl = bundle / 'ios-bridge-acl.json'
-        acl.write_text(json.dumps(dict(json.loads(acl.read_text()), sha256='0' * 64)))
+        acl.write_text(json.dumps(dict(json.loads(acl.read_text(encoding='utf-8')), sha256='0' * 64)), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'ACL report does not match'):
             validate_bundle(bundle, Mock())
 

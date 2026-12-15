@@ -17,7 +17,7 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
     build_dir, output = Path(build_dir), Path(output)
     require(re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', revision), 'Use a short lowercase revision, e.g. sync-fix-1')
     require(not output.exists() or not any(output.iterdir()), 'Output must be empty; resume with publish_release.py instead')
-    build = json.loads((build_dir / 'build-info.json').read_text())
+    build = json.loads((build_dir / 'build-info.json').read_text(encoding='utf-8'))
     version, source = build['version'], build['source']
     require(stable_version(version) >= stable_version(previous['version']), 'Refusing a version downgrade')
     build.pop('replaceAndroidBuild', None)
@@ -44,7 +44,7 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
                                    repo=changelog_repo, fallback_base=changelog_base, published_at=build.get('packagedAt'))
         build['generatedChangelog'] = True
     else:
-        notes = Path(notes_path).read_text()
+        notes = Path(notes_path).read_text(encoding='utf-8')
         # A manual publication still carries the notes from earlier builds.
         if 'updateNotes' in previous:
             candidate['updateNotes'] = copy.deepcopy(previous['updateNotes'])
@@ -98,12 +98,12 @@ def prepare(build_dir, template, notes_path, output, revision, previous, previou
             shutil.copy2(build_dir / name, output / name)
     if source not in notes:
         notes += f'\n安装包构建源码：[{source}](https://github.com/licpp/BiliMusic-Desktop/commit/{source})。\n'
-    (output / 'RELEASE_NOTES.md').write_text(notes)
-    (output / 'SHA256SUMS.txt').write_text(checksum_list(build, candidate))
+    (output / 'RELEASE_NOTES.md').write_text(notes, encoding='utf-8')
+    (output / 'SHA256SUMS.txt').write_text(checksum_list(build, candidate), encoding='utf-8')
     for name, value in [('build-info.json', build), ('candidate-releases.json', candidate), ('previous-releases.json', previous)]:
-        (output / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+        (output / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if partial:
-        (output / 'previous-updater.json').write_text(json.dumps(previous_updater, ensure_ascii=False, indent=2) + '\n')
+        (output / 'previous-updater.json').write_text(json.dumps(previous_updater, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         shutil.copy2(output / 'build-info.json', output / f'build-info-{revision}.json')
         for name in {license_name(p, build['platforms']) for p in build['platforms']}:
             shutil.copy2(output / name, output / f'{Path(name).stem}-{revision}.json')
@@ -125,12 +125,12 @@ if __name__ == '__main__':
                         help='Replace the current Android phone/tablet APK at the same build number using a new asset name')
     args = parser.parse_args()
     if args.previous_manifest:
-        previous = json.loads(Path(args.previous_manifest).read_text())
+        previous = json.loads(Path(args.previous_manifest).read_text(encoding='utf-8'))
     else:
         with urllib.request.urlopen('https://bilimusic.cn/api/v1/releases', timeout=20) as response:
             previous = json.load(response)
-    updater = json.loads(Path(args.previous_updater).read_text()) if args.previous_updater else None
-    output = prepare(args.build_dir, json.loads(Path(args.manifest).read_text()), args.notes, args.output,
+    updater = json.loads(Path(args.previous_updater).read_text(encoding='utf-8')) if args.previous_updater else None
+    output = prepare(args.build_dir, json.loads(Path(args.manifest).read_text(encoding='utf-8')), args.notes, args.output,
                      args.revision, previous, updater, args.patch_change,
                      replace_android_build=args.replace_android_build, changelog_base=args.changelog_base)
     print(json.dumps({'bundle': str(output), 'status': 'prepared'}, ensure_ascii=False))

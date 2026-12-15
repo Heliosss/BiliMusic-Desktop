@@ -16,8 +16,10 @@
     "check:release:car": "node scripts/android-large-screen.mjs --frontend-only",
     "check:ui": "node scripts/ui/check.mjs",
     "build": "npm run build:plugin-sdk && npm run build:plugin-ui && tsc --noEmit && vite build",
-    "test": "npm run build:plugin-tools && node --test tests/*.test.mjs",
-    "test:plugin-tools": "npm run build:plugin-tools && node --test packages/plugin-tools/*.test.mts",
+    "test": "npm run build:plugin-tools && npm run test:app:built",
+    "test:app:built": "node --test tests/*.test.mjs",
+    "test:plugin-tools": "npm run build:plugin-tools && npm run test:plugin-tools:built",
+    "test:plugin-tools:built": "node --test packages/plugin-tools/*.test.mts",
     "build:plugin-sdk": "node -e \"require('node:fs').rmSync('packages/plugin-sdk/dist',{recursive:true,force:true})\" && tsc -p packages/plugin-sdk/tsconfig.runtime.json && tsc -p packages/plugin-sdk/tsconfig.json",
     "build:plugin-ui": "tsc -p packages/plugin-ui/tsconfig.json",
     "build:plugin-tools": "npm run build:plugin-sdk && node -e \"require('node:fs').rmSync('packages/plugin-tools/dist',{recursive:true,force:true})\" && tsc -p packages/plugin-tools/core/tsconfig.json && tsc -p packages/plugin-tools/tsconfig.build.json && tsc -p packages/plugin-tools/tsconfig.test.json",
@@ -69,7 +71,9 @@
     "release:patch": "uv run scripts/release_patch.py",
     "test:release": "node --test scripts/tests/test_release*.mjs",
     "check:css-compat": "node scripts/css-compat.mjs",
-    "check:car-engine": "node scripts/car-css-e2e.mjs"
+    "check:car-engine": "node scripts/car-css-e2e.mjs",
+    "architecture:baseline": "node scripts/architecture-baseline.mjs --write",
+    "architecture:baseline:check": "node scripts/architecture-baseline.mjs --check"
   },
   "dependencies": {
     "@floating-ui/dom": "1.8.0",

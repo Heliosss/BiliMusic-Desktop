@@ -13,13 +13,21 @@ pub fn account_session(database: State<'_, Database>) -> Result<String, CommandE
     let c = database.0.lock().map_err(CommandError::database)?;
     crate::infrastructure::database::account_session(&c).map_err(CommandError::database)
 }
+pub(super) fn account_session_matches(
+    c: &rusqlite::Connection,
+    expected: &str,
+) -> Result<bool, CommandError> {
+    Ok(
+        crate::infrastructure::database::account_session(c).map_err(CommandError::database)?
+            == expected,
+    )
+}
+
 pub(super) fn check_account_session(
     c: &rusqlite::Connection,
     expected: &str,
 ) -> Result<(), CommandError> {
-    if crate::infrastructure::database::account_session(c).map_err(CommandError::database)?
-        != expected
-    {
+    if !account_session_matches(c, expected)? {
         return Err(CommandError::validation("ACCOUNT_SESSION_EXPIRED"));
     }
     Ok(())

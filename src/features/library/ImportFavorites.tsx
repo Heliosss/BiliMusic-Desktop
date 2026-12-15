@@ -11,7 +11,7 @@ import {isMobile} from '../../services/platform'
 import type {Playlist} from '../../domain/library'
 import {isSpotifyPlaylistLink, parseSongList, playlistLinkPlatform, type ImportPlaylist} from '../../services/playlistImportModel'
 import {readSpotifyPlaylistFile} from '../../services/spotifyPlaylistImport'
-import {bootPlaylistImport, clearPlaylistImport, newPlaylistImport, pausePlaylistImport, runPlaylistImport, usePlaylistImport} from '../../services/playlistImport'
+import {applyImportedReplacementSnapshot, bootPlaylistImport, clearPlaylistImport, newPlaylistImport, pausePlaylistImport, runPlaylistImport, usePlaylistImport} from '../../services/playlistImport'
 import {Artwork} from '../../shared/Artwork'
 import {Select} from '../../shared/Select'
 import {formatDuration} from '../../shared/time'
@@ -193,21 +193,7 @@ function ImportFavoritesFlow({onClose, onImported, onViewCollections}: Omit<Impo
     }
   }
   const replacementSaved = (snapshot: ImportedEntriesSnapshot) => {
-    const current = usePlaylistImport.getState().job
-    if (current && job && current.playlistId === job.playlistId) {
-      const entries = new Map(snapshot.entries.map(entry => [entry.entryId, entry]))
-      usePlaylistImport.setState({
-        job: {
-          ...current,
-          session: snapshot.session,
-          rows: current.rows.map(row => {
-            const entry = row.entry && entries.get(row.entry.entryId)
-            if (!entry) return row
-            return {...row, entry, status: entry.trackId ? 'saved' : 'missing', chosen: row.chosen?.track.id === entry.trackId ? row.chosen : undefined, candidates: []}
-          })
-        }
-      })
-    }
+    applyImportedReplacementSnapshot(job?.playlistId, snapshot)
     setReplacement(undefined)
     void refresh()
   }

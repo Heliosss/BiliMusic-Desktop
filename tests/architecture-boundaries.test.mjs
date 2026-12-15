@@ -4,6 +4,8 @@ import {build} from 'esbuild'
 import {readdir, readFile} from 'node:fs/promises'
 import {dirname, join, relative, resolve} from 'node:path'
 import ts from 'typescript'
+import {buildRuntimeGraph} from '../scripts/architecture-baseline.mjs'
+import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, validateArchitectureExceptions} from '../scripts/architecture-guards.mjs'
 
 async function filesUnder(directory, extension) {
   const entries = await readdir(directory, {withFileTypes: true})
@@ -19,15 +21,8 @@ async function filesUnder(directory, extension) {
   return files.flat()
 }
 
-const runtimeGraph = build({
-  entryPoints: ['src/main.tsx', 'src/large-screen/main.tsx'],
-  outdir: 'artifacts/architecture-checks',
-  bundle: true,
-  write: false,
-  metafile: true,
-  loader: {'.css': 'empty', '.png': 'dataurl'},
-  logLevel: 'silent'
-})
+const runtimeGraph = buildRuntimeGraph(['src/main.tsx', 'src/large-screen/main.tsx'])
+const architectureExceptions = JSON.parse(await readFile('tests/fixtures/architecture-exceptions.json', 'utf8'))
 
 test('services never depend on features or app code at runtime', async () => {
   const {metafile} = await runtimeGraph
@@ -57,22 +52,37 @@ test('Rust repositories do not depend on the IPC interface', async () => {
 
 test('application runtime imports contain no cycles between feature modules', async () => {
   const {metafile} = await runtimeGraph
-  const graph = new Map(
-    Object.entries(metafile.inputs)
-      .filter(([k]) => k.startsWith('src/'))
-      .map(([k, v]) => [k, v.imports.filter(i => !i.external && i.path.startsWith('src/')).map(i => i.path)])
-  )
-  const visiting = new Set(),
-    done = new Set()
-  function visit(v, path = []) {
-    assert.ok(!visiting.has(v), `Runtime import cycle: ${[...path, v].join(' -> ')}`)
-    if (done.has(v)) return
-    visiting.add(v)
-    for (const w of graph.get(v) || []) visit(w, [...path, v])
-    visiting.delete(v)
-    done.add(v)
+  const cycles = checkRuntimeCycles(metafile)
+  assert.equal(cycles.length, 0, `Runtime import cycles:\n${cycles.map(cycle => cycle.path).join('\n')}`)
+})
+
+test('runtime imports respect forbidden dependency directions and only retain current exceptions', async () => {
+  const {metafile} = await runtimeGraph
+  const {violations, staleExceptions} = checkForbiddenDirections(metafile, architectureExceptions)
+  assert.equal(violations.length, 0, `Forbidden runtime dependencies:\n${violations.map(violation => violation.message).join('\n')}`)
+  assert.equal(staleExceptions.length, 0, `Stale direction exceptions:\n${staleExceptions.map(exception => exception.message).join('\n')}`)
+})
+
+test('cross-module Zustand state writes stay within recorded exceptions', async () => {
+  const {violations, staleExceptions} = await checkExternalStateWrites(process.cwd(), architectureExceptions)
+  assert.equal(violations.length, 0, `Unapproved state writes:\n${violations.map(violation => violation.message).join('\n')}`)
+  assert.equal(staleExceptions.length, 0, `Stale state write exceptions:\n${staleExceptions.map(exception => exception.message).join('\n')}`)
+})
+
+test('architecture exceptions follow issue 209 milestone and task ownership', () => {
+  const violations = validateArchitectureExceptions(architectureExceptions)
+  assert.deepEqual(violations, [], violations.map(violation => violation.message).join('\n'))
+  const counts = {M1: 0, M2: 0, M3: 0, M4: 0, M5: 0}
+  for (const exception of [...architectureExceptions.directionExceptions, ...architectureExceptions.stateWriteExceptions]) {
+    counts[exception.targetMilestone] += 1
   }
-  for (const v of graph.keys()) visit(v)
+  assert.deepEqual(counts, {M1: 0, M2: 0, M3: 0, M4: 6, M5: 7})
+  assert.equal(architectureExceptions.directionExceptions.length, 1)
+  assert.equal(architectureExceptions.stateWriteExceptions.length, 12)
+  assert.equal(
+    architectureExceptions.stateWriteExceptions.some(exception => exception.store === 'usePlayerStore'),
+    false
+  )
 })
 
 test('executable plugins use the public SDK without importing application modules', async () => {

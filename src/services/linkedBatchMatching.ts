@@ -90,7 +90,7 @@ export async function linkedMatchPreflight({tracks, partsOnly, selectedParts = [
   return current() ? batchMatchPreflight(ids) : known
 }
 
-export async function runLinkedMatch(folderId: number, callbacks: {onMatched: (track: Track) => void; onChanged: () => void}, selection?: LinkedMatchSelection, overwriteLegacy = false) {
+export async function runLinkedMatch(folderId: number, callbacks: {onMatched: (track: Track, version?: number) => void; onChanged: () => void}, selection?: LinkedMatchSelection, overwriteLegacy = false) {
   if (running.has(folderId) || useLinkedMatchJobs.getState()[folderId]?.working || selection?.tracks.length === 0) return
   const run: Run = {epoch: accountEpoch(), controller: new AbortController(), stopped: false}
   const current = () => run.epoch === accountEpoch() && running.get(folderId) === run
@@ -158,9 +158,9 @@ export async function runLinkedMatch(folderId: number, callbacks: {onMatched: (t
         if (result.outcome === 'matched') {
           changed = true
           savedAny = true
-          callbacks.onMatched(result.track)
+          callbacks.onMatched(result.track, result.version)
           if (Date.now() - lastRefresh >= 750) publishSaved()
-          await notifyBatchLyrics(track.id, check)
+          await notifyBatchLyrics(track.id, check, result.version)
         }
         const updated = await readJob(folderId, session)
         check()

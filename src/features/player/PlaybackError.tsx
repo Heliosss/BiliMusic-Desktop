@@ -4,7 +4,6 @@ import {accountEpoch} from '../../services/accountScope'
 import {readDiagnosticEnvironment, type DiagnosticEnvironment} from '../../services/diagnosticEnvironment'
 import {currentDisplayVersion} from '../../shared/version'
 import type {Track} from '../../domain/track'
-import {isLargeScreen} from '../../services/platform'
 import {DiagnosticsViewer} from '../settings/DiagnosticsSettings'
 import {useOpenFeedback} from '../settings/feedbackEntry'
 import {copyText} from '../../shared/copyText'
@@ -75,7 +74,7 @@ export function CopyPlaybackDiagnostics({issue, track, codecs, beforeFeedback}: 
           诊断记录
         </button>
       )}
-      {open && <DiagnosticsViewer large={isLargeScreen} operation={issue.diagnostic?.operation} onClose={() => setOpen(false)} />}
+      {open && <DiagnosticsViewer operation={issue.diagnostic?.operation} onClose={() => setOpen(false)} />}
     </>
   )
 }

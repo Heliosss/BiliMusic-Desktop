@@ -24,11 +24,11 @@ use tauri::State;
 #[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct MatchSnapshot {
-    session: String,
-    lyric_token: Option<String>,
-    pair_version: String,
-    protected: bool,
-    track_exists: bool,
+    pub(super) session: String,
+    pub(super) lyric_token: Option<String>,
+    pub(super) pair_version: String,
+    pub(super) protected: bool,
+    pub(super) track_exists: bool,
 }
 
 /// Includes the explicit override values and the full local lyric selection.
@@ -107,7 +107,7 @@ fn protected(
         && (protected_metadata(metadata, overwrite_legacy) || lyrics.is_some_and(protected_lyrics))
 }
 
-fn snapshot(
+pub(super) fn snapshot(
     c: &Connection,
     track_id: &str,
     allow_missing: bool,
@@ -273,6 +273,42 @@ pub(super) fn validate(
     }
     Ok(())
 }
+fn validate_commit(
+    track_id: &str,
+    metadata: &MetadataPatch,
+    lyrics: &SaveLyricsInput,
+    new_track: Option<&TrackInput>,
+) -> Result<(), CommandError> {
+    validate(metadata, lyrics)?;
+    if let Some(track) = new_track {
+        super::commands::validate_track(track)?;
+        if track.id != track_id {
+            return Err(CommandError::validation("歌曲来源标识不一致"));
+        }
+    }
+    Ok(())
+}
+
+/// Commit one automatic match under the shared write transaction discipline.
+/// A changed account session, pair version or lyric token returns `Ok(false)`
+/// and leaves any manual selection untouched.
+pub(super) fn commit_scoped(
+    database: &Database,
+    track_id: &str,
+    expected_session: &str,
+    guard: MatchGuard<'_>,
+    metadata: &MetadataPatch,
+    lyrics: &SaveLyricsInput,
+    new_track: Option<&TrackInput>,
+) -> Result<bool, CommandError> {
+    validate_commit(track_id, metadata, lyrics, new_track)?;
+    super::track_writes::run_scoped_write_tx_if_session(database, expected_session, |tx| {
+        apply_pair(tx, track_id, guard, metadata, lyrics, new_track)
+    })
+    .map(|saved| saved.unwrap_or(false))
+}
+
+#[cfg(test)]
 fn commit(
     c: &Connection,
     track_id: &str,
@@ -282,13 +318,7 @@ fn commit(
     lyrics: &SaveLyricsInput,
     new_track: Option<&TrackInput>,
 ) -> Result<bool, CommandError> {
-    validate(metadata, lyrics)?;
-    if let Some(track) = new_track {
-        super::commands::validate_track(track)?;
-        if track.id != track_id {
-            return Err(CommandError::validation("歌曲来源标识不一致"));
-        }
-    }
+    validate_commit(track_id, metadata, lyrics, new_track)?;
     let tx = c.unchecked_transaction().map_err(CommandError::database)?;
     if account_session(&tx).map_err(CommandError::database)? != expected_session {
         return Ok(false);
@@ -340,14 +370,13 @@ pub(super) fn apply_pair(
     Ok(true)
 }
 
-pub(super) fn save_manual_pair(
+pub(super) fn save_manual_pair_in_tx(
     c: &Connection,
     track_id: &str,
     mut metadata: MetadataPatch,
     lyrics: &SaveLyricsInput,
 ) -> Result<(StoredLyrics, TrackRecord), CommandError> {
     validate(&metadata, lyrics)?;
-    let tx = c.unchecked_transaction().map_err(CommandError::database)?;
     // Preserve existing overrides for fields the selected provider didn't supply.
     if let Some(previous) =
         LibraryRepository::metadata_overrides(c, track_id).map_err(CommandError::database)?
@@ -361,8 +390,41 @@ pub(super) fn save_manual_pair(
         .map_err(CommandError::database)?;
     let lyrics =
         LyricsRepository::save(c, track_id, lyrics, true).map_err(CommandError::database)?;
-    tx.commit().map_err(CommandError::database)?;
     Ok((lyrics, track))
+}
+
+/// Save a manually selected lyrics/metadata pair only when the version and
+/// account session still match inside the same transaction as the write.
+pub(super) fn save_manual_pair_scoped(
+    database: &Database,
+    expected_session: &str,
+    track_id: &str,
+    expected_version: &str,
+    metadata: MetadataPatch,
+    lyrics: &SaveLyricsInput,
+) -> Result<(StoredLyrics, TrackRecord), CommandError> {
+    super::track_writes::run_scoped_write_tx(database, expected_session, |tx| {
+        if pair_version(tx, track_id)? != expected_version {
+            return Err(CommandError::validation(
+                "这首歌的歌词或资料刚刚更新，请重新选择",
+            ));
+        }
+        save_manual_pair_in_tx(tx, track_id, metadata, lyrics)
+    })
+}
+
+#[cfg(test)]
+pub(super) fn save_manual_pair(
+    c: &Connection,
+    track_id: &str,
+    metadata: MetadataPatch,
+    lyrics: &SaveLyricsInput,
+) -> Result<(StoredLyrics, TrackRecord), CommandError> {
+    validate(&metadata, lyrics)?;
+    let tx = c.unchecked_transaction().map_err(CommandError::database)?;
+    let saved = save_manual_pair_in_tx(&tx, track_id, metadata, lyrics)?;
+    tx.commit().map_err(CommandError::database)?;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -432,7 +494,6 @@ pub fn batch_match_commit_v2(
         new_track,
         job,
     } = request;
-    let c = database.0.lock().map_err(CommandError::database)?;
     let guard = MatchGuard {
         lyric_token: expected_lyric_token.as_deref(),
         pair_version: expected_pair_version.as_deref(),
@@ -440,8 +501,8 @@ pub fn batch_match_commit_v2(
         force_overwrite: force_overwrite.unwrap_or(false),
     };
     let saved = if let Some(job) = job {
-        super::linked_batch_matching::commit(
-            &c,
+        super::linked_batch_matching::commit_scoped(
+            &database,
             &job,
             &expected_session,
             &track_id,
@@ -450,8 +511,8 @@ pub fn batch_match_commit_v2(
             &lyrics,
         )?
     } else {
-        commit(
-            &c,
+        commit_scoped(
+            &database,
             &track_id,
             &expected_session,
             guard,
@@ -462,9 +523,12 @@ pub fn batch_match_commit_v2(
     };
     // The committed match may carry new lyrics; refresh the ".lrc" beside an
     // already finished download once the transaction is done and the lock is free.
-    let downloaded = saved
-        && DownloadRepository::existing_file(&c, &track_id).is_ok_and(|audio| audio.is_some());
-    drop(c);
+    let downloaded = if saved {
+        let c = database.0.lock().map_err(CommandError::database)?;
+        DownloadRepository::existing_file(&c, &track_id).is_ok_and(|audio| audio.is_some())
+    } else {
+        false
+    };
     if downloaded {
         crate::infrastructure::lyric_sidecar::schedule(&app, &track_id);
     }

@@ -1,13 +1,12 @@
 import {ArrowRight, ArrowUpCircle, Download, ExternalLink, LoaderCircle, RefreshCw} from '../../shared/icons'
 import {useRef, useState} from 'react'
-import {LargeDialog} from '../../large-screen/LargeDialog'
 import {checkUpdates, confirmUpdate, installUpdate, openUpdateReleaseNotes, useUpdateStore, type UpdateCheck} from '../../services/updates'
 import {prepareForApplicationUpdate} from '../player/playerStore'
-import {CollectionDialog} from '../../shared/CollectionDialog'
+import {SharedDialog} from '../../shared/SharedDialog'
 import {currentDisplayVersion, formatReleaseVersion} from '../../shared/version'
 import './update-settings.css'
 
-export function UpdateSettings({large = false}: {readonly large?: boolean}) {
+export function UpdateSettings() {
   const {phase, result, error, notice, received, total} = useUpdateStore()
   const [confirmation, setConfirmation] = useState<UpdateCheck>()
   const confirming = useRef(false)
@@ -88,16 +87,11 @@ export function UpdateSettings({large = false}: {readonly large?: boolean}) {
           </div>
         )}
       </section>
-      {confirmation &&
-        (large ? (
-          <LargeDialog title="更新内容" className="update-confirm-dialog" onClose={closeConfirmation}>
-            <UpdateConfirmation release={confirmation} onConfirm={acceptUpdate} onClose={closeConfirmation} />
-          </LargeDialog>
-        ) : (
-          <CollectionDialog trusted title="更新内容" className="update-confirm-dialog" mobileSheet onClose={closeConfirmation}>
-            <UpdateConfirmation release={confirmation} onConfirm={acceptUpdate} onClose={closeConfirmation} />
-          </CollectionDialog>
-        ))}
+      {confirmation && (
+        <SharedDialog trusted title="更新内容" className="update-confirm-dialog" mobileSheet onClose={closeConfirmation}>
+          <UpdateConfirmation release={confirmation} onConfirm={acceptUpdate} onClose={closeConfirmation} />
+        </SharedDialog>
+      )}
     </>
   )
 }

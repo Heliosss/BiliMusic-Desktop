@@ -1,6 +1,16 @@
 import type {ContentEntry, BrowseRequest} from '../../packages/plugin-sdk/sdk.mjs'
 import type {Track} from './track'
-import {requireRandomUuid} from '../shared/randomUuid'
+
+export type QueueIdGenerator = () => string
+let configuredQueueId: QueueIdGenerator | undefined
+export function configureQueueIdGenerator(generator: QueueIdGenerator | undefined) {
+  configuredQueueId = generator
+}
+export function defaultQueueId(): string {
+  if (configuredQueueId) return configuredQueueId()
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
+  throw new Error('当前环境无法生成安全标识')
+}
 
 export type QueueOrigin = {
   plugin: string
@@ -19,6 +29,8 @@ export type Occurrence = {
   content?: ContentEntry
   track?: Track
   manual?: boolean
+  // Source exclusions survive offline and user visibility changes.
+  sourceHidden?: boolean
   hidden?: boolean
 }
 export type EntryQueue = {
@@ -32,11 +44,11 @@ export type EntryQueue = {
 }
 
 export const queueToken = (queue: EntryQueue) => queue.queueId + '/' + queue.revision
-export function newQueue(entries: Occurrence[], current?: string, sources: EntryQueue['sources'] = {}): EntryQueue {
-  return {queueId: requireRandomUuid(), revision: 1, entries, current, sources, managed: true}
+export function newQueue(entries: Occurrence[], current?: string, sources: EntryQueue['sources'] = {}, nextId: QueueIdGenerator = defaultQueueId): EntryQueue {
+  return {queueId: nextId(), revision: 1, entries, current, sources, managed: true}
 }
-export function trackOccurrence(track: Track, entryId = requireRandomUuid()): Occurrence {
-  return {queueEntryId: entryId, sourceEntryId: track.importedEntry?.entryId ?? track.id, track, bindingVersion: 0, status: 'ready'}
+export function trackOccurrence(track: Track, entryId?: string, nextId: QueueIdGenerator = defaultQueueId): Occurrence {
+  return {queueEntryId: entryId ?? nextId(), sourceEntryId: track.importedEntry?.entryId ?? track.id, track, bindingVersion: 0, status: 'ready'}
 }
 
 type Edit = {kind: 'move'; id: string; where: number | 'next' | 'last'} | {kind: 'insert'; rows: Occurrence[]; sources?: EntryQueue['sources']; where: number | 'next' | 'last'} | {kind: 'remove'; ids: string[]} | {kind: 'reverse'} | {kind: 'order'; ids: string[]}
@@ -145,8 +157,8 @@ function baseRows(state: QueueDraft) {
   return rows.concat(...buckets.values())
 }
 
-export function legacyQueue(state: QueueDraft, previous?: EntryQueue): EntryQueue {
-  const queueId = state.queueId ?? requireRandomUuid()
+export function legacyQueue(state: QueueDraft, previous?: EntryQueue, nextId: QueueIdGenerator = defaultQueueId): EntryQueue {
+  const queueId = state.queueId ?? nextId()
   const tracks = baseRows(state)
   const active = new Set(state.queue.map(t => t.id))
   const kept = new Map(previous?.queueId === queueId ? previous.entries.map(row => [row.track?.id, row.queueEntryId]) : [])

@@ -1,0 +1,7 @@
+{
+  "pr": 216,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "收拢换视频、自动匹配与标题补全写入命令并统一 Rust 事务校验。",
+  "detail": "新增 trackMetadataCommands 明确拆分手动换视频、自动匹配与标题补全入口，复用 desktopCommands 与 scopedCommand，旧 desktopApi 仅转发；Rust 侧统一在锁内事务复核账号会话与预期版本，防止迟到成功、失败或回滚覆盖人工选择。"
+}

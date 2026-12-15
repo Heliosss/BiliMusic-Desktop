@@ -1,0 +1,16 @@
+{
+  "pr": 215,
+  "kind": "fixed",
+  "platforms": [
+    "windows",
+    "windows-arm64",
+    "linux-x64-appimage",
+    "linux-x64-deb",
+    "linux-arm64-appimage",
+    "linux-arm64-deb",
+    "mac",
+    "mac-intel"
+  ],
+  "summary": "托盘菜单中的超长歌名会用省略号收尾，Windows 切回短歌名时菜单宽度也会恢复。",
+  "detail": "菜单标题按约 28 个半角字符的宽度显示。Windows 和 macOS 可悬停查看更多曲目信息，Windows 提示在系统长度上限内保留完整字符。"
+}
