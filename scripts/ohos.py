@@ -26,13 +26,13 @@ SOURCES = BASE / 'sources'
 APP = BASE / 'workspace/src-tauri'
 # DevEco scales launcher images above 512 px. Reuse the shared 512 px icon.
 HAP_ICON = ROOT / 'src-tauri/icons/icon.png'
-PINS = json.loads((ROOT / 'platforms/ohos/toolchain-pins.json').read_text())
+PINS = json.loads((ROOT / 'platforms/ohos/toolchain-pins.json').read_text(encoding='utf-8'))
 DEFAULT_STUDIO = Path('/Applications/DevEco-Studio.app/Contents')
 
 
 def write_text(path, value):
-    if not path.exists() or path.read_text() != value:
-        path.write_text(value)
+    if not path.exists() or path.read_text(encoding='utf-8') != value:
+        path.write_text(value, encoding='utf-8')
 
 
 def run(args, **kwargs):
@@ -43,7 +43,7 @@ def fetch_source(item):
     name, pin = item
     dest = SOURCES / name
     marker = dest / '.bilimusic-revision'
-    if marker.exists() and marker.read_text() == pin['revision']:
+    if marker.exists() and marker.read_text(encoding='utf-8') == pin['revision']:
         return
     url = f"https://codeload.github.com/{pin['repository']}/tar.gz/{pin['revision']}"
     archive = BASE / f'{name}.tar.gz'
@@ -66,7 +66,7 @@ def fetch_source(item):
     shutil.rmtree(dest, ignore_errors=True)
     checkout.rename(dest)
     stage.rmdir()
-    marker.write_text(pin['revision'])
+    marker.write_text(pin['revision'], encoding='utf-8')
     archive.unlink()
 
 
@@ -75,7 +75,7 @@ def patch_sources():
     # Rust crates and packaged HAR on exactly the same pinned checkout.
     for name in ('tauri', 'wry', 'tao'):
         for manifest in (SOURCES / name).rglob('Cargo.toml'):
-            text = manifest.read_text()
+            text = manifest.read_text(encoding='utf-8')
             for package, directory in [('openharmony-ability', 'ability'), ('openharmony-ability-derive', 'derive')]:
                 path = json.dumps(str(SOURCES / 'ability/crates' / directory))
                 text = re.sub(
@@ -85,14 +85,14 @@ def patch_sources():
                     text, flags=re.M)
             write_text(manifest, text)
     manifest = SOURCES / 'tauri/Cargo.toml'
-    text = manifest.read_text()
+    text = manifest.read_text(encoding='utf-8')
     for name in ('wry', 'tao', 'cargo-mobile2'):
         text = re.sub(rf'^{name} = .*$', lambda _: f'{name} = {{ path = {json.dumps(str(SOURCES / name))} }}', text, flags=re.M)
     write_text(manifest, text)
     # cargo-mobile2 otherwise tries the IDE path first and invokes ohpm by a
     # relative name on a miss. Use the explicitly selected install instead.
     ohpm = SOURCES / 'cargo-mobile2/src/open_harmony/ohpm.rs'
-    text = ohpm.read_text().replace(
+    text = ohpm.read_text(encoding='utf-8').replace(
         'PathBuf::from("/Applications/DevEco-Studio.app/Contents/tools/ohpm/bin/ohpm")',
         'PathBuf::from(std::env::var_os("DEVECO_HOME").unwrap_or_else(|| '
         '"/Applications/DevEco-Studio.app/Contents".into())).join("tools/ohpm/bin/ohpm")',
@@ -117,7 +117,7 @@ def overlay():
     link(ROOT / 'src', APP.parent / 'src')
     link(ROOT / 'packages/plugin-sdk', APP.parent / 'packages/plugin-sdk')
     link(BASE / 'frontend', APP.parent / 'dist')
-    manifest = (ROOT / 'src-tauri/Cargo.toml').read_text()
+    manifest = (ROOT / 'src-tauri/Cargo.toml').read_text(encoding='utf-8')
     # Preserve all common dependencies from the authoritative manifest. Platform
     # dependency tables are irrelevant to this OHOS-only overlay.
     common, rest = manifest.split('[target.', 1)
@@ -143,15 +143,15 @@ def overlay():
     write_text(APP / 'Cargo.toml', common + '\n' + profiles + patches)
     lock = ROOT / 'platforms/ohos/Cargo.lock'
     if lock.exists():
-        write_text(APP / 'Cargo.lock', lock.read_text())
-    config = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text())
+        write_text(APP / 'Cargo.lock', lock.read_text(encoding='utf-8'))
+    config = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))
     config['build']['beforeBuildCommand'] = ''
     config['build']['beforeDevCommand'] = ''
     config['identifier'] = 'app.bilimusic.harmony'
     config['bundle']['targets'] = []
     config['app']['windows'] = [{'label': 'main', 'title': 'BiliMusic', 'width': 400, 'height': 800, 'minWidth': 0, 'minHeight': 0}]
     write_text(APP / 'tauri.conf.json', json.dumps(config, ensure_ascii=False, indent=2) + '\n')
-    capability = json.loads((ROOT / 'src-tauri/capabilities/default.json').read_text())
+    capability = json.loads((ROOT / 'src-tauri/capabilities/default.json').read_text(encoding='utf-8'))
     capability['permissions'] = [p for p in capability['permissions'] if not p.startswith('dialog:')]
     capability['permissions'].extend([
         'ohos-player:default',
@@ -186,7 +186,7 @@ def prepare_hap():
     shutil.copy2(ROOT / 'platforms/ohos/PluginPages.ets', ets / 'PluginPages.ets')
     shutil.copy2(ROOT / 'platforms/ohos/code-linter.json5', project / 'code-linter.json5')
     shutil.copy2(ROOT / 'native/ohos-player/ohos/PlayerPlugin.ets', ets / 'PlayerPlugin.ets')
-    (ets / 'NativeQueue.ets').write_text((ROOT / 'native/ohos-player/ohos/NativeQueue.ets').read_text().replace('../../../src/domain/shuffle', './Shuffle'))
+    (ets / 'NativeQueue.ets').write_text((ROOT / 'native/ohos-player/ohos/NativeQueue.ets').read_text(encoding='utf-8').replace('../../../src/domain/shuffle', './Shuffle'), encoding='utf-8')
     shutil.copy2(ROOT / 'src/domain/shuffle.ts', ets / 'Shuffle.ets')
     shutil.copy2(ROOT / 'native/ohos-player/ohos/ResumePolicy.ets', ets / 'ResumePolicy.ets')
     shutil.copy2(ROOT / 'native/ohos-player/ohos/OutputGain.ets', ets / 'OutputGain.ets')
@@ -197,21 +197,21 @@ def prepare_hap():
     native_types = entry / 'src/main/cpp/types/libbilimusic_lib'
     native_types.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / 'platforms/ohos/native.d.ts', native_types / 'Index.d.ts')
-    (native_types / 'oh-package.json5').write_text(json.dumps({'name': 'libbilimusic_lib.so', 'version': '1.0.0', 'types': './Index.d.ts'}))
+    (native_types / 'oh-package.json5').write_text(json.dumps({'name': 'libbilimusic_lib.so', 'version': '1.0.0', 'types': './Index.d.ts'}), encoding='utf-8')
     (entry / 'oh-package.json5').write_text(json.dumps({'name': 'entry', 'version': '0.3.0', 'dependencies': {
         'libentry.so': 'file:./src/main/cpp/types/libentry',
         'libbilimusic_lib.so': 'file:./src/main/cpp/types/libbilimusic_lib',
         '@ohos-rs/ability': 'file:../vendor/ability.har',
-    }}, indent=2))
+    }}, indent=2), encoding='utf-8')
     env, _ = sdk_env('aarch64')
     studio = Path(env['DEVECO_HOME'])
     sdk = Path(env['OHOS_HOME'])
-    metadata = json.loads((sdk / 'native/oh-uni-package.json').read_text())
+    metadata = json.loads((sdk / 'native/oh-uni-package.json').read_text(encoding='utf-8'))
     api = metadata['apiVersion']
     # Huawei changed version notation starting with API 26.
     target_sdk = metadata['platformVersion'] if int(api.split('.')[0]) >= 26 else f"{metadata['platformVersion']}({api})"
-    version = json.loads((ROOT / 'package.json').read_text())['version']
-    native_version = tomllib.loads((ROOT / 'src-tauri/Cargo.toml').read_text())['package']['version']
+    version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
+    native_version = tomllib.loads((ROOT / 'src-tauri/Cargo.toml').read_text(encoding='utf-8'))['package']['version']
     if version != native_version:
         raise RuntimeError('Frontend and native bundle versions must match')
     app_version = json.dumps({'version': version, 'code': mobile_version(version)['androidVersionCode'], 'target': target_sdk})
@@ -295,7 +295,7 @@ def verify_hap(target):
         if package.testzip() is not None:
             raise RuntimeError('HAP ZIP integrity check failed')
         metadata = json.loads(package.read('module.json'))
-        version = json.loads((ROOT / 'package.json').read_text())['version']
+        version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
         expected = mobile_version(version)
         if metadata['app']['versionName'] != version or metadata['app']['versionCode'] != expected['androidVersionCode'] or metadata['app']['bundleName'] != 'app.bilimusic.harmony':
             raise RuntimeError('Unexpected HAP bundle identity/version')

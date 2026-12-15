@@ -19,7 +19,7 @@ def restart():
 
 def replace(path, data):
     tmp = path.with_suffix('.json.publish-tmp')
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     tmp.replace(path)
 
 
@@ -27,7 +27,7 @@ def activate(site, before, after, digest):
     with (site / '.release-workflow.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         paths = {key: site / (key + '.json') for key in ('updater', 'releases')}
-        current = {key: json.loads(path.read_text()) for key, path in paths.items()}
+        current = {key: json.loads(path.read_text(encoding='utf-8')) for key, path in paths.items()}
         if any(current[key] not in (before[key], after[key]) for key in paths):
             raise RuntimeError('Website changed since release planning')
         count = read_api('download-stats')['total']

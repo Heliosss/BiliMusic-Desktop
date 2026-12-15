@@ -201,7 +201,7 @@ def push_gitee_source(repository, source, login, token, checkout):
             '  "Username for "*) printf "%s\\n" "$BILIMUSIC_GITEE_LOGIN" ;;\n'
             '  "Password for "*) printf "%s\\n" "$BILIMUSIC_GITEE_PASSWORD" ;;\n'
             '  *) exit 1 ;;\nesac\n'
-        )
+        , encoding='utf-8')
         askpass.chmod(0o700)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith('GIT_TRACE') and key not in ('GIT_CURL_VERBOSE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')}
@@ -324,7 +324,7 @@ def stage_website_apks(site, work, manifest):
 def deploy_site(site, work, candidate, previous, run, get):
     """Replace only the manifest, preserving the site and PostgreSQL counters."""
     path, backup = Path(site) / 'releases.json', Path(work) / 'previous-live-releases.json'
-    current = json.loads(path.read_text())
+    current = json.loads(path.read_text(encoding='utf-8'))
     require(current in (previous, candidate), 'Live website changed concurrently; refusing deployment')
     stage_website_apks(site, work, candidate)
     before = get('/api/v1/download-stats')['total']
@@ -564,7 +564,7 @@ class Publisher:
         self.report_lock = threading.RLock()
         self.work.mkdir(parents=True, exist_ok=True)
         self.opener = urllib.request.build_opener(NoRedirect)
-        self.report = json.loads((self.work / 'report.json').read_text()) if (self.work / 'report.json').exists() else {}
+        self.report = json.loads((self.work / 'report.json').read_text(encoding='utf-8')) if (self.work / 'report.json').exists() else {}
         require(not self.report or self.report['planDigest'] == fingerprint(plan), 'A different release plan already owns this staging directory')
         self.report.pop('complete', None)
         self.report.update(version=plan['version'], source=plan['source'], revision=plan['revision'], planDigest=fingerprint(plan))
@@ -719,7 +719,7 @@ class Publisher:
             manifests = [self.plan[key] for key in keys if self.plan.get(key) is not None]
             if on_server:
                 try:
-                    installed = json.loads((site / name).read_text())
+                    installed = json.loads((site / name).read_text(encoding='utf-8'))
                 except FileNotFoundError:
                     require(optional and 'previousUpdater' not in self.plan, 'Live website ' + name + ' is missing')
                 else:
@@ -929,7 +929,7 @@ class Publisher:
                     require(not asset['binary'], 'Binary name is already used; choose a revision-specific filename')
                     backup = self.work / 'original-assets' / channel
                     backup.mkdir(parents=True, exist_ok=True)
-                    proof = json.loads((self.work / 'metadata-backup-proof.json').read_text())
+                    proof = json.loads((self.work / 'metadata-backup-proof.json').read_text(encoding='utf-8'))
                     require(proof['planDigest'] == fingerprint(self.plan), 'Metadata backup belongs to another plan')
                     original = next((x for x in proof['results'] if x['channel'] == channel and x['name'] == asset['name']), None)
                     require(original and (original['id'] == existing['id'] or existing.get('state') not in ('uploaded', None)), 'Metadata attachment changed concurrently')
@@ -1042,7 +1042,7 @@ class Publisher:
         return {'name': path.name, 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(), 'binary': False}
 
     def finish_release(self):
-        verification = json.loads((self.work / 'download-verification.json').read_text())
+        verification = json.loads((self.work / 'download-verification.json').read_text(encoding='utf-8'))
         require(verification['planDigest'] == fingerprint(self.plan), 'Download verification belongs to another plan')
         downloads = verification['results']
         if 'changedPlatforms' in self.plan:
@@ -1112,7 +1112,7 @@ class Publisher:
         previous = self.plan.get('previousUpdater')
         site_feed = Path(self.plan['siteRoot']) / 'updater.json'
         if previous is not None:
-            require(site_feed.exists() and json.loads(site_feed.read_text()) in (previous, updater), 'Live updater changed concurrently')
+            require(site_feed.exists() and json.loads(site_feed.read_text(encoding='utf-8')) in (previous, updater), 'Live updater changed concurrently')
         # Every archive/signature was uploaded and hash-verified before exposing this feed.
         for channel in ('github', 'gitee'):
             path = '/contents/website/updater.json'
@@ -1183,7 +1183,7 @@ class Publisher:
         raise RuntimeError('Public mirror caches not yet consistent; rerun to resume, old packages retained')
 
     def verify_manifest_proof(self):
-        proof = json.loads((self.work / 'public-manifest-verification.json').read_text())
+        proof = json.loads((self.work / 'public-manifest-verification.json').read_text(encoding='utf-8'))
         require(proof.get('planDigest') == fingerprint(self.plan), 'Manifest verification belongs to another plan')
         urls = ['https://gitee.com/' + self.plan['repos']['gitee'] + '/raw/main/website/releases.json',
                 'https://raw.githubusercontent.com/' + self.plan['repos']['github'] + '/main/website/releases.json']
@@ -1247,12 +1247,12 @@ def remote_main(work, phase, site_filing_pending=False, keep_superseded=False, p
         request = json.loads(sys.stdin.readline())
         plan, documents = request['plan'], request['documents']
     else:
-        plan = json.loads((Path(work) / 'plan.json').read_text())
+        plan = json.loads((Path(work) / 'plan.json').read_text(encoding='utf-8'))
     publisher = Publisher(plan, secrets, work)
     publisher.download_policy = policy
     filing_receipt = Path(work) / 'site-filing-pending.json'
     if filing_receipt.exists():
-        require(json.loads(filing_receipt.read_text())['planDigest'] == fingerprint(plan), 'Filing acknowledgement belongs to another plan')
+        require(json.loads(filing_receipt.read_text(encoding='utf-8'))['planDigest'] == fingerprint(plan), 'Filing acknowledgement belongs to another plan')
         site_filing_pending = True
     publisher.site_filing_pending = site_filing_pending
     try:
@@ -1261,7 +1261,7 @@ def remote_main(work, phase, site_filing_pending=False, keep_superseded=False, p
                 publisher.check_gitee_capacity(documents, mode='prune')
             elif phase == 'reserve':
                 site = Path(plan['siteRoot'])
-                require(json.loads((site / 'releases.json').read_text()) in (plan['previous'], plan['manifest']),
+                require(json.loads((site / 'releases.json').read_text(encoding='utf-8')) in (plan['previous'], plan['manifest']),
                         'Website release changed since planning')
                 publisher.check_gitee_capacity(publisher.documentation_bundle(), mode='prune')
                 publisher.check_ci()
@@ -1306,7 +1306,7 @@ def connect_release_ssh(host, user, *, password_prompt=None):
         if known_hosts:
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / 'known_hosts'
-                path.write_text(known_hosts + '\n')
+                path.write_text(known_hosts + '\n', encoding='utf-8')
                 ssh.load_host_keys(str(path))
         else:
             ssh.load_system_host_keys()
@@ -1520,7 +1520,7 @@ def download_policy(args):
 
 
 def site_manifests(args, before, after):
-    script = Path(__file__).with_name('release_site.py').read_text()
+    script = Path(__file__).with_name('release_site.py').read_text(encoding='utf-8')
     command = shlex.join(['python3', '-c', script, args.site_root])
     with connect_release_ssh(args.ssh_host, args.ssh_user) as ssh:
         stdin, stdout, stderr = ssh.exec_command(command, timeout=600)
