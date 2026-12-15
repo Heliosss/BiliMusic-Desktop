@@ -20,6 +20,7 @@ type Ports = {
   play: (track: Track) => Promise<void>
   waiting: () => void
   stopped: (error?: unknown) => void
+  paused?: () => void
   offline: () => boolean
   allowed?: (track: Track) => boolean
   resolve?: ResolveTask
@@ -53,6 +54,7 @@ export class EntryPlayer {
   }
   pause() {
     this.stop()
+    this.ports.paused?.()
     const q = this.queue
     if (q) this.commit({...q, entries: q.entries.map(row => (row.status === 'resolving' ? {...row, status: 'pending'} : row))})
     this.ports.stopped()

@@ -2,6 +2,7 @@ import {useLoudnessSettings} from '../../services/loudness'
 import type {NativeControlAction} from './contracts'
 import {normalizeNativeSnapshot} from './contracts'
 import {createSnapshotOrder} from './snapshotOrder'
+import {createPlaybackHandoff} from './playbackHandoff'
 import {writeNativeQueue} from './nativeQueue'
 import {sourceTrack} from '../../domain/importedPresentation'
 import {addPluginListener, invoke, type PluginListener} from '@tauri-apps/api/core'
@@ -22,6 +23,7 @@ let listenerGeneration = 0
 let lastEventAt = performance.now()
 const clock = createNativeClock()
 const order = createSnapshotOrder()
+const handoff = createPlaybackHandoff()
 
 function removeRetiredListeners() {
   for (const value of retiredListeners) {
@@ -47,6 +49,14 @@ function bindIOSAudio() {
   ready = addPluginListener<IOSAudioState>('ios-player', 'state', state => {
     if (generation !== listenerGeneration) return
     if (!order.accept(state)) return
+    if (state.action) {
+      if (!handoff.shouldAcceptNativeAction(state)) return
+      lastEventAt = performance.now()
+      consumer?.(normalizeNativeSnapshot(state))
+      return
+    }
+    if (!handoff.shouldAcceptNativeSnapshot(state)) return
+    handoff.completeAdvance()
     lastEventAt = performance.now()
     clock.update(state, performance.now())
     consumer?.(normalizeNativeSnapshot(state))
@@ -98,8 +108,23 @@ export async function playIOSAudio(track: Track, url: string, position: number, 
 }
 export const controlIOSAudio = (action: NativeControlAction, value = 0, settingsRevision?: number, playback?: {id: string; session?: string}) => invoke('plugin:ios-player|control', {action, value, ...playback, ...(settingsRevision !== undefined ? {settingsRevision} : {})})
 export const snapshotIOSAudio = async () => {
+  const observed = order.latest
   const state = await invoke<IOSAudioState>('plugin:ios-player|snapshot')
-  if (!order.accept(state)) return normalizeNativeSnapshot(order.latest!)
+  const serviceStopped = state.stopped && !state.engineInstanceId && !state.id && !state.action
+  const accepted = serviceStopped ? order.retireIfCurrent(observed) : order.accept(state)
+  if (!accepted) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
+  if (serviceStopped) {
+    handoff.retireEngine(observed?.engineInstanceId)
+    clock.update(state, performance.now())
+    return normalizeNativeSnapshot(state)
+  }
+  if (state.action) {
+    if (!handoff.shouldAcceptNativeAction(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
+    lastEventAt = performance.now()
+    return normalizeNativeSnapshot(state)
+  }
+  if (!handoff.shouldAcceptNativeSnapshot(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
+  handoff.completeAdvance()
   lastEventAt = performance.now()
   clock.update(state, performance.now())
   return normalizeNativeSnapshot(state)

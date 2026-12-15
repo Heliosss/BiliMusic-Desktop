@@ -41,6 +41,7 @@ import {isExpiredPlaybackSource, isConnectionError} from '../../services/userErr
 import {playbackDiagnosticStep, playbackIssue, type PlaybackIssue} from './playbackIssue'
 import {demoTracks} from '../library/demoTracks'
 import {createDesktopSleepTimer, noSleep, type SleepState} from './desktopSleepTimer'
+import {createPlaybackHandoff, type PlaybackWatermark} from './playbackHandoff'
 
 export type PlaybackStatus = 'idle' | 'resolving' | 'buffering' | 'playing' | 'paused' | 'error'
 export const playbackRates = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
@@ -196,8 +197,54 @@ async function refreshPlanGain(trackId: string, initialGain: number | undefined,
 }
 
 const controlScope = createOperationScope()
+const playbackHandoff = createPlaybackHandoff()
 let playRequest = 0
 let logicalPlaybackVersion = 0
+let lastNativeState: IOSAudioState | undefined
+let desktopPlaybackKey: string | undefined
+let nativeAdvanceTask: Promise<void> | undefined
+const mobileEndedIdentities = new Set<string>()
+function addMobileEndedIdentity(identity: string) {
+  if (mobileEndedIdentities.size >= 128) {
+    const first = mobileEndedIdentities.values().next().value
+    if (first !== undefined) mobileEndedIdentities.delete(first)
+  }
+  mobileEndedIdentities.add(identity)
+}
+function playbackWatermark(): PlaybackWatermark {
+  const state = usePlayerStore.getState()
+  return {
+    engineInstanceId: lastNativeState?.engineInstanceId,
+    sessionId: lastNativeState?.sessionId,
+    sourceRevision: lastNativeState?.sourceRevision ?? lastNativeState?.revision,
+    revision: lastNativeState?.revision,
+    sequence: lastNativeState?.sequence,
+    trackId: state.current?.id ?? lastNativeState?.id,
+    playRequest,
+    logicalPlaybackVersion
+  }
+}
+function markExplicitPauseNow() {
+  return playbackHandoff.markExplicitPause(playbackWatermark())
+}
+function clearExplicitPauseNow() {
+  return playbackHandoff.clearExplicitPause()
+}
+function nativeEndedIdentity(state: IOSAudioState, fallbackTrackId?: string) {
+  return [state.engineInstanceId ?? 'legacy', state.sessionId ?? '', state.sourceRevision ?? state.revision ?? 0, state.track?.id ?? state.id ?? fallbackTrackId ?? ''].join('\u0000')
+}
+function trackNativeAdvance(task: Promise<unknown>) {
+  const pending = Promise.resolve(task)
+    .then(
+      () => undefined,
+      () => undefined
+    )
+    .finally(() => {
+      if (nativeAdvanceTask === pending) nativeAdvanceTask = undefined
+      playbackHandoff.completeAdvance()
+    })
+  nativeAdvanceTask = pending
+}
 export const logicalPlaybackIdentity = () => `${logicalPlaybackVersion}:${isMobile ? nativeSession || '' : ''}`
 const startPlaybackDiagnosticTrace = (details: DiagnosticDetails, id?: string) => startDiagnosticTrace('playback', details, id, isPlaybackOffline)
 let playbackTrace: {id: string; trace: ReturnType<typeof startDiagnosticTrace>; firstData: boolean} | undefined
@@ -465,6 +512,7 @@ async function resumeDesktopPlayback(track: Track, valid: () => boolean, explici
 async function ensurePlaying(explicit = true) {
   const state = usePlayerStore.getState()
   if (!state.current || state.status !== 'paused') return
+  clearExplicitPauseNow()
   if (!isMobile) desktopSleep.dismiss()
   const valid = controlScope.begin('transport')
   if (isAndroid) {
@@ -494,6 +542,10 @@ export function resetPlayerForAccount() {
   controlScope.invalidate()
   advanceAccountEpoch()
   playbackTrace = undefined
+  playbackHandoff.reset()
+  lastNativeState = undefined
+  desktopPlaybackKey = undefined
+  mobileEndedIdentities.clear()
   ++queueIntent
   ++playRequest
   loadedTrackId = null
@@ -626,6 +678,8 @@ function bindAudioEvents(element: HTMLAudioElement) {
   let endedRequest: number | undefined
   on('ended', () => {
     if (!loadedTrackId || element.ended === false || endedRequest === playRequest) return
+    const key = desktopPlaybackKey ?? `desktop:desktop:${sourceSwitchRequest}:${loadedTrackId}:${playRequest}`
+    if (!playbackHandoff.shouldAcceptEnded(key)) return
     endedRequest = playRequest
     void usePlayerStore.getState().next(true)
   })
@@ -713,12 +767,14 @@ export const usePlayerStore = create<PlayerState>()(
         const request = ++playRequest,
           qualityIntent = sourceSwitchRequest,
           seekRevision = desktopSeekRevision
+        clearExplicitPauseNow()
         const openingPosition = previous.current?.id === track.id && startAt !== undefined && Number.isFinite(startAt) ? Math.max(0, startAt) : 0
         requestedStartAt = startAt
         pendingDesktopUpgrade = undefined
         ++queueIntent
         if (previous.current?.id !== track.id) flushPosition()
         loadedTrackId = null
+        desktopPlaybackKey = undefined
         desktopObservation = undefined
         desktopSeek = undefined
         nativePositionObservedAt = undefined
@@ -832,6 +888,7 @@ export const usePlayerStore = create<PlayerState>()(
           element.src = plan.url
           element.playbackRate = get().rate
           loadedTrackId = storedTrack.id
+          desktopPlaybackKey = `desktop:desktop:${sourceSwitchRequest}:${storedTrack.id}:${request}`
           if (position > 0)
             position = await preparePlaybackStart(
               element,
@@ -1073,7 +1130,10 @@ export const usePlayerStore = create<PlayerState>()(
         if (!isMobile && (status === 'paused' || status === 'error')) desktopSleep.dismiss()
         const cancelDesktopResume = status === 'paused' && pendingDesktopResume?.()
         const valid = controlScope.begin('transport')
-        if (cancelDesktopResume) return
+        if (cancelDesktopResume) {
+          markExplicitPauseNow()
+          return
+        }
         const failed = (error: unknown) => {
           if (valid()) set({error: playbackIssue('audio-control', error, '无法控制播放，请重试')})
         }
@@ -1081,11 +1141,14 @@ export const usePlayerStore = create<PlayerState>()(
         // song. Only recovery of an interrupted attempt uses the live position.
         const resumeAt = () => (status === 'error' ? (initialPositionPending || loadedTrackId !== current.id ? requestedStartAt : Math.max(0, get().progressSeconds)) : undefined)
         if (!inDesktopShell) {
+          if (status === 'playing') markExplicitPauseNow()
+          else clearExplicitPauseNow()
           set({status: status === 'playing' ? 'paused' : 'playing'})
           return
         }
         if (isMobile) {
           if (status === 'resolving') {
+            markExplicitPauseNow()
             ++playRequest
             loadedTrackId = null
             initialPositionPending = false
@@ -1096,9 +1159,12 @@ export const usePlayerStore = create<PlayerState>()(
           if (loadedTrackId === current.id && status !== 'error') {
             const pausing = status === 'playing' || status === 'buffering'
             if (isAndroid && !pausing) {
+              clearExplicitPauseNow()
               await resumeAndroidPlayback(current, valid, initialPositionPending ? requestedStartAt : get().progressSeconds, true)
               return
             }
+            if (pausing) markExplicitPauseNow()
+            else clearExplicitPauseNow()
             set({status: pausing ? 'paused' : 'playing'})
             try {
               await controlMobileAudio(pausing ? 'pause' : 'resume-user')
@@ -1117,18 +1183,23 @@ export const usePlayerStore = create<PlayerState>()(
           if (nativeState.id === current.id && !nativeState.stopped && status !== 'error') {
             const pausing = nativeState.status === 'playing' || nativeState.status === 'buffering'
             if (isAndroid && !pausing) {
+              clearExplicitPauseNow()
               await resumeAndroidPlayback(current, valid, nativeState.position, true)
               return
             }
+            if (pausing) markExplicitPauseNow()
+            else clearExplicitPauseNow()
             set({status: pausing ? 'paused' : 'playing'})
             await controlMobileAudio(pausing ? 'pause' : 'resume-user').catch(failed)
           } else if (isAndroid && androidDetachedPosition?.request === playRequest && androidDetachedPosition.trackId === current.id) {
+            clearExplicitPauseNow()
             await restartDetachedAndroid(current, valid, androidDetachedPosition.seconds, androidDetachedPosition.observedAt)
           } else await get().play(current, resumeAt(), false, undefined, !!active)
           return
         }
         const element = playerAudio()
         if (status === 'resolving') {
+          markExplicitPauseNow()
           ++playRequest
           loadedTrackId = null
           initialPositionPending = false
@@ -1136,9 +1207,13 @@ export const usePlayerStore = create<PlayerState>()(
           set({status: 'paused'})
           return
         }
-        if (status === 'playing' || status === 'buffering') element.pause()
-        else if (loadedTrackId === current.id && element.src && status !== 'error') await resumeDesktopPlayback(current, valid, true)
-        else await get().play(current, resumeAt(), false, undefined, !!active)
+        if (status === 'playing' || status === 'buffering') {
+          markExplicitPauseNow()
+          element.pause()
+        } else if (loadedTrackId === current.id && element.src && status !== 'error') {
+          clearExplicitPauseNow()
+          await resumeDesktopPlayback(current, valid, true)
+        } else await get().play(current, resumeAt(), false, undefined, !!active)
       },
       toggleQueue: () => set(({queueOpen}) => ({queueOpen: !queueOpen})),
       setQueueOpen: open => set(state => (state.queueOpen === open ? state : {queueOpen: open})),
@@ -1387,6 +1462,10 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
     if (isMobile) void controlMobileAudio('pause').catch(() => undefined)
     usePlayerStore.setState({status: 'resolving', error: null})
   },
+  paused() {
+    controlScope.invalidate()
+    markExplicitPauseNow()
+  },
   play: track => usePlayerStore.getState().play(track, 0, false, undefined, true),
   stopped(error) {
     usePlayerStore.setState({status: error ? 'error' : 'paused', error: error ? playbackIssue('audio-source', error, '未找到可播放的视频') : null})
@@ -1400,6 +1479,10 @@ const desktopSleep = createDesktopSleepTimer(
   () => {
     ++sleepPauseRevision
     if (entryPlayer.resolving) entryPlayer.pause()
+    else {
+      const active = usePlayerStore.getState().status
+      if (active === 'playing' || active === 'buffering' || active === 'resolving') markExplicitPauseNow()
+    }
     ++playRequest
     pendingDesktopUpgrade = undefined
     const state = usePlayerStore.getState()
@@ -1531,7 +1614,24 @@ export const nativeLyricPlaybackSession = (id: string) => (nativeLyricsScope?.id
 let floatingStyleRevision = 0
 function onNativeState(state: Awaited<ReturnType<typeof snapshotMobileAudio>> & IOSAudioState) {
   if (accountResetting) return
-  nativeAutonomousQueue = state.capabilities?.autonomousQueue ?? state.autonomousQueue ?? false
+  nativeAutonomousQueue = state.capabilities?.autonomousQueue ?? state.autonomousQueue ?? nativeAutonomousQueue
+  const playerBefore = usePlayerStore.getState()
+  if (state.action) {
+    if (
+      !playbackHandoff.shouldAcceptNativeAction(state, {
+        playRequest,
+        trackId: playerBefore.current?.id,
+        autonomousQueue: nativeAutonomousQueue,
+        advancing: Boolean(nativeAdvanceTask),
+        source: 'native'
+      })
+    )
+      return
+    if (nativeAutonomousQueue && ['next', 'previous', 'ended'].includes(state.action)) return
+  } else {
+    if (!playbackHandoff.shouldAcceptNativeSnapshot(state, {playRequest})) return
+    lastNativeState = state
+  }
   const session = state.id && state.engineInstanceId && state.sessionId ? `${state.engineInstanceId}:${state.sessionId}` : undefined
   const newSession = session !== undefined && session !== nativeSession
   if (!state.action && state.track?.queueEntryId) {
@@ -1626,18 +1726,24 @@ function onNativeState(state: Awaited<ReturnType<typeof snapshotMobileAudio>> & 
     if (!isAndroid || player.status === 'paused' || player.status === 'error') void player.toggle()
     return
   }
-  if (nativeAutonomousQueue && ['next', 'previous', 'ended'].includes(state.action ?? '')) return
   if (state.action === 'next') {
-    void usePlayerStore.getState().next()
+    trackNativeAdvance(usePlayerStore.getState().next())
     return
   }
   if (state.action === 'previous') {
-    void usePlayerStore.getState().previous()
+    trackNativeAdvance(usePlayerStore.getState().previous())
     return
   }
-  if (state.action === 'ended' && state.autonomousQueue) return
   if (state.action === 'ended') {
-    void usePlayerStore.getState().next(true)
+    const current = usePlayerStore.getState().current
+    const endedTrackId = state.id ?? state.track?.id ?? lastNativeState?.id
+    if (endedTrackId && current && endedTrackId !== current.id) return
+    const identity = nativeEndedIdentity(state, current?.id)
+    const endedKey = `${identity}\u0000${playRequest}`
+    if (mobileEndedIdentities.has(endedKey)) return
+    if (!playbackHandoff.shouldAcceptEnded(endedKey)) return
+    addMobileEndedIdentity(endedKey)
+    trackNativeAdvance(usePlayerStore.getState().next(true))
     return
   }
   if (!state.id) {
