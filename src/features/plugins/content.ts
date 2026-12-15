@@ -110,6 +110,9 @@ export class ContentDirectory {
   private readonly directoryTag: string
   private readonly pageTag: string
   private readonly detachSource?: () => void
+  private readonly boundAuthScope: PluginCallScope
+  private boundAccountSession?: string
+  private boundAuthVersion?: string
   readonly query: DirectoryQuery
   readonly key: string
   subscribe = (callback: () => void) => {
@@ -127,6 +130,9 @@ export class ContentDirectory {
     this.key = JSON.stringify([source.key, this.query])
     this.pool = options?.pool ?? new InflightQueryPool()
     this.now = options?.now ?? Date.now
+    this.boundAuthScope = source.authScope ?? 'foreground'
+    this.boundAccountSession = source.accountSession
+    this.boundAuthVersion = source.authVersion
     this.directoryTag = `dir:${this.key}:${++nextDirectoryInstanceId}`
     this.pageTag = `${this.directoryTag}:page`
     if (source.signal) {
@@ -160,7 +166,24 @@ export class ContentDirectory {
     return `${this.directoryTag}:epoch:${epoch}`
   }
   private scopePartition(context: PluginCallContext) {
-    return [this.source.key, context.accountSession ?? this.source.accountSession ?? '', context.authScope, context.authVersion ?? this.source.authVersion ?? '']
+    return [this.source.key, context.accountSession ?? this.boundAccountSession ?? '', context.authScope, context.authVersion ?? this.boundAuthVersion ?? '']
+  }
+  private assertScopeBinding(context: PluginCallContext, lock: boolean) {
+    if (context.authScope !== this.boundAuthScope) {
+      throw new PluginError('permission_denied', '目录授权范围不匹配')
+    }
+    const requestedSession = context.accountSession ?? this.source.accountSession ?? ''
+    if (this.boundAccountSession !== undefined && requestedSession !== this.boundAccountSession) {
+      throw new PluginError('stale_context', '目录账号会话已变更')
+    }
+    const requestedVersion = context.authVersion ?? this.source.authVersion ?? ''
+    if (this.boundAuthVersion !== undefined && requestedVersion !== this.boundAuthVersion) {
+      throw new PluginError('stale_context', '目录授权版本已变更')
+    }
+    if (lock) {
+      this.boundAccountSession ??= requestedSession
+      this.boundAuthVersion ??= requestedVersion
+    }
   }
   private resolveCallContext(options: RequestOptions): {context: PluginCallContext; dispose: () => void} {
     const now = this.now()
@@ -178,9 +201,9 @@ export class ContentDirectory {
     }
     return {
       context: createCallContext({
-        accountSession: this.source.accountSession,
-        authScope: this.source.authScope ?? 'foreground',
-        authVersion: this.source.authVersion,
+        accountSession: this.boundAccountSession ?? this.source.accountSession,
+        authScope: this.boundAuthScope,
+        authVersion: this.boundAuthVersion ?? this.source.authVersion,
         owner: this.source.owner,
         budgetMs: options.timeoutMs,
         signal: options.signal,
@@ -190,9 +213,11 @@ export class ContentDirectory {
     }
   }
   private validateCall(options: RequestOptions, context: PluginCallContext) {
+    this.assertScopeBinding(context, false)
     checkSignal(options.signal)
     checkSignal(context.signal)
     if (isCallContextExpired(context, this.now())) throw new PluginError('timeout', '请求已超时')
+    this.assertScopeBinding(context, true)
   }
   close() {
     this.closed = true
@@ -227,6 +252,7 @@ export class ContentDirectory {
           const myEpoch = this.refreshEpoch
           const page = await this.fetchPage(undefined, sharedSignal, sharedContext)
           this.assertOpen()
+          if (isCallContextExpired(sharedContext, this.now())) throw new PluginError('timeout', '请求已超时')
           if (this.refreshEpoch !== myEpoch || sharedSignal.aborted) stale()
           if (this.state) return this.state
           const cursors = new Set<string>()
@@ -354,12 +380,14 @@ export class ContentDirectory {
       rejectAbort(abortedError())
     }
     task.signal.addEventListener('abort', onTaskAbort, {once: true})
+    const refreshContext = deriveCallContext(context, {signal: task.signal, deadlineMs: context.deadlineMs, now: this.now()})
     const work = (async () => {
       try {
-        const page = await this.fetchPage(undefined, task.signal, context)
+        const page = await this.fetchPage(undefined, task.signal, refreshContext)
         this.assertOpen()
         if (this.closed) stale()
         if (this.refreshEpoch !== myEpoch || task.signal.aborted) throw abortedError()
+        if (isCallContextExpired(refreshContext, this.now())) throw new PluginError('timeout', '目录读取已超时')
         const cursors = new Set<string>()
         if (page.next && cursors.has(page.next)) invalid('目录游标重复')
         if (page.next) cursors.add(page.next)
@@ -429,6 +457,7 @@ export class ContentDirectory {
           async (sharedSignal, sharedContext) => {
             const page = await this.fetchPage(expected, sharedSignal, sharedContext)
             this.assertOpen()
+            if (isCallContextExpired(sharedContext, this.now())) throw new PluginError('timeout', '请求已超时')
             if (this.refreshEpoch !== expectedEpoch || this.state !== expected || sharedSignal.aborted) stale()
             if (page.next && this.cursors.has(page.next)) invalid('目录游标重复')
             const cursors = new Set(this.cursors)
@@ -573,6 +602,7 @@ export class ContentDirectory {
           const result = await metadata(kind, input, sharedSignal, sharedContext)
           this.source.check()
           checkSignal(sharedSignal)
+          if (isCallContextExpired(sharedContext, this.now())) throw new PluginError('timeout', '请求已超时')
           if (kind === 'artwork' && result !== null && (typeof result !== 'string' || result.length > 64)) invalid('封面需要返回当前来源的图片引用')
           return result
         }
@@ -606,6 +636,7 @@ export class ContentDirectory {
           const result = await resolve(id, input, sharedSignal, sharedContext)
           this.source.check()
           checkSignal(sharedSignal)
+          if (isCallContextExpired(sharedContext, this.now())) throw new PluginError('timeout', '请求已超时')
           return validateProtocolPayload('ResolveResult', result)
         }
       )

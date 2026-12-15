@@ -15,6 +15,7 @@ type InflightConsumer = {
   reject: (reason: unknown) => void
   signal?: AbortSignal
   check?: () => void
+  deadlineMs: number
   cleanup: () => void
   done: boolean
 }
@@ -163,17 +164,19 @@ export class InflightQueryPool {
     entry.settled = true
     this.removeEntry(entry)
     this.disposeEntry(entry)
+    const currentTime = entry.now()
+    const groupExpired = entry.deadlineMs <= currentTime
     const consumers = [...entry.consumers]
     entry.consumers.clear()
     for (const current of consumers) {
       if (current.done) continue
       current.done = true
       current.cleanup()
-      this.deliverToConsumer(current, value)
+      this.deliverToConsumer(current, value, currentTime, groupExpired)
     }
   }
 
-  private deliverToConsumer(consumer: InflightConsumer, value: unknown) {
+  private deliverToConsumer(consumer: InflightConsumer, value: unknown, currentTime: number, groupExpired: boolean) {
     try {
       consumer.check?.()
     } catch (error) {
@@ -181,6 +184,7 @@ export class InflightQueryPool {
       return
     }
     if (consumer.signal?.aborted) consumer.reject(new PluginError('cancelled', '请求已取消'))
+    else if (groupExpired || consumer.deadlineMs <= currentTime) consumer.reject(new PluginError('timeout', '请求已超时'))
     else consumer.resolve(value)
   }
 
@@ -268,6 +272,7 @@ export class InflightQueryPool {
       reject: rejectPromise,
       signal: context.signal,
       check,
+      deadlineMs: Math.min(entry.deadlineMs, context.deadlineMs),
       cleanup: () => {},
       done: false
     }

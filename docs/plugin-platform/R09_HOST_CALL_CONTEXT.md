@@ -56,9 +56,10 @@ const source: DirectorySource = {
 
 ## 3. `ContentDirectory` 分页与快照隔离（`src/features/plugins/content.ts`）
 
-- `ensure(options?)`：并发 `ensure` 共享同一次初始读取；支持按消费者独立取消/超时。
+- 固定授权绑定：每个 `ContentDirectory` 绑定到固定的来源实例、账号会话、授权范围（`authScope`，默认 `foreground`）与授权版本（`authVersion`）。跨授权范围调用立即返回 `permission_denied`，跨账号会话或授权版本调用立即返回 `stale_context`，串行与并发均不跨区复用快照；不同授权范围应使用各自独立的 `ContentDirectory`（仍可共享同一个 `InflightQueryPool`，在途键按分区严格隔离）。
+- `ensure(options?)`：并发 `ensure` 共享同一次初始读取；支持按消费者独立取消/超时，并在提交快照及交付前复核截止时间。
 - `more(expected, options?)`：按 `(snapshotId, revision, cursor | orderOffset)` 共享同一次底层读取，同一页最多追加一次；多个正常消费者互不取消；`stale_context` 触发的原子刷新同样在并发下合并为一次。
-- `refresh(options?)`：递增单调 `refreshEpoch`、中止前一次 `refresh` 并使旧分页请求失效；**即使刷新后的新快照 `listRevision` 与旧快照完全相同**，迟到旧分页仍因快照身份与 epoch 不匹配而被拒绝，绝不污染新快照。
+- `refresh(options?)`：递增单调 `refreshEpoch`、中止前一次 `refresh`（派生携带 `task.signal` 的独立 `requestId` 上下文以真实触发宿主 `extension_cancel`）并使旧分页请求失效；**即使刷新后的新快照 `listRevision` 与旧快照完全相同**，迟到旧分页仍因快照身份与 epoch 不匹配而被拒绝，绝不污染新快照。
 - `entries` / `range` / `ordered` / `metadata` / `resolve`：均接受 `AbortSignal | RequestOptions`，通过 `InflightQueryPool` 共享在途读取；`entries` 键保留有序 ID 列表，`resolve` 键包含 `purpose`，前后台 `authScope` 严格隔离。
 - `close()`：标记目录句柄失效（后续访问返回 `stale_context`），只释放当前目录拥有的页面任务，不中断同一共享池中其他存活消费者（如已接纳队列）的只读请求。
 

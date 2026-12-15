@@ -573,17 +573,23 @@ test('shared pool isolates source key, account session, auth scope and auth vers
     ['authVersion', {authVersion: 'digest-a'}, {authVersion: 'digest-b'}]
   ]
   for (const [name, left, right] of partitions) {
-    const {directory, state} = setup({query, pool})
-    const page = await directory.refresh()
-    const entry = page.items.get('item-1')
-    const pending = pendingMethod(state, 'resolve')
-    const p1 = directory.resolve(page, 'find', entry, 'play', {context: createCallContext(left)})
-    const p2 = directory.resolve(page, 'find', entry, 'play', {context: createCallContext(right)})
-    assert.equal(pending.length, 2, name)
-    pending[0].resolve({kind: 'unavailable'})
-    pending[1].resolve({kind: 'unavailable'})
+    const leftDir = setup({query, pool, sourceOptions: {key: `shared-${name}`, ...left}})
+    const rightDir = setup({query, pool, sourceOptions: {key: `shared-${name}`, ...right}})
+    const page1 = await leftDir.directory.refresh()
+    const page2 = await rightDir.directory.refresh()
+    leftDir.state.calls.length = 0
+    rightDir.state.calls.length = 0
+    const pending1 = pendingMethod(leftDir.state, 'resolve')
+    const pending2 = pendingMethod(rightDir.state, 'resolve')
+    const p1 = leftDir.directory.resolve(page1, 'find', page1.items.get('item-1'), 'play', {context: createCallContext(left)})
+    const p2 = rightDir.directory.resolve(page2, 'find', page2.items.get('item-1'), 'play', {context: createCallContext(right)})
+    assert.equal(pending1.length, 1, name)
+    assert.equal(pending2.length, 1, name)
+    pending1[0].resolve({kind: 'unavailable'})
+    pending2[0].resolve({kind: 'unavailable'})
     await Promise.all([p1, p2])
-    assert.equal(state.calls.filter(call => call.method === 'resolve').length, 2, name)
+    assert.equal(leftDir.state.calls.filter(call => call.method === 'resolve').length, 1, name)
+    assert.equal(rightDir.state.calls.filter(call => call.method === 'resolve').length, 1, name)
   }
 })
 
@@ -1257,4 +1263,200 @@ test('legacy extension dispatch without callContext keeps exact payload shape', 
   assert.equal(calls[1].command, 'extension_dispatch')
   assert.deepEqual(Object.keys(calls[1].args).sort(), ['callerRequest', 'kind', 'payload', 'pluginId'])
   assert.equal(calls[1].args.callerRequest, undefined)
+})
+
+test('directory rejects mismatched authScope, accountSession and authVersion serially and concurrently', async () => {
+  // Serial: foreground snapshot must never be returned to queueResolution
+  {
+    const {directory, state} = setup({query: {directory: 'music', limit: 2}})
+    const fgPage = await directory.ensure({context: createCallContext({authScope: 'foreground'})})
+    assert.equal(directory.current, fgPage)
+    await assert.rejects(directory.ensure({context: createCallContext({authScope: 'queueResolution'})}), {code: 'permission_denied'})
+    await assert.rejects(directory.more(fgPage, {context: createCallContext({authScope: 'queueResolution'})}), {code: 'permission_denied'})
+    await assert.rejects(directory.refresh({context: createCallContext({authScope: 'queueResolution'})}), {code: 'permission_denied'})
+    await assert.rejects(directory.resolve(fgPage, 'find', fgPage.items.get('item-1'), 'play', {context: createCallContext({authScope: 'queueResolution'})}), {code: 'permission_denied'})
+    assert.equal(state.calls.filter(call => call.method === 'browse').length, 1)
+  }
+
+  // Concurrent: queueResolution cannot race with or read foreground snapshot
+  {
+    const {directory, state} = setup({query: {directory: 'music', limit: 2}})
+    const pending = pendingMethod(state, 'browse')
+    const fgPromise = directory.ensure({context: createCallContext({authScope: 'foreground'})})
+    const qrPromise = directory.ensure({context: createCallContext({authScope: 'queueResolution'})})
+    await assert.rejects(qrPromise, {code: 'permission_denied'})
+    assert.equal(pending.length, 1)
+    pending[0].resolve(browsePage(state, pending[0].args[0]))
+    const fgPage = await fgPromise
+    assert.equal(directory.current, fgPage)
+  }
+
+  // Serial and concurrent accountSession / authVersion mismatch on same directory
+  for (const [firstOpts, secondOpts] of [
+    [{accountSession: 'acct-1'}, {accountSession: 'acct-2'}],
+    [{authVersion: 'digest-a'}, {authVersion: 'digest-b'}]
+  ]) {
+    const serial = setup({query: {directory: 'music', limit: 2}})
+    const first = await serial.directory.ensure({context: createCallContext(firstOpts)})
+    assert.equal(serial.directory.current, first)
+    await assert.rejects(serial.directory.ensure({context: createCallContext(secondOpts)}), {code: 'stale_context'})
+
+    const concurrent = setup({query: {directory: 'music', limit: 2}})
+    const pending = pendingMethod(concurrent.state, 'browse')
+    const p1 = concurrent.directory.ensure({context: createCallContext(firstOpts)})
+    const p2 = concurrent.directory.ensure({context: createCallContext(secondOpts)})
+    await assert.rejects(p2, {code: 'stale_context'})
+    assert.equal(pending.length, 1)
+    pending[0].resolve(browsePage(concurrent.state, pending[0].args[0]))
+    await p1
+  }
+
+  // Bound source options reject mismatched call even on the very first request
+  {
+    const bound = setup({query: {directory: 'music', limit: 2}, sourceOptions: {accountSession: 'acct-1', authScope: 'queueResolution', authVersion: 'v1'}})
+    await assert.rejects(bound.directory.ensure({context: createCallContext({authScope: 'foreground', accountSession: 'acct-1', authVersion: 'v1'})}), {code: 'permission_denied'})
+    await assert.rejects(bound.directory.ensure({context: createCallContext({authScope: 'queueResolution', accountSession: 'acct-2', authVersion: 'v1'})}), {code: 'stale_context'})
+    await assert.rejects(bound.directory.ensure({context: createCallContext({authScope: 'queueResolution', accountSession: 'acct-1', authVersion: 'v2'})}), {code: 'stale_context'})
+    assert.equal(bound.state.calls.length, 0)
+  }
+})
+
+test('active refresh supersession and directory close send extension_cancel for each refresh requestId', async () => {
+  const calls = []
+  const pendingByRequestId = new Map()
+  const invoker = createExtensionInvoker((command, args) => {
+    calls.push({command, args})
+    if (command === 'extension_dispatch') {
+      const gate = deferred()
+      pendingByRequestId.set(args.callContext.requestId, gate)
+      return gate.promise
+    }
+    return Promise.resolve()
+  })
+  const makeHostSource = key => ({
+    key,
+    check() {},
+    browse(input, signal, context) {
+      return invoker('demo.music', 'extension', {method: 'browse', input}, undefined, context ?? createCallContext({signal}))
+    }
+  })
+  const directory = new ContentDirectory(makeHostSource('dir-a'), {directory: 'music', limit: 2})
+  const otherDirectory = new ContentDirectory(makeHostSource('dir-b'), {directory: 'other', limit: 2})
+
+  const otherPending = otherDirectory.ensure()
+  const firstRefresh = directory.refresh()
+  const secondRefresh = directory.refresh()
+
+  const dispatches = calls.filter(call => call.command === 'extension_dispatch')
+  assert.equal(dispatches.length, 3)
+  const otherReqId = dispatches[0].args.callContext.requestId
+  const firstReqId = dispatches[1].args.callContext.requestId
+  const secondReqId = dispatches[2].args.callContext.requestId
+  assert.notEqual(firstReqId, secondReqId)
+
+  await assert.rejects(firstRefresh, {code: 'cancelled'})
+  assert.deepEqual(
+    calls.filter(call => call.command === 'extension_cancel').map(call => call.args.requestId),
+    [firstReqId]
+  )
+
+  directory.close()
+  await assert.rejects(secondRefresh, {code: 'stale_context'})
+  assert.deepEqual(
+    calls.filter(call => call.command === 'extension_cancel').map(call => call.args.requestId),
+    [firstReqId, secondReqId]
+  )
+
+  // Unrelated consumer remains unaffected and resolves normally
+  pendingByRequestId.get(otherReqId).resolve({directory: 'other', listRevision: 'v1', reread: false, total: 2, items: baseRows.slice(0, 2)})
+  const otherSnap = await otherPending
+  assert.deepEqual(otherSnap.ids, ['item-1', 'item-2'])
+  assert.equal(calls.filter(call => call.command === 'extension_cancel' && call.args.requestId === otherReqId).length, 0)
+})
+
+test('host dispatch preserves structured IPC error code, message, retryAtMs and field on context-bearing calls', async () => {
+  const cases = [
+    {raw: {code: 'permission_denied', message: 'denied'}, expected: {code: 'permission_denied', message: 'denied'}},
+    {raw: {code: 'rate_limited', message: 'slow down', retryAtMs: 12345}, expected: {code: 'rate_limited', message: 'slow down', retryAtMs: 12345}},
+    {raw: {code: 'invalid_argument', message: 'bad cursor', field: 'cursor'}, expected: {code: 'invalid_argument', message: 'bad cursor', field: 'cursor'}},
+    {raw: {code: 'plugin_cooldown', message: 'cooling down'}, expected: {code: 'plugin_cooldown', message: 'cooling down'}}
+  ]
+  for (const {raw, expected} of cases) {
+    const invoker = createExtensionInvoker(() => Promise.reject(raw))
+    await assert.rejects(invoker('demo.music', 'extension', {method: 'browse'}, undefined, createCallContext({budgetMs: 1000})), error => {
+      assert.equal(error instanceof Error, true)
+      assert.equal(error.code, expected.code)
+      assert.equal(error.message, expected.message)
+      assert.equal(error.retryAtMs, expected.retryAtMs)
+      assert.equal(error.field, expected.field)
+      return true
+    })
+  }
+})
+
+test('shared query rejects expired consumer at delivery even before timeout timer fires', async () => {
+  let fakeNow = 10_000
+  const pool = new InflightQueryPool()
+  const {directory, state} = setup({query: {directory: 'music', limit: 2}, pool, now: () => fakeNow})
+  const first = await directory.refresh({context: createCallContext({budgetMs: 1000, now: fakeNow})})
+  const entry = first.items.get('item-1')
+  const pending = pendingMethod(state, 'resolve')
+
+  const longCtx = createCallContext({budgetMs: 1000, now: fakeNow})
+  const shortCtx = createCallContext({budgetMs: 10, now: fakeNow})
+  const pLong = directory.resolve(first, 'find', entry, 'play', {context: longCtx})
+  const pShort = directory.resolve(first, 'find', entry, 'play', {context: shortCtx})
+  assert.equal(pending.length, 1)
+
+  // Advance controllable clock past short consumer deadline without waiting for timer callback
+  fakeNow += 50
+  pending[0].resolve({kind: 'unavailable'})
+
+  await assert.rejects(pShort, {code: 'timeout'})
+  const longResult = await pLong
+  assert.deepEqual(longResult, {kind: 'unavailable'})
+  assert.equal(pool.size, 0)
+})
+
+test('ensure, more and refresh reject and do not commit snapshot when deadline expires before timer fires', async () => {
+  // ensure
+  {
+    let fakeNow = 20_000
+    const {directory, state} = setup({query: {directory: 'music', limit: 2}, now: () => fakeNow})
+    const pending = pendingMethod(state, 'browse')
+    const promise = directory.ensure({context: createCallContext({budgetMs: 10, now: fakeNow})})
+    assert.equal(pending.length, 1)
+    fakeNow += 50
+    pending[0].resolve(browsePage(state, pending[0].args[0]))
+    await assert.rejects(promise, {code: 'timeout'})
+    assert.equal(directory.current, undefined)
+  }
+
+  // more
+  {
+    let fakeNow = 30_000
+    const {directory, state} = setup({query: {directory: 'music', limit: 2}, now: () => fakeNow})
+    const first = await directory.refresh({context: createCallContext({budgetMs: 1000, now: fakeNow})})
+    const pending = pendingMethod(state, 'browse')
+    const promise = directory.more(first, {context: createCallContext({budgetMs: 10, now: fakeNow})})
+    assert.equal(pending.length, 1)
+    fakeNow += 50
+    pending[0].resolve(browsePage(state, pending[0].args[0]))
+    await assert.rejects(promise, {code: 'timeout'})
+    assert.equal(directory.current, first)
+  }
+
+  // refresh
+  {
+    let fakeNow = 40_000
+    const {directory, state} = setup({query: {directory: 'music', limit: 2}, now: () => fakeNow})
+    const first = await directory.refresh({context: createCallContext({budgetMs: 1000, now: fakeNow})})
+    const pending = pendingMethod(state, 'browse')
+    const promise = directory.refresh({context: createCallContext({budgetMs: 10, now: fakeNow})})
+    assert.equal(pending.length, 1)
+    fakeNow += 50
+    pending[0].resolve(browsePage(state, pending[0].args[0]))
+    await assert.rejects(promise, {code: 'timeout'})
+    assert.equal(directory.current, first)
+  }
 })
