@@ -215,7 +215,7 @@ def validate_candidate_host_config(root, live, candidate):
     expected = normalized_host_config(live, 'Live container settings differ from the supported website configuration')
     actual = normalized_host_config(candidate, 'Candidate container has unsupported host settings')
     # The runtime bind is relocated so the candidate serves its image's code.
-    expected['Binds'] = [f'{root}:/runtime:ro']
+    expected['Binds'] = [f'{Path(root).as_posix()}:/runtime:ro']
     require(expected == actual, 'Candidate container security or resource settings differ from the live container')
 
 
