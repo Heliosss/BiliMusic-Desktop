@@ -39,6 +39,7 @@ import {preparePlaybackStart} from './playbackStart'
 import {moveQueueTracks, reorderQueueTracks, type QueueReorderScope} from './queueGroups'
 import {replaceSeasonEntry} from './seasonQueue'
 import {buildListPlayback, type BuiltListPlayback, type ListPlaybackInput} from './listPlayback'
+import {admitCatalogSnapshot, type CatalogSnapshotInput} from './catalogResolution'
 import {isExpiredPlaybackSource, isConnectionError} from '../../services/userErrors'
 import {playbackDiagnosticStep, playbackIssue, type PlaybackIssue} from './playbackIssue'
 import {demoTracks} from '../library/demoTracks'
@@ -102,6 +103,7 @@ export type PlayerState = {
   playAll: (tracks: Track[], source?: QueueSource) => Promise<void>
   playFromList: (tracks: Track[], trackId: string, source?: QueueSource, startAt?: number, resumeCheckpoint?: boolean) => Promise<void>
   applyListPlayback: (input: ListPlaybackInput) => Promise<BuiltListPlayback | null>
+  admitCatalogPlayback: (input: CatalogSnapshotInput) => Promise<BuiltListPlayback | null>
   replaceQueue: (input: Omit<ListPlaybackInput, 'mode'>) => Promise<BuiltListPlayback | null>
   enqueue: (tracks: Track[]) => void
   playNext: (tracks: Track[]) => void
@@ -793,11 +795,15 @@ function replaceQueueCurrent(queue: EntryQueue, activeTrack: Track | null, activ
   return queue.entries.find(row => row.track?.id === activeTrack.id && !row.hidden)?.queueEntryId
 }
 
+function installCatalogQueue(queue: EntryQueue, mode: ListPlaybackModeValue, active: PlayerState): EntryQueue {
+  return mode === 'replace-queue' ? {...queue, current: replaceQueueCurrent(queue, active.current, active.occurrences?.current)} : queue
+}
+
 async function applyOccurrenceListPlayback(access: PlayerStoreAccess, built: BuiltListPlayback, input: ListPlaybackInput, mode: ListPlaybackModeValue, origins: (track: Track) => VisibilityOrigin[], localParts?: (track: Track) => Track[]) {
   const active = access.get()
   const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
   const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
-  const installedQueue = mode === 'replace-queue' ? {...built.queue, current: replaceQueueCurrent(built.queue, active.current, active.occurrences?.current)} : built.queue
+  const installedQueue = installCatalogQueue(built.queue, mode, active)
   ++queueIntent
   entryPlayer.reset()
   access.set({
@@ -1166,6 +1172,38 @@ export const usePlayerStore = create<PlayerState>()(
           return built
         }
         await applyStandardListPlayback({set, get}, built, input, mode, origins, rules, localParts)
+        return built
+      },
+      admitCatalogPlayback: async input => {
+        const mode = input.mode ?? 'play'
+        const initial = beginPlaybackSelection()
+        if (!(await listPlaybackReady(mode, initial))) return null
+        if (!playbackIntentStillValid(initial, mode === 'play')) return null
+        const origins = (track: Track) => listVisibilityOrigins(track, input.source)
+        const rules = useContentVisibility.getState().rules
+        const localParts = listPlaybackLocalParts(input, useOfflinePlayback.getState().offline, origins, rules)
+        const built = admitCatalogSnapshot({...input, mode, localParts}, listPlaybackVisibility(origins, rules, localParts))
+        if (!built) return null
+        const active = get()
+        const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
+        const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
+        const installedQueue = installCatalogQueue(built.queue, mode, active)
+        entryPlayer.admit(installedQueue, {
+          queueSource: input.source && {...input.source},
+          sourceId: input.sourceId,
+          source: input.adapter
+        })
+        set({queueOrigins})
+        if (mode === 'replace-queue') return built
+        const selected = built.selectedEntry
+        if (!selected) return built
+        if (selected.track) {
+          const target = listPlaybackTargetTrack(built, localParts)
+          if (target) await get().play(target, built.resumeCheckpoint ? undefined : built.startAt, false, built.resumeCheckpoint ? built.startAt : undefined, true)
+          entryPlayer.schedule()
+          return built
+        }
+        await entryPlayer.select(selected.queueEntryId, {start: {startAt: built.startAt, resumeCheckpoint: built.resumeCheckpoint}})
         return built
       },
       replaceQueue: input => get().applyListPlayback({...input, mode: 'replace-queue'}),
@@ -1603,7 +1641,7 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
     const tracks = readyTracks(q)
     const base = q.entries.flatMap(r => (r.track ? [r.track] : []))
     const unchanged = (items: Track[], old?: Track[]) => old && old.length === items.length && !items.some((track, i) => old[i] !== track)
-    const queueSource = options.title ? {kind: 'recommendation' as const, title: options.title} : undefined
+    const queueSource = options.queueSource ?? (options.title ? {kind: 'recommendation' as const, title: options.title} : undefined)
     usePlayerStore.setState({
       occurrences: q.entries.length ? q : undefined,
       queueId: q.entries.length ? q.queueId : requireRandomUuid(),
@@ -1627,7 +1665,7 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
     controlScope.invalidate()
     markExplicitPauseNow()
   },
-  play: track => usePlayerStore.getState().play(track, 0, false, undefined, true),
+  play: (track, start = {startAt: 0, resumeCheckpoint: false}) => usePlayerStore.getState().play(track, start.resumeCheckpoint ? undefined : start.startAt, false, start.resumeCheckpoint ? start.startAt : undefined, true),
   stopped(error) {
     usePlayerStore.setState({status: error ? 'error' : 'paused', error: error ? playbackIssue('audio-source', error, '未找到可播放的视频') : null})
   },
