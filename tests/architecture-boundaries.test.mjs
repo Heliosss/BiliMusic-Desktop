@@ -4,6 +4,7 @@ import {build} from 'esbuild'
 import {readdir, readFile} from 'node:fs/promises'
 import {dirname, join, relative, resolve} from 'node:path'
 import ts from 'typescript'
+import {buildRuntimeGraph} from '../scripts/architecture-baseline.mjs'
 
 async function filesUnder(directory, extension) {
   const entries = await readdir(directory, {withFileTypes: true})
@@ -19,15 +20,7 @@ async function filesUnder(directory, extension) {
   return files.flat()
 }
 
-const runtimeGraph = build({
-  entryPoints: ['src/main.tsx', 'src/large-screen/main.tsx'],
-  outdir: 'artifacts/architecture-checks',
-  bundle: true,
-  write: false,
-  metafile: true,
-  loader: {'.css': 'empty', '.png': 'dataurl'},
-  logLevel: 'silent'
-})
+const runtimeGraph = buildRuntimeGraph(['src/main.tsx', 'src/large-screen/main.tsx'])
 
 test('services never depend on features or app code at runtime', async () => {
   const {metafile} = await runtimeGraph
