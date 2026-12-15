@@ -17,48 +17,6 @@
   ],
   "stateWriteExceptions": [
     {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({error: null})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({error: null})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({queueFeedback: undefined})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({queueOpen: false})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({queueOpen: false})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/app/App.tsx",
-      "expression": "usePlayerStore.setState({queueOpen: true})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
-      "targetMilestone": "M2"
-    },
-    {
       "store": "usePlaylistImport",
       "file": "src/features/library/ImportFavorites.tsx",
       "expression": "usePlaylistImport.setState({ job: { ...current, session: snapshot.session, rows: current.rows.map(row => { const entry = row.entry && entries.get(row.entry.entryId) if (!entry) return row return {...row, entry, status: entry.trackId ? 'saved' : 'missing', chosen: row.chosen?.track.id === entry.trackId ? row.chosen : undefined, candidates: []} }) } })",
@@ -147,13 +105,6 @@
       "file": "src/large-screen/DownloadDialog.tsx",
       "expression": "useDownloadRequest.setState({request: null})",
       "reason": "大屏下载对话框直接写入下载请求状态，待迁移到下载用例接口。",
-      "targetMilestone": "M2"
-    },
-    {
-      "store": "usePlayerStore",
-      "file": "src/large-screen/LargeScreenApp.tsx",
-      "expression": "usePlayerStore.setState({error: null})",
-      "reason": "普通版与大屏界面直接写入播放器状态，待迁移到播放器用例接口后移除跨模块写入。",
       "targetMilestone": "M2"
     }
   ]

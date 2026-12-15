@@ -26,6 +26,7 @@ import {useSyncAttention} from '../services/syncAttention'
 import {unreadPluginUpdates, usePluginStore} from '../services/pluginRegistry'
 import {useFeedbackUpdates} from '../services/feedbackUpdates'
 import {startPlaybackOnLaunch, usePlayerStore} from '../features/player/playerStore'
+import {clearPlaybackError} from '../features/player/playerShell'
 import {connectMediaSession} from '../features/player/mediaSession'
 import {controlMobileAudio} from '../features/player/mobileAudio'
 import {isAndroid} from '../services/platform'
@@ -437,7 +438,7 @@ export function LargeScreenApp() {
                   </button>
                 )}
                 <CopyPlaybackDiagnostics issue={playbackError} track={current} />
-                <button type="button" onClick={() => usePlayerStore.setState({error: null})}>
+                <button type="button" onClick={() => clearPlaybackError()}>
                   关闭
                 </button>
               </div>
