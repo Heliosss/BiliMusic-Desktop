@@ -382,6 +382,13 @@ fn fixture_cases_match_native_codec() {
                             .err()
                             .unwrap_or_else(|| panic!("case {id} should fail"));
                         assert_eq!(error_kind(&error), kind.str(), "case {id} errorKind");
+                        if let Some(name) = expected.opt("error") {
+                            assert_eq!(
+                                error.sdk_error_code(),
+                                Some(name.str()),
+                                "case {id} sdk error code"
+                            );
+                        }
                     }
                     None => {
                         let actual = result.unwrap_or_else(|error| panic!("case {id}: {error}"));

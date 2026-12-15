@@ -280,6 +280,7 @@ function decodeUtf8Sequence(bytes: Uint8Array, index: number, first: number, cou
  * It needs no host timer and is available in both logic and standard contexts.
  */
 function queueMicrotask(callback: () => void): void {
+  if (typeof callback !== 'function') throw new TypeError('callback must be a function')
   void invokeMicrotask(callback)
 }
 

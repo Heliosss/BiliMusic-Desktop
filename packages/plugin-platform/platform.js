@@ -255,6 +255,7 @@
    * It needs no host timer and is available in both logic and standard contexts.
    */
   function queueMicrotask(callback) {
+    if (typeof callback !== 'function') throw new TypeError('callback must be a function')
     void invokeMicrotask(callback)
   }
   /** @internal Run a microtask callback after awaiting the current microtask queue. */

@@ -252,6 +252,22 @@ test('AbortSignal removeEventListener prevents later delivery', () => {
   assert.deepEqual(result, {called: false, aborted: true})
 })
 
+test('queueMicrotask rejects non-function callbacks synchronously', () => {
+  const context = platform()
+  const result = runInContext(
+    `(() => {
+      try {
+        queueMicrotask(undefined)
+        return 'no-error'
+      } catch (error) {
+        return error.name + ':' + (error instanceof TypeError)
+      }
+    })()`,
+    context
+  )
+  assert.equal(result, 'TypeError:true')
+})
+
 test('queueMicrotask defers callbacks until after the current task', async () => {
   const context = platform()
   runInContext(
