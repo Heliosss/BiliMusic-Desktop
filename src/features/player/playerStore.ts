@@ -32,6 +32,7 @@ import {toTrack} from '../../services/collectionTrack'
 import {createPlayerSnapshotStorage} from './playerSnapshot'
 import {playbackPositionScope, readPlaybackCheckpoint, readPlaybackPosition, usablePlaybackPosition, writePlaybackPosition, type PlaybackCheckpoint} from './playbackPosition'
 import {clearPlaylistProgress, recordPlaylistProgress} from '../../services/playlistProgress'
+import {trackMetadataVersion} from '../../services/trackMetadataCommands'
 import {effectiveTrackBounds, getTrackTrim} from '../../services/trackTrim'
 import {automaticResumePolicy, automaticResumePosition, isCollectionPlayback, normalizeResumeThreshold, shouldResumeVideo, type ResumeThreshold} from './resumePolicy'
 import {preparePlaybackStart} from './playbackStart'
@@ -116,7 +117,7 @@ export type PlayerState = {
   toggleShuffle: () => void
   cycleRepeat: () => void
   cyclePlaybackMode: () => void
-  updateTrack: (track: Track) => void
+  updateTrack: (track: Track, expectedVersion?: number) => void
 }
 
 let shuffleDeck = new ShuffleDeck()
@@ -1283,8 +1284,10 @@ export const usePlayerStore = create<PlayerState>()(
       toggleShuffle: () => set(({shuffled}) => ({shuffled: !shuffled, repeatMode: 'all'})),
       cycleRepeat: () => set(({repeatMode}) => ({shuffled: false, repeatMode: repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off'})),
       cyclePlaybackMode: () => set(({shuffled, repeatMode}) => (shuffled ? {shuffled: false, repeatMode: 'off'} : repeatMode === 'off' ? {shuffled: false, repeatMode: 'all'} : repeatMode === 'all' ? {shuffled: false, repeatMode: 'one'} : {shuffled: true, repeatMode: 'all'})),
-      updateTrack: track =>
-        set(({current, queue, queueBase, occurrences}) => {
+      updateTrack: (track, expectedVersion) =>
+        set(state => {
+          if (expectedVersion !== undefined && trackMetadataVersion(track.id) !== expectedVersion) return state
+          const {current, queue, queueBase, occurrences} = state
           const update = (item: Track) => (item.id === track.id ? withTrackTitle({...sourceTrack(item), ...sourceTrack(track), importedEntry: item.importedEntry, resolveParts: item.resolveParts}) : item)
           return {occurrences: occurrences && {...occurrences, entries: occurrences.entries.map(row => (row.track?.id === track.id ? {...row, track: update(row.track)} : row))}, queueBase: queueBase?.map(update), current: current ? update(current) : null, queue: queue.map(update)}
         })

@@ -15,14 +15,53 @@ import {fromStoredTrack, toTrackInput} from './trackSerialization'
 
 const inDesktopShell = Boolean((globalThis as {isTauri?: boolean}).isTauri)
 
+// Per-track write versions isolate manual metadata/binding writes from late
+// automatic-match receipts. Versions are scoped to the current account epoch
+// and cleared when the account changes so an A -> B -> A switch cannot reuse
+// an old receipt.
+const MAX_TRACK_METADATA_VERSIONS = 4096
+let nextTrackMetadataVersion = 0
+let versionEpoch = accountEpoch()
+const trackMetadataVersions = new Map<string, number>()
+
+function syncTrackMetadataVersions() {
+  const epoch = accountEpoch()
+  if (epoch !== versionEpoch) {
+    trackMetadataVersions.clear()
+    versionEpoch = epoch
+  }
+}
+
+export function trackMetadataVersion(trackId: string): number {
+  syncTrackMetadataVersions()
+  return trackMetadataVersions.get(trackId) ?? 0
+}
+
+export function advanceTrackMetadataVersion(trackId: string): number {
+  syncTrackMetadataVersions()
+  const version = ++nextTrackMetadataVersion
+  trackMetadataVersions.delete(trackId)
+  trackMetadataVersions.set(trackId, version)
+  if (trackMetadataVersions.size > MAX_TRACK_METADATA_VERSIONS) {
+    const oldest = trackMetadataVersions.keys().next().value
+    if (oldest !== undefined) trackMetadataVersions.delete(oldest)
+  }
+  return version
+}
+
 export async function replacePlaylistTrackVideo(playlistId: string, previous: string, track: Track, keepExisting?: boolean): Promise<boolean> {
   const saved = await scopedCommand(expectedAccountSession => commands.playlistReplaceVideo(expectedAccountSession, playlistId, previous, toTrackInput(track), keepExisting ?? null))
-  if (saved) window.dispatchEvent(new Event('bilimusic-data-changed'))
+  if (saved) {
+    advanceTrackMetadataVersion(previous)
+    advanceTrackMetadataVersion(track.id)
+    window.dispatchEvent(new Event('bilimusic-data-changed'))
+  }
   return saved
 }
 
 export async function updateTrackMetadata(trackId: string, patch: MetadataPatch): Promise<Track> {
   const track = await scopedCommand(expectedAccountSession => commands.libraryUpdateMetadata(expectedAccountSession, trackId, patch))
+  advanceTrackMetadataVersion(trackId)
   window.dispatchEvent(new Event('bilimusic-data-changed'))
   return fromStoredTrack(track)
 }
@@ -39,6 +78,7 @@ export async function saveManualLyricsWithMetadata(trackId: string, candidate: L
     parsedJson: JSON.stringify(lines)
   }
   const [stored, track] = await scopedCommand(expectedAccountSession => commands.lyricsSaveWithMetadata(expectedAccountSession, trackId, expectedVersion, lyricsInput, metadata))
+  advanceTrackMetadataVersion(trackId)
   window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: stored}))
   window.dispatchEvent(new Event('bilimusic-data-changed'))
   return {stored, track: fromStoredTrack(track)}
@@ -66,8 +106,9 @@ export async function prepareRecommendationBindings(tracks: Track[]): Promise<Tr
     )
   )
   const byId = new Map(results.map(result => [result.track.id, result]))
-  for (const {lyrics} of results) {
-    if (lyrics) window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: lyrics}))
+  for (const result of results) {
+    if (result.changed) advanceTrackMetadataVersion(result.track.id)
+    if (result.lyrics) window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: result.lyrics}))
   }
   if (results.some(result => result.changed)) window.dispatchEvent(new Event('bilimusic-data-changed'))
   return tracks.map(track => {

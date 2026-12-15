@@ -15,7 +15,9 @@ const compiled = await build({
         commitAutomaticMatch,
         preflightAutomaticMatch,
         prepareRecommendationBindings,
-        hydrateSourceTitleBindings
+        hydrateSourceTitleBindings,
+        trackMetadataVersion,
+        advanceTrackMetadataVersion
       } from './src/services/trackMetadataCommands'
       export {
         replacePlaylistVideo,
@@ -27,6 +29,7 @@ const compiled = await build({
       export {hydrateSources} from './src/services/sourceHydration'
       export {batchMatchPreflight, matchBatchTrack, matchTracksAutomatically, notifyBatchLyrics} from './src/services/batchMatching'
       export {advanceAccountEpoch, accountEpoch} from './src/services/accountScope'
+      export {usePlayerStore} from './src/features/player/playerStore'
     `,
     resolveDir: process.cwd(),
     loader: 'ts'
@@ -34,10 +37,14 @@ const compiled = await build({
   bundle: true,
   write: false,
   format: 'cjs',
-  platform: 'node'
+  platform: 'node',
+  define: {'import.meta.env': '{}'}
 })
 
-globalThis.window = new EventTarget()
+globalThis.window = Object.assign(new EventTarget(), {location: {search: '?window=lyrics'}})
+const localStore = new Map()
+globalThis.localStorage = {getItem: key => localStore.get(key) ?? null, setItem: (key, value) => localStore.set(key, String(value)), removeItem: key => localStore.delete(key)}
+if (!('navigator' in globalThis)) globalThis.navigator = {userAgent: '', onLine: true}
 let ipc = async (command, _args, _options) => {
   throw new Error(`unexpected command: ${command}`)
 }
@@ -399,4 +406,207 @@ test('stale, late-failing and account-switching automatic matches never overwrit
   assert.equal(await m.hydrateSourceTitleBindings(hydrateEpoch), 0)
   assert.deepEqual(recordedEvents, [])
   assert.equal(recordedCalls.filter(call => call.command === 'sync_hydrate_sources').length, 1)
+})
+
+function delayedMatchHarness() {
+  let dbTitle = '原视频标题'
+  let titleOverridden = false
+  let pairVersion = 'pair-version-1'
+  let lyricToken = 'token-1'
+  let startCommit
+  const commitStarted = new Promise(resolve => {
+    startCommit = resolve
+  })
+  let releaseReceipt
+  const receipt = new Promise(resolve => {
+    releaseReceipt = resolve
+  })
+  const stored = () => ({...storedTrack, title: dbTitle, titleOverridden, sourceDisplayTitle: '原视频标题', sourceVideoTitle: '原视频标题'})
+  resetIpc(async (command, args) => {
+    switch (command) {
+      case 'account_session':
+        return 'session-a'
+      case 'batch_match_prepare':
+        return {session: 'session-a', lyricToken, pairVersion, protected: false, trackExists: true}
+      case 'lyrics_search':
+        return {
+          candidates: [
+            {
+              provider: 'qq',
+              id: 1,
+              trackName: '红豆',
+              artistName: '王菲',
+              albumName: '唱游',
+              duration: 240,
+              instrumental: false,
+              syncedLyrics: '[00:01]红豆'
+            }
+          ]
+        }
+      case 'metadata_catalog_search':
+        return []
+      case 'batch_match_commit_v2': {
+        const request = args.request
+        if (request.expectedPairVersion !== pairVersion || request.expectedLyricToken !== lyricToken || request.expectedSession !== 'session-a') return false
+        dbTitle = request.metadata.title
+        titleOverridden = true
+        pairVersion = 'pair-after-auto'
+        lyricToken = 'token-after-auto'
+        startCommit()
+        await receipt
+        return true
+      }
+      case 'library_update_metadata':
+        dbTitle = args.patch.title
+        titleOverridden = true
+        pairVersion = 'pair-after-manual'
+        lyricToken = 'token-after-manual'
+        return stored()
+      case 'lyrics_save_with_metadata':
+        dbTitle = args.metadata.title
+        titleOverridden = true
+        pairVersion = 'pair-after-manual'
+        lyricToken = 'token-after-manual'
+        return [storedLyrics, stored()]
+      case 'lyrics_get':
+        return null
+      default:
+        throw new Error(`unexpected command: ${command}`)
+    }
+  })
+  return {commitStarted, release: value => releaseReceipt(value), stored, dbTitle: () => dbTitle}
+}
+
+test('late automatic receipt must not replace a newer manual title', async () => {
+  const harness = delayedMatchHarness()
+  const matchTrack = {...track, title: '王菲《红豆》', displayTitle: '王菲《红豆》'}
+  let displayedTitle = matchTrack.displayTitle
+  let savedCalls = 0
+  const run = m.matchTracksAutomatically(
+    [matchTrack],
+    new AbortController().signal,
+    () => {},
+    (saved, version) => {
+      savedCalls++
+      assert.equal(typeof version, 'number')
+      displayedTitle = saved.displayTitle || saved.title
+    }
+  )
+  await harness.commitStarted
+  assert.equal(harness.dbTitle(), '红豆')
+  const updated = await m.updateStoredMetadata(track.id, {...metadata, title: '手动标题'})
+  displayedTitle = updated.displayTitle
+  assert.equal(harness.dbTitle(), '手动标题')
+  assert.equal(displayedTitle, '手动标题')
+  const eventsBefore = recordedEvents.length
+  harness.release(true)
+  const result = await run
+  assert.equal(result.conflicts, 1)
+  assert.equal(result.matched, 0)
+  assert.equal(result.skipped, 1)
+  assert.equal(savedCalls, 0)
+  assert.equal(harness.dbTitle(), '手动标题')
+  assert.equal(displayedTitle, '手动标题')
+  assert.equal(recordedEvents.length, eventsBefore)
+})
+
+test('late automatic receipts cannot overwrite manual metadata in the real player store', async () => {
+  for (const mode of ['metadata', 'lyrics']) {
+    const harness = delayedMatchHarness()
+    const store = m.usePlayerStore
+    const matchTrack = {...track, title: '王菲《红豆》', displayTitle: '王菲《红豆》'}
+    const initial = {...matchTrack, titleOverridden: false, sourceTitleContext: storedTrack.sourceTitleContext, videoTitle: '原视频标题'}
+    store.setState({current: initial, queue: [initial], queueBase: [initial], occurrences: undefined})
+    const run = m.matchTracksAutomatically(
+      [matchTrack],
+      new AbortController().signal,
+      () => {},
+      (saved, version) => {
+        store.getState().updateTrack(saved, version)
+      }
+    )
+    await harness.commitStarted
+    const staleVersion = m.trackMetadataVersion(track.id)
+    const staleTrack = {...track, title: '红豆', displayTitle: '红豆', titleOverridden: true}
+    const updated = mode === 'metadata' ? await m.updateStoredMetadata(track.id, {...metadata, title: '手动标题'}) : (await m.saveLyricsWithMetadata(track.id, candidate, lines, {...metadata, title: '手动标题'}, 'pair-version-1')).track
+    assert.notEqual(m.trackMetadataVersion(track.id), staleVersion)
+    store.getState().updateTrack(updated)
+    assert.equal(store.getState().current.title, '手动标题')
+    assert.equal(store.getState().queue[0].title, '手动标题')
+    assert.equal(store.getState().queueBase[0].title, '手动标题')
+    harness.release(true)
+    const result = await run
+    assert.equal(result.matched, 0)
+    assert.equal(result.conflicts, 1)
+    assert.equal(store.getState().current.title, '手动标题')
+    assert.equal(store.getState().queue[0].title, '手动标题')
+    assert.equal(store.getState().queueBase[0].title, '手动标题')
+    store.getState().updateTrack(staleTrack, staleVersion)
+    assert.equal(store.getState().current.title, '手动标题')
+    assert.equal(store.getState().queue[0].title, '手动标题')
+    assert.equal(store.getState().queue[0].displayTitle, '手动标题')
+    assert.equal(store.getState().queueBase[0].title, '手动标题')
+  }
+})
+
+test('single-track automatic match rejects a delayed true receipt after a manual edit', async () => {
+  const harness = delayedMatchHarness()
+  const matchTrack = {...track, title: '王菲《红豆》', displayTitle: '王菲《红豆》'}
+  const pending = m.matchBatchTrack(matchTrack, () => {}, {allowNewTracks: true, overwriteLegacy: true, forceOverwrite: true})
+  await harness.commitStarted
+  const updated = await m.updateStoredMetadata(track.id, {...metadata, title: '手动标题'})
+  assert.equal(updated.displayTitle, '手动标题')
+  const eventsBefore = recordedEvents.length
+  harness.release(true)
+  const result = await pending
+  assert.equal(result.outcome, 'conflict')
+  assert.equal(harness.dbTitle(), '手动标题')
+  assert.equal(recordedEvents.length, eventsBefore)
+})
+
+test('manual metadata and binding writes advance per-track versions only after commit', async () => {
+  const trackId = track.id
+  resetIpc(standardHandler())
+  const startVersion = m.trackMetadataVersion(trackId)
+  const firstAdvance = m.advanceTrackMetadataVersion(trackId)
+  assert.ok(firstAdvance > startVersion)
+  assert.equal(m.trackMetadataVersion(trackId), firstAdvance)
+  m.advanceAccountEpoch()
+  assert.equal(m.trackMetadataVersion(trackId), 0)
+
+  resetIpc(standardHandler())
+  await m.updateTrackMetadata(trackId, metadata)
+  const afterUpdate = m.trackMetadataVersion(trackId)
+  assert.ok(afterUpdate > firstAdvance)
+
+  resetIpc(standardHandler({library_update_metadata: new Error('歌曲名不能为空')}))
+  await assert.rejects(m.updateTrackMetadata(trackId, metadata))
+  assert.equal(m.trackMetadataVersion(trackId), afterUpdate)
+
+  resetIpc(standardHandler())
+  await m.saveManualLyricsWithMetadata(trackId, candidate, lines, metadata, 'pair-version-1')
+  const afterManualLyrics = m.trackMetadataVersion(trackId)
+  assert.ok(afterManualLyrics > afterUpdate)
+
+  resetIpc(standardHandler({playlist_replace_video: false}))
+  await m.replacePlaylistTrackVideo('playlist', 'previous-track', track)
+  assert.equal(m.trackMetadataVersion('previous-track'), 0)
+  assert.equal(m.trackMetadataVersion(trackId), afterManualLyrics)
+
+  resetIpc(standardHandler({playlist_replace_video: true}))
+  await m.replacePlaylistTrackVideo('playlist', 'previous-track', track)
+  const afterReplacePrevious = m.trackMetadataVersion('previous-track')
+  const afterReplaceTrack = m.trackMetadataVersion(trackId)
+  assert.ok(afterReplacePrevious > afterManualLyrics)
+  assert.ok(afterReplaceTrack > afterReplacePrevious)
+
+  const boundId = boundTrack.id
+  resetIpc(standardHandler())
+  await m.prepareRecommendationBindings([boundTrack])
+  const afterBinding = m.trackMetadataVersion(boundId)
+  assert.ok(afterBinding > afterReplaceTrack)
+
+  resetIpc(standardHandler({recommendation_prepare_tracks: args => [{track: {...storedTrack, id: args.bindings[0].track.id}, lyrics: null, changed: false}]}))
+  await m.prepareRecommendationBindings([boundTrack])
+  assert.equal(m.trackMetadataVersion(boundId), afterBinding)
 })

@@ -6,7 +6,7 @@ import {songTitleIdentity, songTextIdentity} from '../domain/songIdentity'
 import {accountEpoch} from './accountScope'
 import {getStoredLyrics, searchLyrics, searchMetadataCatalog, toTrackInput} from './desktopApi'
 import {chooseAutomaticLyrics} from '../domain/automaticLyrics'
-import {commitAutomaticMatch, preflightAutomaticMatch, prepareAutomaticMatch} from './trackMetadataCommands'
+import {advanceTrackMetadataVersion, commitAutomaticMatch, preflightAutomaticMatch, prepareAutomaticMatch, trackMetadataVersion} from './trackMetadataCommands'
 
 export type BatchMatchProgress = {done: number; total: number; matched: number; skipped: number; failed: number; protected: number; unmatched: number; conflicts: number}
 /** Metadata is derived from the selected lyric's identity. Catalog results may
@@ -30,10 +30,11 @@ export function batchMatchPreflight(trackIds: string[]): Promise<BatchMatchPrefl
 }
 
 type MatchJob = {folderId: number; runId: string; bvid: string; session: string}
-type MatchResult = {outcome: 'matched'; track: Track} | {outcome: 'protected' | 'unmatched' | 'conflict'} | {outcome: 'failed'; reason: string}
+type MatchResult = {outcome: 'matched'; track: Track; version: number} | {outcome: 'protected' | 'unmatched' | 'conflict'} | {outcome: 'failed'; reason: string}
 
 export async function matchBatchTrack(track: Track, check: () => void, {allowNewTracks = false, overwriteLegacy = false, forceOverwrite = false, job, signal}: {allowNewTracks?: boolean; overwriteLegacy?: boolean; forceOverwrite?: boolean; job?: MatchJob; signal?: AbortSignal} = {}): Promise<MatchResult> {
   check()
+  const versionBefore = trackMetadataVersion(track.id)
   const before = await prepareAutomaticMatch(track.id, {allowMissing: allowNewTracks, overwriteLegacy, forceOverwrite})
   check()
   if (job && job.session !== before.session) throw new DOMException('账号已切换', 'AbortError')
@@ -58,19 +59,23 @@ export async function matchBatchTrack(track: Track, check: () => void, {allowNew
   })
   check()
   if (!saved) return {outcome: 'conflict'}
-  return {outcome: 'matched', track: {...track, ...metadata, coverUrl: metadata.coverUrl || track.coverUrl, titleOverridden: true, displayTitle: metadata.title}}
+  if (trackMetadataVersion(track.id) !== versionBefore) return {outcome: 'conflict'}
+  const version = advanceTrackMetadataVersion(track.id)
+  return {outcome: 'matched', track: {...track, ...metadata, coverUrl: metadata.coverUrl || track.coverUrl, titleOverridden: true, displayTitle: metadata.title}, version}
 }
 
-export async function notifyBatchLyrics(trackId: string, check: () => void) {
+export async function notifyBatchLyrics(trackId: string, check: () => void, expectedVersion?: number) {
   const stored = await getStoredLyrics(trackId).catch(() => null)
   check()
+  if (expectedVersion !== undefined && trackMetadataVersion(trackId) !== expectedVersion) return
   if (stored) window.dispatchEvent(new CustomEvent('bilimusic-lyrics-updated', {detail: stored}))
 }
 
-export async function matchTracksAutomatically(tracks: Track[], signal: AbortSignal, progress: (p: BatchMatchProgress) => void, onSaved?: (track: Track) => void, options?: {allowNewTracks?: boolean; overwriteLegacy?: boolean}) {
+export async function matchTracksAutomatically(tracks: Track[], signal: AbortSignal, progress: (p: BatchMatchProgress) => void, onSaved?: (track: Track, version: number) => void, options?: {allowNewTracks?: boolean; overwriteLegacy?: boolean}) {
   const epoch = accountEpoch(),
     unique = [...new Map(tracks.map(track => [track.id, track])).values()]
   const state: BatchMatchProgress = {done: 0, total: unique.length, matched: 0, skipped: 0, failed: 0, protected: 0, unmatched: 0, conflicts: 0}
+  const matchedReceipts = new Map<string, number>()
   const check = () => {
     if (signal.aborted || epoch !== accountEpoch()) throw new DOMException('已停止匹配', 'AbortError')
   }
@@ -82,9 +87,15 @@ export async function matchTracksAutomatically(tracks: Track[], signal: AbortSig
         const result = await matchBatchTrack(track, check, {...options, signal})
         switch (result.outcome) {
           case 'matched':
+            if (trackMetadataVersion(track.id) !== result.version) {
+              state.conflicts++
+              state.skipped++
+              break
+            }
             state.matched++
-            onSaved?.(result.track)
-            await notifyBatchLyrics(track.id, check)
+            matchedReceipts.set(track.id, result.version)
+            onSaved?.(result.track, result.version)
+            await notifyBatchLyrics(track.id, check, result.version)
             break
           case 'protected':
             state.protected++
@@ -113,6 +124,7 @@ export async function matchTracksAutomatically(tracks: Track[], signal: AbortSig
     check()
     return state
   } finally {
-    if (state.matched && epoch === accountEpoch()) window.dispatchEvent(new Event('bilimusic-data-changed'))
+    const survived = [...matchedReceipts].some(([id, version]) => trackMetadataVersion(id) === version)
+    if (survived && epoch === accountEpoch()) window.dispatchEvent(new Event('bilimusic-data-changed'))
   }
 }
