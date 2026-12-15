@@ -302,11 +302,9 @@ pub(super) fn commit_scoped(
     new_track: Option<&TrackInput>,
 ) -> Result<bool, CommandError> {
     validate_commit(track_id, metadata, lyrics, new_track)?;
-    super::track_writes::run_scoped_write_tx_if_session(
-        database,
-        expected_session,
-        |tx| apply_pair(tx, track_id, guard, metadata, lyrics, new_track),
-    )
+    super::track_writes::run_scoped_write_tx_if_session(database, expected_session, |tx| {
+        apply_pair(tx, track_id, guard, metadata, lyrics, new_track)
+    })
     .map(|saved| saved.unwrap_or(false))
 }
 

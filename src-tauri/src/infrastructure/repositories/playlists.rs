@@ -242,8 +242,14 @@ impl PlaylistRepository {
         keep_existing: Option<bool>,
     ) -> rusqlite::Result<Option<&'static str>> {
         let tx = connection.transaction()?;
-        let result =
-            Self::replace_video_in_transaction(&tx, root, playlist_id, previous, track, keep_existing)?;
+        let result = Self::replace_video_in_transaction(
+            &tx,
+            root,
+            playlist_id,
+            previous,
+            track,
+            keep_existing,
+        )?;
         tx.commit()?;
         Ok(result)
     }

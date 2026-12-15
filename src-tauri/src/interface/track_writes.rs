@@ -316,17 +316,14 @@ mod tests {
             LibraryRepository::update_metadata(tx, TRACK, &metadata("不应写入"))
                 .map_err(CommandError::database)?;
             match PlaylistRepository::replace_video_in_transaction(
-                tx,
-                &db.1,
-                "list",
-                "missing",
-                &track,
-                None,
+                tx, &db.1, "list", "missing", &track, None,
             )
             .map_err(CommandError::database)?
             {
                 None => Ok(()),
-                Some(_) => Err(CommandError::validation("歌单条目已变化，请重新打开歌曲操作")),
+                Some(_) => Err(CommandError::validation(
+                    "歌单条目已变化，请重新打开歌曲操作",
+                )),
             }
         });
         assert!(result.is_err());
