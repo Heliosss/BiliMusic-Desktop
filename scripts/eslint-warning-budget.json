@@ -1,9 +1,11 @@
 {
+  "@typescript-eslint/max-params": 14,
+  "max-params": 43,
   "promise/always-return": 83,
   "react-hooks/exhaustive-deps": 45,
   "react-hooks/refs": 90,
   "react-hooks/set-state-in-effect": 61,
   "react-refresh/only-export-components": 31,
   "sonarjs/cognitive-complexity": 167,
-  "sonarjs/no-nested-conditional": 471
+  "sonarjs/no-nested-conditional": 470
 }

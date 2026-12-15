@@ -187,6 +187,18 @@ export default tseslint.config(
     }
   },
   {
+    // Start the parameter-count baseline with the reusable packages and Node
+    // scripts (ESLint default maximum of three). Existing call sites stay
+    // visible in the warning budget; product `src` and tests can join once
+    // this scope shrinks.
+    files: ['scripts/**/*.{js,mjs,cjs}', 'packages/**/*.{js,mjs,cjs}'],
+    rules: {'max-params': ['warn', {max: 3}]}
+  },
+  {
+    files: ['packages/**/*.{ts,mts}'],
+    rules: {'@typescript-eslint/max-params': ['warn', {max: 3}]}
+  },
+  {
     // Severity policy applied last so it also covers the non-src presets.
     // `promise/always-return` fires on side-effect `.then()` chains whose
     // value is unused; `@typescript-eslint/no-floating-promises` already
