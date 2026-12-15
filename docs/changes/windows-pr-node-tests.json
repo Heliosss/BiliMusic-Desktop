@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["windows"],
+  "summary": "Windows 在常规 PR 检查中运行主 Node 测试，并运行发布脚本相关的 Python 与 Node 验证。",
+  "detail": "build.yml 新增不编译 Rust、不打包的 checks-windows 作业并行执行 npm test；release-validation.yml 新增 validate-windows 作业，运行发布说明检查及发布脚本的 Python、Node 测试。"
+}
