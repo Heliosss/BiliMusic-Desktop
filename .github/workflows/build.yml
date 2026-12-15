@@ -111,6 +111,17 @@ jobs:
           name: car-engine-chromium66
           path: artifacts/car-css-e2e/*.png
           if-no-files-found: ignore
+  checks-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
   desktop:
     needs: checks
     strategy:

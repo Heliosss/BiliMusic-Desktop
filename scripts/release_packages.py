@@ -110,7 +110,7 @@ def stable_version(version):
 
 
 def validate_ios_acl(path, package):
-    report = json.loads(path.read_text())
+    report = json.loads(path.read_text(encoding='utf-8'))
     require(all(report.get(key) == package[key] for key in ('source', 'version', 'build', 'sha256')),
             'iOS bridge ACL report does not match the IPA')
     commands = report.get('commands', [])
@@ -383,9 +383,9 @@ def validate_release_scope(build, manifest, previous):
 
 def validate_bundle(bundle, native_verifier=verify_native):
     bundle = Path(bundle)
-    build = json.loads((bundle / 'build-info.json').read_text())
-    manifest = json.loads((bundle / 'candidate-releases.json').read_text())
-    previous = json.loads((bundle / 'previous-releases.json').read_text())
+    build = json.loads((bundle / 'build-info.json').read_text(encoding='utf-8'))
+    manifest = json.loads((bundle / 'candidate-releases.json').read_text(encoding='utf-8'))
+    previous = json.loads((bundle / 'previous-releases.json').read_text(encoding='utf-8'))
     version, source = build['version'], build['source']
     require(len(source) == 40 and all(c in '0123456789abcdef' for c in source), 'Invalid source commit')
     packages = build['platforms']
@@ -420,10 +420,10 @@ def validate_bundle(bundle, native_verifier=verify_native):
         native_verifier(*args, number) if number else native_verifier(*args)
         assets.append({'name': name, 'size': path.stat().st_size, 'sha256': digest(path), 'binary': True})
     sums = checksum_list(build, manifest)
-    require((bundle / 'SHA256SUMS.txt').read_text() == sums, 'SHA256SUMS does not match packages')
+    require((bundle / 'SHA256SUMS.txt').read_text(encoding='utf-8') == sums, 'SHA256SUMS does not match packages')
     notices = list(dict.fromkeys(license_name(p, packages) for p in packages))
     for package in packages:
-        data = json.loads((bundle / license_name(package, packages)).read_text())
+        data = json.loads((bundle / license_name(package, packages)).read_text(encoding='utf-8'))
         require(data['version'] == version and data['sourceCommit'] == package['source'], 'Dependency notices source mismatch')
     metadata = ['SHA256SUMS.txt', 'build-info.json', 'THIRD_PARTY_NOTICES.md', 'qrc-codec-MIT.txt'] + notices
     if build.get('partialRelease'):
@@ -445,14 +445,14 @@ def validate_bundle(bundle, native_verifier=verify_native):
         path = bundle / name
         assets.append({'name': name, 'size': path.stat().st_size, 'sha256': digest(path), 'binary': False})
     from updater_artifacts import updater_assets, updater_target
-    previous_updater = json.loads((bundle / 'previous-updater.json').read_text()) if build.get('partialRelease') else None
+    previous_updater = json.loads((bundle / 'previous-updater.json').read_text(encoding='utf-8')) if build.get('partialRelease') else None
     targets = {target: p.get('build', 0) for p in packages if (target := updater_target(p))}
     updater, extras = updater_assets(bundle, version, targets, previous_updater)
     if build.get('replaceAndroidBuild'):
         require(updater == previous_updater, 'Android replacement must preserve the desktop updater feed')
     known = {a['name'] for a in assets}
     assets.extend(a for a in extras if a['name'] not in known)
-    notes = (bundle / 'RELEASE_NOTES.md').read_text()
+    notes = (bundle / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
     require(source in notes, 'Release notes must pin the package source commit')
     return {'version': version, 'source': source, 'tag': 'v' + version, 'manifest': manifest, 'previous': previous,
             'assets': assets, 'notes': notes, **({'updater': updater} if updater is not None else {}),

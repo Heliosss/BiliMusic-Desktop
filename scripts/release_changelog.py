@@ -270,7 +270,7 @@ if __name__ == '__main__':
         print(f'Validated {len(files)} changelog fragments')
     else:
         active = ROOT / 'website/current/releases.json'
-        published = json.loads((active if active.exists() else ROOT / 'website/releases.json').read_text())
+        published = json.loads((active if active.exists() else ROOT / 'website/releases.json').read_text(encoding='utf-8'))
         source = git(ROOT, 'rev-parse', 'HEAD').decode().strip()
         targets = {entry['id']: (entry.get('build', 0), source) for entry in published['platforms']
                    if entry['status'] in ('available', 'pending') and entry.get('sourceCommit')}

@@ -178,7 +178,7 @@ class DeploymentTests(unittest.TestCase):
 class WorkflowTests(unittest.TestCase):
     def test_website_workflow_security_and_initial_push_paths(self):
         workflows = website.ROOT / '.github/workflows'
-        definition = (workflows / 'website-deploy.yml').read_text()
+        definition = (workflows / 'website-deploy.yml').read_text(encoding='utf-8')
         triggers = definition.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
         self.assertNotRegex(triggers, r'pull_request(?:_target)?')
         self.assertRegex(triggers, r'(?m)^    branches: \[main\]$')
@@ -196,7 +196,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('environment: release-production', deploy)
         self.assertIn('default: true', triggers)
         self.assertRegex(deploy, r'(?m)^          RELEASE_SSH_KNOWN_HOSTS: .*secrets.RELEASE_SSH_KNOWN_HOSTS')
-        release = (workflows / 'release-publish.yml').read_text()
+        release = (workflows / 'release-publish.yml').read_text(encoding='utf-8')
         self.assertEqual([line.strip() for line in release.splitlines() if 'deploy_website.py' in line],
                          ['run: python scripts/deploy_website.py --dry-run'])
         self.assertLess(release.index('python scripts/deploy_website.py'),

@@ -378,7 +378,7 @@ def feedback_writeback(host, user, payload, dry_run):
     ssh = publish_release.connect_release_ssh(host, user)
     try:
         stdin, stdout, stderr = ssh.exec_command('docker exec -i bilimusic-site node --input-type=module', timeout=30)
-        script = Path(__file__).with_name('release_feedback.mjs').read_text()
+        script = Path(__file__).with_name('release_feedback.mjs').read_text(encoding='utf-8')
         stdin.write(script + '\nawait runFeedback(' + json.dumps(dict(payload, dryRun=dry_run), ensure_ascii=True) + ')\n')
         stdin.flush()
         stdin.channel.shutdown_write()
@@ -387,13 +387,19 @@ def feedback_writeback(host, user, payload, dry_run):
         require(stdout.channel.recv_exit_status() == 0, 'Feedback check failed. Verify the feedback UUID, tracking and the website database service.')
         status = json.loads(result)['feedback']
         require(status in (('read-only',) if dry_run else ('resolved', 'already-resolved-by-this-release')), 'Unexpected feedback result')
-        print(json.dumps({'feedback': status, **({'replyPreview': payload['reply']} if dry_run else {})}, ensure_ascii=False), flush=True)
+        print_utf8(json.dumps({'feedback': status, **({'replyPreview': payload['reply']} if dry_run else {})}, ensure_ascii=False))
     finally:
         ssh.close()
 
 
+def print_utf8(text):
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+    print(text, flush=True)
+
+
 def summarize(markdown):
-    print(markdown, flush=True)
+    print_utf8(markdown)
     if path := os.getenv('GITHUB_STEP_SUMMARY'):
         with Path(path).open('a', encoding='utf-8') as handle:
             handle.write(markdown + '\n')
