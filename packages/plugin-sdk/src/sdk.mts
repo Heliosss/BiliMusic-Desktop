@@ -473,6 +473,11 @@ export interface SdkTransport {
 export type SdkDispatch = (method: 'command' | 'view' | 'event' | 'extension' | 'tool', args: Json) => Promise<Json>
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const base64Lookup = (() => {
+  const table = new Uint8Array(128)
+  for (let index = 0; index < alphabet.length; index++) table[alphabet.charCodeAt(index)] = index
+  return table
+})()
 const own = (value: unknown, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key)
 
 function encodeBytes(bytes: Uint8Array): string {
@@ -491,15 +496,31 @@ function encodeBytes(bytes: Uint8Array): string {
 }
 
 function decodeBytes(encoded: unknown): Uint8Array {
-  if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || encoded.length > 24 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+  if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || encoded.length > 24 * 1024 * 1024) {
     throw new PluginError('invalid_argument', 'Invalid SDK byte payload')
   }
+  let bodyLength = encoded.length
   let padding = 0
-  if (encoded.endsWith('==')) padding = 2
-  else if (encoded.endsWith('=')) padding = 1
+  if (bodyLength > 0 && encoded[bodyLength - 1] === '=') {
+    padding = 1
+    bodyLength--
+    if (bodyLength > 0 && encoded[bodyLength - 1] === '=') {
+      padding = 2
+      bodyLength--
+    }
+  }
+  // Validate bounded chunks so a 1 MiB payload cannot exhaust the engine's
+  // regexp/JS stack; padding may only appear at the end of the final block.
+  for (let start = 0; start < bodyLength; start += 4096) {
+    const end = Math.min(start + 4096, bodyLength)
+    if (!/^[A-Za-z0-9+/]*$/.test(encoded.slice(start, end))) {
+      throw new PluginError('invalid_argument', 'Invalid SDK byte payload')
+    }
+  }
   const bytes = new Uint8Array((encoded.length / 4) * 3 - padding)
+  const lookup = base64Lookup
   for (let i = 0, j = 0; i < encoded.length; i += 4, j += 3) {
-    const value = (alphabet.indexOf(encoded[i]) << 18) | (alphabet.indexOf(encoded[i + 1]) << 12) | (Math.max(0, alphabet.indexOf(encoded[i + 2])) << 6) | Math.max(0, alphabet.indexOf(encoded[i + 3]))
+    const value = (lookup[encoded.charCodeAt(i)] << 18) | (lookup[encoded.charCodeAt(i + 1)] << 12) | (lookup[encoded.charCodeAt(i + 2)] << 6) | lookup[encoded.charCodeAt(i + 3)]
     bytes[j] = value >>> 16
     if (j + 1 < bytes.length) bytes[j + 1] = value >>> 8
     if (j + 2 < bytes.length) bytes[j + 2] = value
