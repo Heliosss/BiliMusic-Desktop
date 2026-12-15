@@ -157,7 +157,8 @@
 :root[data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar[data-stuck="true"],
 :root[data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar[data-stuck="true"],
 :root[data-theme-material~="background"] .stage-scroll .downloads-toolbar[data-stuck="true"],
-:root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"] {
+:root[data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"],
+:root[data-theme-material~="background"] .stage-scroll .standard-sticky-header[data-stuck="true"] {
   background: var(--bm-overlay-fill, var(--material-overlay, var(--material-chrome-layer, var(--material-chrome, var(--panel)))));
   box-shadow: var(--bm-overlay-shadow, var(--bm-surface-card-shadow, 0 8px 24px rgba(8, 19, 39, 0.14)));
   -webkit-backdrop-filter: var(--bm-overlay-filter, var(--bm-glass-filter, var(--material-chrome-filter, blur(16px) saturate(1.35))));
@@ -166,7 +167,8 @@
 :root[data-platform="android"][data-theme-material~="background"] .stage-scroll .playlist-sticky-toolbar[data-stuck="true"],
 :root[data-platform="android"][data-theme-material~="background"] .mobile-page-content .playlist-sticky-toolbar[data-stuck="true"],
 :root[data-platform="android"][data-theme-material~="background"] .stage-scroll .downloads-toolbar[data-stuck="true"],
-:root[data-platform="android"][data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"] {
+:root[data-platform="android"][data-theme-material~="background"] .mobile-page-content .downloads-toolbar[data-stuck="true"],
+:root[data-platform="android"][data-theme-material~="background"] .stage-scroll .standard-sticky-header[data-stuck="true"] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }

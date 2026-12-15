@@ -25,5 +25,10 @@ for (const tabs of document.querySelectorAll('[data-command-tabs]')) {
     })
   }
 
-  select(Math.max(0, buttons.findIndex(button => button.getAttribute('aria-selected') === 'true')))
+  select(
+    Math.max(
+      0,
+      buttons.findIndex(button => button.getAttribute('aria-selected') === 'true')
+    )
+  )
 }

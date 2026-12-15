@@ -22,7 +22,7 @@ from prepare_release import prepare
 
 class ReleaseWorkflowTests(unittest.TestCase):
     def test_frontend_preflight_gates_native_builds(self):
-        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml').read_text()
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml').read_text(encoding='utf-8')
         plan = workflow.split('\n  build-android:', 1)[0]
         self.assertIn('npm run check:release\n', plan)
         self.assertIn("contains(steps.plan.outputs.android, 'android-large')", plan)
@@ -32,13 +32,13 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_publish_step_prefers_optional_release_github_token(self):
         workflow = Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml'
-        publish_job = workflow.read_text().split('\n  publish:\n', 1)[1]
+        publish_job = workflow.read_text(encoding='utf-8').split('\n  publish:\n', 1)[1]
         publish_step = publish_job.split('      - name: Prepare and verify release candidate\n', 1)[1].split('\n      - ', 1)[0]
         self.assertIn("GH_TOKEN: ${{ !inputs.dry_run && (secrets.RELEASE_GH_TOKEN || github.token) || '' }}", publish_step)
 
     def test_harmony_toolchain_step_receives_private_release_credentials(self):
         workflow = Path(__file__).resolve().parents[2] / '.github/workflows/release-publish.yml'
-        definition = workflow.read_text()
+        definition = workflow.read_text(encoding='utf-8')
         ohos_job = definition.split('\n  build-ohos:\n', 1)[1].split('\n  publish:', 1)[0]
         fetch_step = ohos_job.split('      - name: Fetch or restore and verify private DevEco CLI\n', 1)[1].split('\n      - ', 1)[0]
         self.assertIn('environment: release-production', ohos_job)
