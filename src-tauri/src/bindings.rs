@@ -182,6 +182,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::interface::plugin_platform::extension_complete,
             crate::interface::plugin_platform::extension_current_icon_theme,
             crate::interface::plugin_platform::extension_dispatch,
+            crate::interface::plugin_platform::extension_cancel,
             crate::interface::plugin_platform::extension_focus_main,
             crate::interface::plugin_platform::extension_icon_theme,
             crate::interface::plugin_platform::extension_retry_runtime,

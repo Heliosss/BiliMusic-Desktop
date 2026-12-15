@@ -8,6 +8,7 @@ import type {RecommendationSource} from '../../domain/recommendation'
 import {artworkThumbnail} from '../../shared/artworkThumbnail'
 import {dispatchBack} from '../../shared/overlayStack'
 import {requireRandomUuid} from '../../shared/randomUuid'
+import {createCallContext, type PluginCallContext} from './callContext'
 import {MUSIC_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import {artworkScope, checkCall, failure, confirm, integer, list, page, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest, type PluginSession} from './context'
 import {musicHandlers, queueNextFromWorkspace, type Handler} from './music'
@@ -37,7 +38,7 @@ export const EXTENSION_NAVIGATION = 'bilimusic-extension-navigation'
 type Ports = {
   send: (session: PluginSession, event: string, payload: unknown) => void
   broadcast: (event: string, payload: (session: PluginSession) => unknown) => void
-  run: (id: string, kind: string, payload: Data, callerRequest?: string) => Promise<unknown>
+  run: (id: string, kind: string, payload: Data, callerRequest?: string, callContext?: PluginCallContext) => Promise<unknown>
   contentProviders: typeof import('./host').contentProviders
   installed: () => {manifest: PluginManifest; grants: Grant[]}[]
   isInstalled: (id: string) => boolean
@@ -555,7 +556,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       accessList(session, 'extensions.call', 'providers', provider)
       if (provider === session.manifest.id || call.context.fromExtension) failure('conflict', '插件不能递归调用扩展接口')
       if (!visibleProviders(session, contract, ports).some(item => item.provider === provider && item.version === version && (id === undefined || item.id === id))) failure('not_found', '扩展接口不兼容或已退出')
-      return ports.run(provider, 'extension', input, call.request)
+      return ports.run(provider, 'extension', input, call.request, createCallContext({signal: call.signal, callerInstance: session.instance, authScope: 'foreground', owner: 'host'}))
     },
     '$registerExtension'(session, call) {
       const descriptor = record(call.args[2])
