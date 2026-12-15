@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "PR 检查复用插件 SDK 与工具链构建，并补充跨平台测试编写约定。",
+  "detail": "新增 test:app:built 与 test:plugin-tools:built，保留 npm test 和 test:plugin-tools 的独立构建入口；checks 工作流只构建一次插件工具链后运行两套测试。开发指南补充 node:test 条件跳过、UTF-8、路径与真实文件系统约定，以及性能基线参考。"
+}

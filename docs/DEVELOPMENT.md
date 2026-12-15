@@ -240,6 +240,12 @@ npm run ohos:build    # 共用前端构建 + ARM64 HAP
 
 ### 测试与验收
 
+Node 主测试继续使用 `node:test`，默认入口是 `npm test`。`npm test` 与 `npm run test:plugin-tools` 会先重建插件 SDK 和工具链，方便单独执行；同时运行两套测试时，先执行 `npm run build:plugin-tools`，再运行 `npm run test:plugin-tools:built` 与 `npm run test:app:built`，`checks` 工作流即复用这一次构建。暂不整体迁移到 Vitest；如果后续组件测试需要稳定的 DOM、模块 mock 或覆盖率能力，再单独评估。
+
+- 条件执行使用 `test(..., {skip: ...})`，不要把测试注册包在外层条件里或提前 `return` 造成假通过。平台缺少权限位、符号链接、POSIX shell 等能力时显式跳过并写明平台原因；真实行为差异用分支断言或独立平台测试文件，保持跳过项在输出里可见。
+- 测试优先使用临时目录、局部依赖注入和 Node 内置工具：`path.posix` / `path.win32`、`pathToFileURL`、`fileURLToPath`（Python 使用 `PurePosixPath`）以及显式 UTF-8 读写，不依赖默认编码、POSIX shell 或真实用户主目录。需要构造磁盘满、写入失败等少见文件系统状态且能明显简化时，才在局部测试评估内存文件系统；文件锁、权限和符号链接仍用真实文件系统验证，不引入全局 fs 拦截或 `normalize-path` 试点。
+- 保持内部包解析检查的信号：`tests/workspace.test.mjs` 会拦住 `@bilimusic/*` 解析到其它工作区，不要用平台判断或跳过掩盖。Windows 专属路径、文本选择行为用分支断言；常规 PR 由 `checks-windows` 运行 `npm test`，发布脚本测试由 `validate-windows` 覆盖。
+- 性能以中位数对比，CI `checks` 中 Node 测试的三次运行参考基线为 macOS 75/97/121s、Linux 46/48/55s；回退超过约 5% 时先排查重复构建和慢测试。引入测试库或 hook 的 PR 需附前后耗时与内存对比。
 - 竞态测试控制请求完成顺序，覆盖迟到失败、ABA、切账号、重复及乱序响应。复现必须成为能挡住回归的测试。
 - 跨语言边界使用共享 JSON fixture 与命令序列，原生系统能力另外编译和验证。mock 通过不能证明真机后台行为正确。
 - 样式按组件归属合并最终生效规则；业务、文件移动、样式调整分开提交。浅深主题、窄窗、手机键盘、大屏焦点都需实际截图。
