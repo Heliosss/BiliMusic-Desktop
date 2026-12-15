@@ -17,6 +17,9 @@ final class PlayerWindow {
     private var chromeBase: (statusHidden: Bool, homeHidden: Bool)?
     private var immersive = false
     private var immersiveKeepsStatusBar = false
+    /// Audio playback may stay active in the background, but the display should only be held
+    /// awake while the foreground lyrics/player surface asked for it.
+    private var keepsScreenAwake = false
 
     init(webview: WKWebView) {
         self.webview = webview
@@ -52,6 +55,7 @@ final class PlayerWindow {
     }
 
     deinit {
+        if keepsScreenAwake { UIApplication.shared.isIdleTimerDisabled = false }
         for token in notifications {
             NotificationCenter.default.removeObserver(token)
         }
@@ -66,9 +70,18 @@ final class PlayerWindow {
             applyWindowTheme(preference: normalized)
         case "immersive": setImmersive(args.value == 1, keepSystemInsets: args.keepSystemInsets == true)
         case "videoFullscreen": setVideoFullscreen(args.value == 1)
+        case "keepAwake": setKeepAwake(args.value == 1)
         default: return false
         }
         return true
+    }
+
+    /// Only this window's player surface owns the idle timer. Restore the system default
+    /// when the surface closes or the native window goes away.
+    private func setKeepAwake(_ enabled: Bool) {
+        guard enabled != keepsScreenAwake else { return }
+        keepsScreenAwake = enabled
+        UIApplication.shared.isIdleTimerDisabled = enabled
     }
 
     private static let themePreferenceKey = "bilimusic-theme-preference"

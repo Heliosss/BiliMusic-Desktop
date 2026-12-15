@@ -35,6 +35,7 @@ import {PlaybackSettings} from './PlaybackSettings'
 import {useBiliSubtitles} from './useBiliSubtitles'
 import {isMobile, isIOS, isOHOS} from '../../services/platform'
 import {controlMobileAudio} from '../player/mobileAudio'
+import {lyricsKeepAwakeActive, useKeepScreenAwake} from '../player/keepAwake'
 import {formatDuration} from '../../shared/time'
 import {TrackLyricsDialog} from './TrackLyricsDialog'
 import {useArtworkFit} from './useArtworkFit'
@@ -132,6 +133,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   }, [dockActionsId, open])
   const queryClient = useQueryClient()
   const status = usePlayerStore(state => state.status)
+  useKeepScreenAwake(lyricsKeepAwakeActive(open, status))
   const duration = usePlayerStore(state => state.durationSeconds)
   const floatingError = useFloatingLyrics(state => state.error)
 

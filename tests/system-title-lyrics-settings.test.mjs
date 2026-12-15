@@ -13,6 +13,7 @@ const stubComponents = [
   'UpdateSettings',
   'PlaybackCacheSettings',
   'ResumeSettings',
+  'KeepAwakeSettings',
   'LoudnessSettings',
   'AudioFocusSettings',
   'SyncSettings',

@@ -44,3 +44,13 @@ test('iOS window commands and keyboard events follow the attached WebView', () =
   assert.match(swift, /'bilimusic-keyboard'/)
   assert.match(swift, /'memorypressure'/)
 })
+
+test('keepAwake uses the iOS idle timer and restores it when the surface closes or the window goes away', () => {
+  assert.match(swift, /private var keepsScreenAwake = false/)
+  assert.match(swift, /case "keepAwake": setKeepAwake\(args\.value == 1\)/)
+  assert.match(swift, /guard enabled != keepsScreenAwake else \{ return \}/)
+  assert.match(swift, /keepsScreenAwake = enabled\s*UIApplication\.shared\.isIdleTimerDisabled = enabled/)
+  assert.match(swift, /deinit \{\s*if keepsScreenAwake \{ UIApplication\.shared\.isIdleTimerDisabled = false \}/)
+  assert.match(android, /args\.action == "keepAwake"/)
+  assert.match(android, /FLAG_KEEP_SCREEN_ON/)
+})

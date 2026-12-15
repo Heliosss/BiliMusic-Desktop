@@ -477,7 +477,7 @@ for (const platform of ['desktop', 'phone', 'car']) {
       assert.deepEqual(f.fixture.native, [
         ['videoFullscreen', 1],
         ['videoFullscreen', 0]
-      ])
+      ], 'paused lyrics fixture does not request keep-awake')
   })
 
   test(`${platform} exits fullscreen when video is unavailable, fails or the view closes`, async t => {

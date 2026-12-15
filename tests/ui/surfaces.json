@@ -840,6 +840,7 @@
       "src/features/settings/FeedbackImageAttachment.tsx": "component",
       "src/features/settings/FeedbackSettings.tsx": "overlay",
       "src/features/settings/FloatingLyricsSettings.tsx": "component",
+      "src/features/settings/KeepAwakeSettings.tsx": "component",
       "src/features/settings/ListeningArtwork.tsx": "component",
       "src/features/settings/ListeningBars.tsx": "component",
       "src/features/settings/ListeningStatistics.tsx": "overlay",

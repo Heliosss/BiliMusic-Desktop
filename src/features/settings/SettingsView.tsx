@@ -25,6 +25,7 @@ import {UpdateSettings} from './UpdateSettings'
 import {PlaybackCacheSettings} from './PlaybackCacheSettings'
 import {StorageOverviewSettings} from './StorageOverviewSettings'
 import {ResumeSettings} from './ResumeSettings'
+import {KeepAwakeSettings} from './KeepAwakeSettings'
 import {SyncSettings} from '../sync/SyncSettings'
 import {isMobile, isIOS, isOHOS, isAndroid} from '../../services/platform'
 import {AndroidDownloadDestinationField} from '../downloads/AndroidDownloadDestination'
@@ -93,6 +94,7 @@ export function SettingsView({embedded = false, onOpenExtensions, onOpenPluginSe
         <div className="settings-group-body" data-material-role="surface" data-surface="group">
           <WindowCloseSettings />
           <ResumeSettings />
+          <KeepAwakeSettings />
           <LoudnessSettings />
           {isMobile && !isIOS && <AudioFocusSettings />}
           {isMobile && !isIOS && <SystemTitleLyricsSettings />}
