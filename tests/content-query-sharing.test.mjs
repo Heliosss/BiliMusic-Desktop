@@ -12,7 +12,7 @@ const {outputFiles} = await build({
   format: 'esm',
   write: false
 })
-const {createCallContext, deriveCallContext, InflightQueryPool, ContentDirectory, createExtensionInvoker} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+const {createCallContext, deriveCallContext, InflightQueryPool, ContentBindings, ContentDirectory, createExtensionInvoker} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 
 const baseRows = entries(12).map(({sourceEntryId, title, artist, artwork}) => ({
   sourceEntryId,
@@ -1459,4 +1459,119 @@ test('ensure, more and refresh reject and do not commit snapshot when deadline e
     await assert.rejects(promise, {code: 'timeout'})
     assert.equal(directory.current, first)
   }
+})
+
+test('cross-directory snapshot, FixedOrder and ContentBindings reject mismatched authScope, accountSession and authVersion', async () => {
+  const pool = new InflightQueryPool()
+  const query = {directory: 'music', limit: 2}
+  const choice = {kind: 'source', source: {provider: 'bilibili', videoId: 'BV1234567890'}}
+
+  // Foreground indexed directory produces snapshot, FixedOrder, and a lazy-loaded entry
+  const fg = setup({
+    query,
+    pool,
+    sourceOptions: {key: 'shared-source', mode: 'indexed', accountSession: 'acct-1', authScope: 'foreground', authVersion: 'v1'}
+  })
+  const fgSnap = await fg.directory.refresh()
+  const fgOrder = await fg.directory.freeze(fgSnap, baseIds[0], new AbortController().signal)
+  const [fgLazy] = await fg.directory.entries(fgOrder, [baseIds[4]])
+  const fgEntry = fgSnap.items.get(baseIds[0])
+  assert.deepEqual(fgSnap.auth, {accountSession: 'acct-1', authScope: 'foreground', authVersion: 'v1'})
+
+  const mismatches = [
+    {
+      label: 'authScope',
+      expectedCode: 'permission_denied',
+      sourceOptions: {key: 'shared-source', mode: 'indexed', accountSession: 'acct-1', authScope: 'queueResolution', authVersion: 'v1'}
+    },
+    {
+      label: 'accountSession',
+      expectedCode: 'stale_context',
+      sourceOptions: {key: 'shared-source', mode: 'indexed', accountSession: 'acct-2', authScope: 'foreground', authVersion: 'v1'}
+    },
+    {
+      label: 'authVersion',
+      expectedCode: 'stale_context',
+      sourceOptions: {key: 'shared-source', mode: 'indexed', accountSession: 'acct-1', authScope: 'foreground', authVersion: 'v2'}
+    }
+  ]
+
+  for (const {label, expectedCode, sourceOptions} of mismatches) {
+    const other = setup({query, pool, sourceOptions})
+    const otherSnap = await other.directory.refresh()
+    other.state.calls.length = 0
+
+    await assert.rejects(other.directory.entries(fgOrder, [baseIds[2], baseIds[3]]), {code: expectedCode}, `${label}: entries`)
+    await assert.rejects(other.directory.range(fgOrder, 2, 2), {code: expectedCode}, `${label}: range`)
+    await assert.rejects(other.directory.metadata(fgSnap, fgEntry, 'artwork'), {code: expectedCode}, `${label}: metadata`)
+    await assert.rejects(other.directory.resolve(fgSnap, 'find', fgEntry, 'play'), {code: expectedCode}, `${label}: resolve`)
+    await assert.rejects(other.directory.resolve(fgSnap, 'find', fgLazy, 'play'), {code: expectedCode}, `${label}: resolve lazy`)
+    await assert.rejects(other.directory.freeze(fgSnap, baseIds[0]), {code: expectedCode}, `${label}: freeze`)
+    await assert.rejects(other.directory.more(fgSnap), {code: expectedCode}, `${label}: more`)
+    assert.equal(other.state.calls.length, 0, `${label}: zero provider calls on rejected foreign snapshot`)
+
+    const bindings = new ContentBindings()
+    bindings.set(fgSnap, baseIds[0], choice)
+    assert.deepEqual(bindings.get(fgSnap, baseIds[0]), choice, `${label}: owner reads own choice`)
+    assert.equal(bindings.get(otherSnap, baseIds[0]), undefined, `${label}: ContentBindings must not leak across auth`)
+  }
+
+  // Forged snapshot missing auth is rejected
+  const forged = {...fgSnap, auth: undefined}
+  await assert.rejects(fg.directory.resolve(forged, 'find', fgEntry, 'play'), {code: 'stale_context'})
+})
+
+test('same-auth directories share snapshot reads and ContentBindings while preserving admitted queue lifetime on page close', async () => {
+  const pool = new InflightQueryPool()
+  const query = {directory: 'music', limit: 2}
+  const shared = createSource(baseRows, {key: 'shared-source', mode: 'indexed', accountSession: 'acct-1', authScope: 'foreground', authVersion: 'v1'})
+  const pageDir = new ContentDirectory(shared.source, query, {pool})
+  const queueDir = new ContentDirectory(shared.source, query, {pool})
+
+  const pageSnap = await pageDir.refresh()
+  const queueSnap = await queueDir.refresh()
+  const pageOrder = await pageDir.freeze(pageSnap, baseIds[0], new AbortController().signal)
+  const entry = pageSnap.items.get(baseIds[0])
+
+  // ContentBindings shares manual choice within the exact same authorization identity
+  const bindings = new ContentBindings()
+  const choice = {kind: 'source', source: {provider: 'bilibili', videoId: 'BV1234567890'}}
+  bindings.set(pageSnap, baseIds[0], choice)
+  assert.deepEqual(bindings.get(queueSnap, baseIds[0]), choice)
+
+  // Concurrent entries, metadata and resolve across same-auth directories coalesce to 1 provider call each
+  shared.state.calls.length = 0
+  const pendingBrowse = pendingMethod(shared.state, 'browse')
+  const pEntriesPage = pageDir.entries(pageOrder, [baseIds[2], baseIds[3]])
+  const pEntriesQueue = queueDir.entries(pageOrder, [baseIds[2], baseIds[3]])
+  assert.equal(pendingBrowse.length, 1)
+  pendingBrowse[0].resolve(browsePage(shared.state, pendingBrowse[0].args[0]))
+  const [pageRows, queueRows] = await Promise.all([pEntriesPage, pEntriesQueue])
+  assert.deepEqual(
+    pageRows.map(row => row.sourceEntryId),
+    [baseIds[2], baseIds[3]]
+  )
+  assert.deepEqual(queueRows, pageRows)
+  const lazyEntry = pageRows[0]
+
+  // Closing pageDir cancels only pageDir's in-flight read; admitted queueDir finishes and can keep resolving lazy entries
+  const pendingResolve = pendingMethod(shared.state, 'resolve')
+  const pResolvePage = pageDir.resolve(pageSnap, 'find', entry, 'play')
+  const pResolveQueue = queueDir.resolve(pageSnap, 'find', entry, 'play')
+  assert.equal(pendingResolve.length, 1)
+  const sharedSignal = pendingResolve[0].args[2]
+
+  pageDir.close()
+  await assert.rejects(pResolvePage, {code: 'stale_context'})
+  assert.equal(sharedSignal.aborted, false)
+
+  pendingResolve[0].resolve({kind: 'unavailable'})
+  assert.deepEqual(await pResolveQueue, {kind: 'unavailable'})
+  assert.equal(pool.size, 0)
+
+  // After pageDir is closed, queueDir can still resolve entries loaded from pageOrder under the same auth identity
+  shared.state.resolveImpl = undefined
+  const afterClose = await queueDir.resolve(pageSnap, 'find', lazyEntry, 'play')
+  assert.deepEqual(afterClose, {kind: 'unavailable'})
+  assert.throws(() => pageDir.current, {code: 'stale_context'})
 })

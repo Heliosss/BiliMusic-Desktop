@@ -18,9 +18,15 @@ export type DirectorySource = {
   resolve?: (id: string, query: ResolveRequest, signal: AbortSignal, context?: PluginCallContext) => Promise<unknown>
 }
 export type ContentDirectoryOptions = {pool?: InflightQueryPool; now?: () => number}
+export type SnapshotAuth = {
+  readonly accountSession: string
+  readonly authScope: PluginCallScope
+  readonly authVersion: string
+}
 export type Snapshot = {
   readonly owner: string
   readonly query: string
+  readonly auth: SnapshotAuth
   readonly revision: string
   readonly ids: readonly string[]
   readonly items: ReadonlyMap<string, ContentEntry>
@@ -33,6 +39,7 @@ export type Snapshot = {
 export type FixedOrder = {snapshot: Snapshot; ids: readonly string[]; digest: string; index: number}
 
 let nextDirectoryInstanceId = 0
+const loadedEntriesBySnapshot = new WeakMap<Snapshot, WeakSet<ContentEntry>>()
 
 function invalid(reason: string): never {
   throw new PluginError('invalid_argument', reason)
@@ -69,7 +76,7 @@ function checkContinuity(previous: Snapshot | undefined, page: BrowseResult, tot
   if (!previous) return
   if (previous.reread !== page.reread || previous.continuous !== continuous || (previous.total !== undefined && previous.total !== total)) stale()
 }
-function appendPage(owner: string, query: string, page: BrowseResult, previous?: Snapshot): Snapshot {
+function appendPage(owner: string, query: string, auth: SnapshotAuth, page: BrowseResult, previous?: Snapshot): Snapshot {
   const continuous = page.continuous ?? previous?.continuous ?? false
   const total = page.total ?? previous?.total
   checkContinuity(previous, page, total, continuous)
@@ -83,7 +90,8 @@ function appendPage(owner: string, query: string, page: BrowseResult, previous?:
   if (total !== undefined && (items.size > total || (!page.next && items.size !== total && !page.order))) invalid('目录条目数与声明不符')
   const order = previous?.order ?? page.order
   if (order && (!page.reread || total === undefined || continuous || order.offset !== 0)) invalid('顺序清单需要可重读的固定目录')
-  return Object.freeze({owner, query, revision: page.listRevision, items, ids: Object.freeze([...items.keys()]), next: page.next, total, reread: page.reread, continuous, order})
+  const frozenAuth = previous?.auth ?? Object.freeze({...auth})
+  return Object.freeze({owner, query, auth: frozenAuth, revision: page.listRevision, items, ids: Object.freeze([...items.keys()]), next: page.next, total, reread: page.reread, continuous, order})
 }
 function checkChunk(part: BrowseResult, offset: number, first: Snapshot) {
   const chunk = part.order
@@ -96,7 +104,6 @@ function checkChunk(part: BrowseResult, offset: number, first: Snapshot) {
 export class ContentDirectory {
   private state?: Snapshot
   private readonly listeners = new Set<() => void>()
-  private readonly loaded = new WeakMap<Snapshot, WeakSet<ContentEntry>>()
   private cursors = new Set<string>()
   private closed = false
   private refreshEpoch = 0
@@ -165,8 +172,16 @@ export class ContentDirectory {
   private epochTag(epoch: number) {
     return `${this.directoryTag}:epoch:${epoch}`
   }
+  private snapshotAuth(context: PluginCallContext): SnapshotAuth {
+    return Object.freeze({
+      accountSession: context.accountSession ?? this.boundAccountSession ?? this.source.accountSession ?? '',
+      authScope: context.authScope,
+      authVersion: context.authVersion ?? this.boundAuthVersion ?? this.source.authVersion ?? ''
+    })
+  }
   private scopePartition(context: PluginCallContext) {
-    return [this.source.key, context.accountSession ?? this.boundAccountSession ?? '', context.authScope, context.authVersion ?? this.boundAuthVersion ?? '']
+    const auth = this.snapshotAuth(context)
+    return [this.source.key, auth.accountSession, auth.authScope, auth.authVersion]
   }
   private assertScopeBinding(context: PluginCallContext, lock: boolean) {
     if (context.authScope !== this.boundAuthScope) {
@@ -258,7 +273,7 @@ export class ContentDirectory {
           const cursors = new Set<string>()
           if (page.next && cursors.has(page.next)) invalid('目录游标重复')
           if (page.next) cursors.add(page.next)
-          const next = appendPage(this.source.key, this.key, page)
+          const next = appendPage(this.source.key, this.key, this.snapshotAuth(sharedContext), page)
           this.cursors = cursors
           this.state = next
           this.snapshotIds.set(next, ++this.nextSnapshotId)
@@ -302,8 +317,8 @@ export class ContentDirectory {
           return entries.map(id => lookup.get(id) ?? stale())
         }
       )
-      const loaded = this.loaded.get(snapshot) ?? new WeakSet<ContentEntry>()
-      this.loaded.set(snapshot, loaded)
+      const loaded = loadedEntriesBySnapshot.get(snapshot) ?? new WeakSet<ContentEntry>()
+      loadedEntriesBySnapshot.set(snapshot, loaded)
       for (const item of items) loaded.add(item)
       return items
     } finally {
@@ -391,7 +406,7 @@ export class ContentDirectory {
         const cursors = new Set<string>()
         if (page.next && cursors.has(page.next)) invalid('目录游标重复')
         if (page.next) cursors.add(page.next)
-        const next = appendPage(this.source.key, this.key, page)
+        const next = appendPage(this.source.key, this.key, this.snapshotAuth(refreshContext), page)
         this.cursors = cursors
         this.state = next
         this.snapshotIds.set(next, ++this.nextSnapshotId)
@@ -438,6 +453,7 @@ export class ContentDirectory {
     const {context, dispose} = this.resolveCallContext(opts)
     try {
       this.validateCall(opts, context)
+      this.requireSnapshot(expected, context)
       if (expected !== this.state) stale()
       if (!expected.next && !(expected.order && expected.total !== undefined && expected.items.size < expected.total)) return expected
       const expectedEpoch = this.refreshEpoch
@@ -462,7 +478,7 @@ export class ContentDirectory {
             if (page.next && this.cursors.has(page.next)) invalid('目录游标重复')
             const cursors = new Set(this.cursors)
             if (page.next) cursors.add(page.next)
-            const next = appendPage(this.source.key, this.key, page, expected)
+            const next = appendPage(this.source.key, this.key, this.snapshotAuth(sharedContext), page, expected)
             this.cursors = cursors
             this.state = next
             this.snapshotIds.set(next, ++this.nextSnapshotId)
@@ -480,9 +496,16 @@ export class ContentDirectory {
       dispose()
     }
   }
-  private requireSnapshot(snapshot: Snapshot) {
+  private requireSnapshot(snapshot: Snapshot, context: PluginCallContext) {
     this.assertOpen()
-    if (snapshot.owner !== this.source.key || snapshot.query !== this.key) stale()
+    if (snapshot.owner !== this.source.key || snapshot.query !== this.key || !snapshot.auth) stale()
+    const expected = this.snapshotAuth(context)
+    if (snapshot.auth.authScope !== this.boundAuthScope || snapshot.auth.authScope !== expected.authScope) {
+      throw new PluginError('permission_denied', '快照授权范围不匹配')
+    }
+    if (snapshot.auth.accountSession !== expected.accountSession || snapshot.auth.authVersion !== expected.authVersion) {
+      stale()
+    }
   }
   private async readOrderChunk(snapshot: Snapshot, offset: number, signal: AbortSignal | undefined, context: PluginCallContext) {
     const linked = linkAbortSignals(signal ?? context.signal, this.lifecycle.signal)
@@ -518,11 +541,12 @@ export class ContentDirectory {
     return ids
   }
   async freeze(snapshot: Snapshot, selected: string, signalOrOptions?: AbortSignal | RequestOptions): Promise<FixedOrder> {
+    this.assertOpen()
     const opts = normalizeOptions(signalOrOptions)
     const {context, dispose} = this.resolveCallContext(opts)
     try {
-      this.requireSnapshot(snapshot)
       this.validateCall(opts, context)
+      this.requireSnapshot(snapshot, context)
       if (snapshot.continuous) invalid('连续目录使用追加播放')
       if (!snapshot.order && !snapshot.items.has(selected)) stale()
       let current = snapshot
@@ -543,12 +567,13 @@ export class ContentDirectory {
     }
   }
   async range(order: FixedOrder, start: number, count: number, signalOrOptions?: AbortSignal | RequestOptions) {
+    this.assertOpen()
     const opts = normalizeOptions(signalOrOptions)
     const {context, dispose} = this.resolveCallContext(opts)
     try {
       const {snapshot} = order
-      this.requireSnapshot(snapshot)
       this.validateCall(opts, context)
+      this.requireSnapshot(snapshot, context)
       if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(count) || count < 0) invalid('读取位置无效')
       const ids = order.ids.slice(start, start + count)
       return await this.entries(order, ids, {context})
@@ -557,12 +582,13 @@ export class ContentDirectory {
     }
   }
   async entries(order: FixedOrder, ids: readonly string[], signalOrOptions?: AbortSignal | RequestOptions) {
+    this.assertOpen()
     const opts = normalizeOptions(signalOrOptions)
     const {context, dispose} = this.resolveCallContext(opts)
     try {
       const {snapshot} = order
-      this.requireSnapshot(snapshot)
       this.validateCall(opts, context)
+      this.requireSnapshot(snapshot, context)
       const data = new Map<string, ContentEntry>()
       const missing = ids.filter(id => !snapshot.items.has(id))
       for (let offset = 0; offset < missing.length; offset += 32) {
@@ -574,18 +600,19 @@ export class ContentDirectory {
       dispose()
     }
   }
-  private checkEntry(snapshot: Snapshot, entry: ContentEntry) {
-    this.requireSnapshot(snapshot)
-    if (snapshot.items.get(entry.sourceEntryId) !== entry && !this.loaded.get(snapshot)?.has(entry)) stale()
+  private checkEntry(snapshot: Snapshot, entry: ContentEntry, context: PluginCallContext) {
+    this.requireSnapshot(snapshot, context)
+    if (snapshot.items.get(entry.sourceEntryId) !== entry && !loadedEntriesBySnapshot.get(snapshot)?.has(entry)) stale()
   }
   async metadata(snapshot: Snapshot, entry: ContentEntry, kind: 'artwork' | 'lyrics' | 'details', signalOrOptions?: AbortSignal | RequestOptions) {
-    this.checkEntry(snapshot, entry)
+    this.assertOpen()
     const opts = normalizeOptions(signalOrOptions)
     const {context, dispose} = this.resolveCallContext(opts)
     const linked = linkAbortSignals(context.signal, this.lifecycle.signal)
     const poolContext = linked.signal === context.signal ? context : deriveCallContext(context, {signal: linked.signal})
     try {
       this.validateCall(opts, context)
+      this.checkEntry(snapshot, entry, context)
       const metadata = this.source.metadata
       if (!metadata) return
       const input = {directory: this.query.directory, listRevision: snapshot.revision, sourceEntryId: entry.sourceEntryId, ...(kind === 'artwork' && entry.artwork && {resource: entry.artwork})}
@@ -613,13 +640,14 @@ export class ContentDirectory {
     }
   }
   async resolve(snapshot: Snapshot, id: string, entry: ContentEntry, purpose: ResolveRequest['purpose'], signalOrOptions?: AbortSignal | RequestOptions): Promise<ResolveResult> {
-    this.checkEntry(snapshot, entry)
+    this.assertOpen()
     const opts = normalizeOptions(signalOrOptions)
     const {context, dispose} = this.resolveCallContext(opts)
     const linked = linkAbortSignals(context.signal, this.lifecycle.signal)
     const poolContext = linked.signal === context.signal ? context : deriveCallContext(context, {signal: linked.signal})
     try {
       this.validateCall(opts, context)
+      this.checkEntry(snapshot, entry, context)
       const resolve = this.source.resolve
       if (!resolve) throw new PluginError('unsupported', '来源未声明解析能力')
       const input = validateProtocolPayload('ResolveRequest', {directory: this.query.directory, listRevision: snapshot.revision, sourceEntryId: entry.sourceEntryId, purpose})
@@ -651,7 +679,7 @@ export class ContentDirectory {
 export class ContentBindings {
   private readonly choices = new Map<string, ResolveCandidate>()
   private key(snapshot: Snapshot, id: string) {
-    return JSON.stringify([snapshot.owner, snapshot.query, snapshot.revision, id])
+    return canonicalKey([snapshot.owner, snapshot.query, snapshot.auth?.accountSession ?? '', snapshot.auth?.authScope ?? '', snapshot.auth?.authVersion ?? '', snapshot.revision, id])
   }
   set(snapshot: Snapshot, id: string, value: ResolveCandidate) {
     this.choices.set(this.key(snapshot, id), validateProtocolPayload('ResolveCandidate', value))

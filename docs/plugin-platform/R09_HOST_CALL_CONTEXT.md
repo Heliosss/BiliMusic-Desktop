@@ -56,7 +56,7 @@ const source: DirectorySource = {
 
 ## 3. `ContentDirectory` 分页与快照隔离（`src/features/plugins/content.ts`）
 
-- 固定授权绑定：每个 `ContentDirectory` 绑定到固定的来源实例、账号会话、授权范围（`authScope`，默认 `foreground`）与授权版本（`authVersion`）。跨授权范围调用立即返回 `permission_denied`，跨账号会话或授权版本调用立即返回 `stale_context`，串行与并发均不跨区复用快照；不同授权范围应使用各自独立的 `ContentDirectory`（仍可共享同一个 `InflightQueryPool`，在途键按分区严格隔离）。
+- 固定授权绑定：每个 `ContentDirectory` 及其生成的 `Snapshot`（含不可变 `snapshot.auth: {accountSession, authScope, authVersion}`）均绑定到固定的来源实例、账号会话、授权范围（`authScope`，默认 `foreground`）与授权版本（`authVersion`）。所有消费入口（`ensure` / `more` / `refresh` / `freeze` / `range` / `entries` / `metadata` / `resolve`）统一校验目录与快照授权身份：跨 `authScope` 立即返回 `permission_denied`，跨 `accountSession` / `authVersion` 立即返回 `stale_context`，`ContentBindings` 同样按完整授权身份分区，串行与并发及跨目录均不越权复用。同一授权身份下的多个目录（如页面句柄与已接纳播放队列句柄）仍可合法共享 `Snapshot` / `FixedOrder`、`InflightQueryPool` 与 `ContentBindings`，且页面销毁只释放页面任务，不影响已接纳队列。
 - `ensure(options?)`：并发 `ensure` 共享同一次初始读取；支持按消费者独立取消/超时，并在提交快照及交付前复核截止时间。
 - `more(expected, options?)`：按 `(snapshotId, revision, cursor | orderOffset)` 共享同一次底层读取，同一页最多追加一次；多个正常消费者互不取消；`stale_context` 触发的原子刷新同样在并发下合并为一次。
 - `refresh(options?)`：递增单调 `refreshEpoch`、中止前一次 `refresh`（派生携带 `task.signal` 的独立 `requestId` 上下文以真实触发宿主 `extension_cancel`）并使旧分页请求失效；**即使刷新后的新快照 `listRevision` 与旧快照完全相同**，迟到旧分页仍因快照身份与 epoch 不匹配而被拒绝，绝不污染新快照。
