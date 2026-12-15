@@ -1,12 +1,10 @@
 import {useQueryClient} from '@tanstack/react-query'
 import {ArrowDownToLine, ArrowUpFromLine, FolderSync, TriangleAlert} from '../../shared/icons'
 import {useEffect, useRef, useState} from 'react'
-import {LargeDialog} from '../../large-screen/LargeDialog'
 import {accountEpoch} from '../../services/accountScope'
 import {commandErrorMessage, exportLocalBackup, importLocalBackup, inDesktopShell, selectLocalBackup} from '../../services/desktopApi'
 import type {LocalBackupMode, LocalBackupPreview, LocalBackupSelection} from '../../services/desktopApi'
-import {CollectionDialog} from '../../shared/CollectionDialog'
-import {DialogScrollRegion} from '../../shared/DialogScrollRegion'
+import {SharedDialog} from '../../shared/SharedDialog'
 import {refreshSyncedLibrary} from '../sync/librarySync'
 import {SettingsDisclosure} from './SettingsDisclosure'
 import './local-data.css'
@@ -179,17 +177,9 @@ export function LocalBackupDialog({preview, busy, error, large, close, confirm}:
     </div>
   )
   const title = '导入本机资料'
-  if (large) {
-    return (
-      <LargeDialog title={title} className="local-data-dialog" onClose={close}>
-        <DialogScrollRegion label="备份预览与导入方式">{body}</DialogScrollRegion>
-        <footer className="dialog-scroll-footer local-data-footer">{footer}</footer>
-      </LargeDialog>
-    )
-  }
   return (
-    <CollectionDialog title={title} className="local-data-dialog" onClose={close} canClose={() => !busy} scrollLayout={{label: '备份预览与导入方式', footer}}>
+    <SharedDialog title={title} className="local-data-dialog" onClose={close} canClose={() => !busy} scrollLayout={{label: '备份预览与导入方式', footer, footerClassName: 'local-data-footer'}}>
       {body}
-    </CollectionDialog>
+    </SharedDialog>
   )
 }

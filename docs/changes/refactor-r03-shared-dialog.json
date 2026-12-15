@@ -1,0 +1,7 @@
+{
+  "pr": 212,
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "新增共享对话框展示接口，设置页五处对话框迁移到大屏入口统一渲染。",
+  "detail": "设置页不再直接导入大屏对话框，改由共享 SharedDialog 在普通版渲染 CollectionDialog、在大屏版通过 LargeScreenApp 最外层注入的渲染器复用 LargeDialog 的遥控器、焦点管理与返回策略；移除对应历史依赖例外并更新架构基线与 UI 清单。"
+}

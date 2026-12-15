@@ -8,41 +8,6 @@
       "targetMilestone": "M2"
     },
     {
-      "rule": "features-no-shell",
-      "from": "src/features/settings/DiagnosticsSettings.tsx",
-      "to": "src/large-screen/LargeDialog.tsx",
-      "reason": "设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。",
-      "targetMilestone": "M1"
-    },
-    {
-      "rule": "features-no-shell",
-      "from": "src/features/settings/FeedbackSettings.tsx",
-      "to": "src/large-screen/LargeDialog.tsx",
-      "reason": "设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。",
-      "targetMilestone": "M1"
-    },
-    {
-      "rule": "features-no-shell",
-      "from": "src/features/settings/LocalDataSettings.tsx",
-      "to": "src/large-screen/LargeDialog.tsx",
-      "reason": "设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。",
-      "targetMilestone": "M1"
-    },
-    {
-      "rule": "features-no-shell",
-      "from": "src/features/settings/PluginDetails.tsx",
-      "to": "src/large-screen/LargeDialog.tsx",
-      "reason": "设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。",
-      "targetMilestone": "M1"
-    },
-    {
-      "rule": "features-no-shell",
-      "from": "src/features/settings/UpdateSettings.tsx",
-      "to": "src/large-screen/LargeDialog.tsx",
-      "reason": "设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。",
-      "targetMilestone": "M1"
-    },
-    {
       "rule": "large-screen-no-app",
       "from": "src/large-screen/main.tsx",
       "to": "src/app/mainWindowRuntime.ts",

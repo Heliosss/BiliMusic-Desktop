@@ -4,6 +4,7 @@ import {LocateCurrentButton} from '../shared/LocateCurrentButton'
 import {useLocateCurrentRow} from '../shared/useLocateCurrentRow'
 import {ThemeControlIcon} from '../shared/ThemeControlIcon'
 import {dispatchBack} from '../shared/overlayStack'
+import {SharedDialogProvider} from '../shared/SharedDialog'
 import {usePageMotion} from '../shared/pageMotion'
 import {useUpdateStore} from '../services/updates'
 import {useVisibilityRules} from '../services/contentVisibility'
@@ -35,6 +36,7 @@ import {installDirectionalFocus} from './focus'
 import {Card, Failure, LargeLibrary, LargePlaylist, LargeCollection, LargeCreator, LargeSearch, TrackRows, type Route, type LibraryTab} from './Library'
 import {LargeControls, LargePlayer} from './Player'
 import {LargeDialog} from './LargeDialog'
+import {renderLargeSharedDialog} from './largeSharedDialog'
 import {LargeSettings} from './Settings'
 import {HistoryDeleteDialog} from '../features/library/HistoryDeleteDialog'
 import {LargeTrackActions, type LinkedTrackActions} from './TrackActions'
@@ -258,203 +260,205 @@ export function LargeScreenApp() {
   const filterState: [string, (value: string) => void] = [filters[filterKey] || '', value => setFilters(previous => ({...previous, [filterKey]: value}))]
   const active = extensionsDetail ? 'settings' : ['playlist', 'folder', 'collection', 'creator'].includes(route.kind) ? 'library' : route.kind
   return (
-    <FeedbackProvider
-      onLogin={() => {
-        if (route.kind !== 'settings') navigate({kind: 'settings'})
-        requestFeedbackLogin(true)
-      }}
-    >
-      <div onSubmitCapture={dismissLargeKeyboard} className={`large-shell${embeddedView ? '' : route.kind === 'player' ? ' player-open' : route.kind === 'home' ? ' home-open' : ''}`}>
-        <nav className="large-nav" aria-label="主导航">
-          <button className="large-brand" aria-label="BiliMusic首页" onClick={() => navigate({kind: 'home'})}>
-            <img src="/app-icon.png" alt="" />
-            <span>BiliMusic</span>
-          </button>
-          <div className="large-nav-items">
-            {(
-              [
-                {kind: 'home', title: '首页', Icon: Home},
-                {kind: 'library', title: '音乐库', Icon: Library},
-                {kind: 'search', title: '搜索', Icon: Search},
-                {kind: 'offline', title: '离线', Icon: Download},
-                {kind: 'settings', title: '设置', Icon: Settings}
-              ] as const
-            ).map(({kind, title, Icon}) => (
-              <button
-                data-focus={`nav-${kind}`}
-                key={kind}
-                aria-current={active === kind ? 'page' : undefined}
-                aria-label={kind === 'settings' ? [title, attention && '同步需要处理', updateAvailable && '有新版本', feedbackUnread && '反馈有新进展', pluginUnread && '插件有更新'].filter(Boolean).join('，') : undefined}
-                onClick={() => {
-                  if (kind === 'settings' && extensionsDetail) back()
-                  else if (route.kind !== kind) navigate({kind})
-                  else if (embeddedView) dismissEmbeddedView()
-                }}
-              >
-                <Icon />
-                <span>{title}</span>
-                {kind === 'settings' && (pluginUnread || feedbackUnread || (updateAvailable && !attention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(attention) || undefined} aria-hidden="true" />}
-                {kind === 'settings' && attention && <AlertCircle className="large-attention" aria-hidden="true" />}
-              </button>
-            ))}
-          </div>
-          <small className="large-version">{currentDisplayVersion}</small>
-        </nav>
-        <main ref={main} className={pluginId ? 'large-main plugin-detail-stage' : 'large-main'} hidden={Boolean(embeddedView)} aria-label="内容区">
-          {route.kind !== 'player' && route.kind !== 'search' && !extensionsDetail && (
-            <div className="large-topbar">
-              <button className="large-icon" aria-label="返回上一页" disabled={route.kind === 'home' && !history.current.length} onClick={() => back()}>
-                <ArrowLeft />
-              </button>
-              <button className={attention ? 'large-sync attention' : 'large-sync'} onClick={() => navigate({kind: 'settings'})}>
-                {attention ? <AlertCircle /> : <Cloud />}
-                <span>{attention ? '同步待处理' : '账号与同步'}</span>
-              </button>
+    <SharedDialogProvider renderer={renderLargeSharedDialog}>
+      <FeedbackProvider
+        onLogin={() => {
+          if (route.kind !== 'settings') navigate({kind: 'settings'})
+          requestFeedbackLogin(true)
+        }}
+      >
+        <div onSubmitCapture={dismissLargeKeyboard} className={`large-shell${embeddedView ? '' : route.kind === 'player' ? ' player-open' : route.kind === 'home' ? ' home-open' : ''}`}>
+          <nav className="large-nav" aria-label="主导航">
+            <button className="large-brand" aria-label="BiliMusic首页" onClick={() => navigate({kind: 'home'})}>
+              <img src="/app-icon.png" alt="" />
+              <span>BiliMusic</span>
+            </button>
+            <div className="large-nav-items">
+              {(
+                [
+                  {kind: 'home', title: '首页', Icon: Home},
+                  {kind: 'library', title: '音乐库', Icon: Library},
+                  {kind: 'search', title: '搜索', Icon: Search},
+                  {kind: 'offline', title: '离线', Icon: Download},
+                  {kind: 'settings', title: '设置', Icon: Settings}
+                ] as const
+              ).map(({kind, title, Icon}) => (
+                <button
+                  data-focus={`nav-${kind}`}
+                  key={kind}
+                  aria-current={active === kind ? 'page' : undefined}
+                  aria-label={kind === 'settings' ? [title, attention && '同步需要处理', updateAvailable && '有新版本', feedbackUnread && '反馈有新进展', pluginUnread && '插件有更新'].filter(Boolean).join('，') : undefined}
+                  onClick={() => {
+                    if (kind === 'settings' && extensionsDetail) back()
+                    else if (route.kind !== kind) navigate({kind})
+                    else if (embeddedView) dismissEmbeddedView()
+                  }}
+                >
+                  <Icon />
+                  <span>{title}</span>
+                  {kind === 'settings' && (pluginUnread || feedbackUnread || (updateAvailable && !attention)) && <span className="update-nav-dot" data-alongside-warning={Boolean(attention) || undefined} aria-hidden="true" />}
+                  {kind === 'settings' && attention && <AlertCircle className="large-attention" aria-hidden="true" />}
+                </button>
+              ))}
             </div>
-          )}
-          {route.kind === 'home' && <LargeHome navigate={navigate} onMore={track => setMenu({track, recent: true})} />}
-          {route.kind === 'library' && <LargeLibrary filterState={filterState} tab={tab} setTab={setTab} navigate={navigate} />}
-          {route.kind === 'folder' && <LargeLibrary filterState={filterState} key={route.id} tab={tab} setTab={setTab} navigate={navigate} folder={route} />}
-          {activePlaylist && (
-            <div hidden={route.kind === 'player'}>
-              <LargePlaylist
-                filterState={filterState}
-                key={activePlaylist.id}
-                playlist={activePlaylist}
-                previewing={route.kind === 'player'}
-                onFavorite={track => void favorite(track).catch(e => setActionError(commandErrorMessage(e)))}
-                onMore={(track, replaceVideo, linked) => setMenu({track, replaceVideo, linked, playlistId: activePlaylist.biliFolderId ? undefined : activePlaylist.id})}
-                navigate={navigate}
-              />
-            </div>
-          )}
-          {route.kind === 'collection' && <LargeCollection filterState={filterState} key={route.item.bvid} item={route.item} resumeRequest={route.resume} parentRef={route.parentRef} onMore={showMenu} navigate={navigate} />}
-          {route.kind === 'creator' && <LargeCreator route={route} navigate={navigate} replace={setRoute} />}
-          {route.kind === 'search' && <LargeSearch kind={searchKind} setKind={setSearchKind} query={query} setQuery={setQuery} navigate={navigate} onBack={back} />}
-          {route.kind === 'offline' && <LargeOffline />}
-          {route.kind === 'settings' && <LargeSettings loginRequested={feedbackLoginRequested} onOpenExtensions={() => navigate({kind: 'extensions'})} onOpenPluginSettings={() => navigate({kind: 'plugin-settings'})} />}
-          {extensionsDetail && (
-            <>
-              <header className="recommendation-topbar large-recommendation-topbar">
-                <button type="button" className="large-icon" aria-label={pluginId ? '返回插件列表' : '返回设置'} onClick={back}>
+            <small className="large-version">{currentDisplayVersion}</small>
+          </nav>
+          <main ref={main} className={pluginId ? 'large-main plugin-detail-stage' : 'large-main'} hidden={Boolean(embeddedView)} aria-label="内容区">
+            {route.kind !== 'player' && route.kind !== 'search' && !extensionsDetail && (
+              <div className="large-topbar">
+                <button className="large-icon" aria-label="返回上一页" disabled={route.kind === 'home' && !history.current.length} onClick={() => back()}>
                   <ArrowLeft />
                 </button>
-                <h1>{route.kind === 'plugin-settings' ? '插件设置' : pluginId ? '插件详情' : '插件'}</h1>
-              </header>
-              {route.kind === 'plugin-settings' ? <PluginSettings /> : <ExtensionsSettings pluginId={pluginId} onOpenPlugin={id => navigate({kind: 'extensions', pluginId: id})} />}
-            </>
-          )}
-          {route.kind === 'player' && <LargePlayer duplicatePreview={Boolean(route.previewFrom)} onSleep={() => setSleep(true)} onBack={() => back()} onQueue={() => setQueueOpen(true)} onFavorite={favoriteCurrent} onMore={showMenu} navigate={navigate} />}
-        </main>
-        <main className="large-main large-extension-page" hidden={!embeddedView} aria-label={embeddedView?.title}>
-          {embeddedView && (
-            <header className="recommendation-topbar large-recommendation-topbar">
-              <button ref={embeddedBack} type="button" className="large-icon" data-focus="extension-page-back" aria-label="返回上一页" onClick={back}>
-                <ArrowLeft />
-              </button>
-              <h1 className="embedded-extension-heading">{embeddedView.title}</h1>
-            </header>
-          )}
-          <StandardOutlet current={embeddedView?.standard ? embeddedView.view : undefined} />
-          {embeddedView && !embeddedView.standard && <EmbeddedExtensionPage key={embeddedView.view} view={embeddedView} blocked={queueOpen || sleep || Boolean(menu || historyDelete)} />}
-        </main>
-        {(route.kind !== 'player' || embeddedView) && (
-          <footer className="large-dock">
-            <button className="large-dock-song" data-focus="dock-song" disabled={!current} onClick={() => navigate({kind: 'player'})}>
-              <Artwork variant="thumbnail" adaptAspect src={current?.coverUrl} />
-              <span>
-                <strong>{current?.displayTitle || current?.title || '让音乐开始'}</strong>
-                <small>{current?.artist || current?.source.uploaderName || '选择一首喜欢的歌'}</small>
-              </span>
-            </button>
-            <LargeControls />
-            <div className="large-dock-actions">
-              <button aria-label="定时暂停" onClick={() => setSleep(true)} disabled={!current}>
-                定时
-              </button>
-              <button onClick={() => setQueueOpen(true)} aria-label={`播放队列，${queue.length}首`}>
-                <ThemeControlIcon slot="queue">
-                  <ListMusic />
-                </ThemeControlIcon>
-                <span>队列</span>
-                <small>{totalRows}</small>
-              </button>
-            </div>
-          </footer>
-        )}
-        {queueOpen && <LargeQueue onClose={() => setQueueOpen(false)} onMore={track => setMenu({track, queue: true})} />}
-        {menu && (
-          <LargeTrackActions
-            key={menu.track.id}
-            track={menu.track}
-            playlistId={menu.playlistId}
-            visibilityScope={menu.visibilityScope}
-            replaceVideo={menu.replaceVideo}
-            linked={menu.linked}
-            queue={menu.queue}
-            onDeleteHistory={
-              menu.recent
-                ? () => {
-                    setMenu(undefined)
-                    setHistoryDelete([menu.track])
-                  }
-                : undefined
-            }
-            onClose={() => setMenu(undefined)}
-            onFavorite={favorite}
-          />
-        )}
-        {historyDelete && (
-          <HistoryDeleteDialog
-            tracks={historyDelete}
-            onClose={() => setHistoryDelete(undefined)}
-            onDeleted={() => {
-              setHistoryDelete(undefined)
-              setMessage('已删除播放记录')
-            }}
-            renderDialog={(body, close) => (
-              <LargeDialog title="删除播放记录" onClose={close}>
-                {body}
-              </LargeDialog>
-            )}
-          />
-        )}
-        <LargeDownloadDialogHost />
-        <ExtensionTools />
-        <PluginPermissionDialog />
-        <LargeKeyboardBar />
-        <LargeSleep open={sleep} onClose={() => setSleep(false)} />
-        {route.kind !== 'player' && playbackError ? (
-          <div className="large-toast large-playback-error" role="alert">
-            <PlaybackErrorText issue={playbackError} />
-            <div className="playback-issue-actions">
-              {current && playbackFailed && (
-                <button type="button" onClick={() => void usePlayerStore.getState().toggle()}>
-                  重试
+                <button className={attention ? 'large-sync attention' : 'large-sync'} onClick={() => navigate({kind: 'settings'})}>
+                  {attention ? <AlertCircle /> : <Cloud />}
+                  <span>{attention ? '同步待处理' : '账号与同步'}</span>
                 </button>
-              )}
-              <CopyPlaybackDiagnostics issue={playbackError} track={current} />
-              <button type="button" onClick={() => usePlayerStore.setState({error: null})}>
-                关闭
+              </div>
+            )}
+            {route.kind === 'home' && <LargeHome navigate={navigate} onMore={track => setMenu({track, recent: true})} />}
+            {route.kind === 'library' && <LargeLibrary filterState={filterState} tab={tab} setTab={setTab} navigate={navigate} />}
+            {route.kind === 'folder' && <LargeLibrary filterState={filterState} key={route.id} tab={tab} setTab={setTab} navigate={navigate} folder={route} />}
+            {activePlaylist && (
+              <div hidden={route.kind === 'player'}>
+                <LargePlaylist
+                  filterState={filterState}
+                  key={activePlaylist.id}
+                  playlist={activePlaylist}
+                  previewing={route.kind === 'player'}
+                  onFavorite={track => void favorite(track).catch(e => setActionError(commandErrorMessage(e)))}
+                  onMore={(track, replaceVideo, linked) => setMenu({track, replaceVideo, linked, playlistId: activePlaylist.biliFolderId ? undefined : activePlaylist.id})}
+                  navigate={navigate}
+                />
+              </div>
+            )}
+            {route.kind === 'collection' && <LargeCollection filterState={filterState} key={route.item.bvid} item={route.item} resumeRequest={route.resume} parentRef={route.parentRef} onMore={showMenu} navigate={navigate} />}
+            {route.kind === 'creator' && <LargeCreator route={route} navigate={navigate} replace={setRoute} />}
+            {route.kind === 'search' && <LargeSearch kind={searchKind} setKind={setSearchKind} query={query} setQuery={setQuery} navigate={navigate} onBack={back} />}
+            {route.kind === 'offline' && <LargeOffline />}
+            {route.kind === 'settings' && <LargeSettings loginRequested={feedbackLoginRequested} onOpenExtensions={() => navigate({kind: 'extensions'})} onOpenPluginSettings={() => navigate({kind: 'plugin-settings'})} />}
+            {extensionsDetail && (
+              <>
+                <header className="recommendation-topbar large-recommendation-topbar">
+                  <button type="button" className="large-icon" aria-label={pluginId ? '返回插件列表' : '返回设置'} onClick={back}>
+                    <ArrowLeft />
+                  </button>
+                  <h1>{route.kind === 'plugin-settings' ? '插件设置' : pluginId ? '插件详情' : '插件'}</h1>
+                </header>
+                {route.kind === 'plugin-settings' ? <PluginSettings /> : <ExtensionsSettings pluginId={pluginId} onOpenPlugin={id => navigate({kind: 'extensions', pluginId: id})} />}
+              </>
+            )}
+            {route.kind === 'player' && <LargePlayer duplicatePreview={Boolean(route.previewFrom)} onSleep={() => setSleep(true)} onBack={() => back()} onQueue={() => setQueueOpen(true)} onFavorite={favoriteCurrent} onMore={showMenu} navigate={navigate} />}
+          </main>
+          <main className="large-main large-extension-page" hidden={!embeddedView} aria-label={embeddedView?.title}>
+            {embeddedView && (
+              <header className="recommendation-topbar large-recommendation-topbar">
+                <button ref={embeddedBack} type="button" className="large-icon" data-focus="extension-page-back" aria-label="返回上一页" onClick={back}>
+                  <ArrowLeft />
+                </button>
+                <h1 className="embedded-extension-heading">{embeddedView.title}</h1>
+              </header>
+            )}
+            <StandardOutlet current={embeddedView?.standard ? embeddedView.view : undefined} />
+            {embeddedView && !embeddedView.standard && <EmbeddedExtensionPage key={embeddedView.view} view={embeddedView} blocked={queueOpen || sleep || Boolean(menu || historyDelete)} />}
+          </main>
+          {(route.kind !== 'player' || embeddedView) && (
+            <footer className="large-dock">
+              <button className="large-dock-song" data-focus="dock-song" disabled={!current} onClick={() => navigate({kind: 'player'})}>
+                <Artwork variant="thumbnail" adaptAspect src={current?.coverUrl} />
+                <span>
+                  <strong>{current?.displayTitle || current?.title || '让音乐开始'}</strong>
+                  <small>{current?.artist || current?.source.uploaderName || '选择一首喜欢的歌'}</small>
+                </span>
               </button>
-            </div>
-          </div>
-        ) : (
-          (actionError || message) && (
-            <button
-              className="large-toast"
-              aria-live="polite"
-              onClick={() => {
-                setActionError('')
-                setMessage('')
+              <LargeControls />
+              <div className="large-dock-actions">
+                <button aria-label="定时暂停" onClick={() => setSleep(true)} disabled={!current}>
+                  定时
+                </button>
+                <button onClick={() => setQueueOpen(true)} aria-label={`播放队列，${queue.length}首`}>
+                  <ThemeControlIcon slot="queue">
+                    <ListMusic />
+                  </ThemeControlIcon>
+                  <span>队列</span>
+                  <small>{totalRows}</small>
+                </button>
+              </div>
+            </footer>
+          )}
+          {queueOpen && <LargeQueue onClose={() => setQueueOpen(false)} onMore={track => setMenu({track, queue: true})} />}
+          {menu && (
+            <LargeTrackActions
+              key={menu.track.id}
+              track={menu.track}
+              playlistId={menu.playlistId}
+              visibilityScope={menu.visibilityScope}
+              replaceVideo={menu.replaceVideo}
+              linked={menu.linked}
+              queue={menu.queue}
+              onDeleteHistory={
+                menu.recent
+                  ? () => {
+                      setMenu(undefined)
+                      setHistoryDelete([menu.track])
+                    }
+                  : undefined
+              }
+              onClose={() => setMenu(undefined)}
+              onFavorite={favorite}
+            />
+          )}
+          {historyDelete && (
+            <HistoryDeleteDialog
+              tracks={historyDelete}
+              onClose={() => setHistoryDelete(undefined)}
+              onDeleted={() => {
+                setHistoryDelete(undefined)
+                setMessage('已删除播放记录')
               }}
-            >
-              {actionError || message}
-            </button>
-          )
-        )}
-      </div>
-    </FeedbackProvider>
+              renderDialog={(body, close) => (
+                <LargeDialog title="删除播放记录" onClose={close}>
+                  {body}
+                </LargeDialog>
+              )}
+            />
+          )}
+          <LargeDownloadDialogHost />
+          <ExtensionTools />
+          <PluginPermissionDialog />
+          <LargeKeyboardBar />
+          <LargeSleep open={sleep} onClose={() => setSleep(false)} />
+          {route.kind !== 'player' && playbackError ? (
+            <div className="large-toast large-playback-error" role="alert">
+              <PlaybackErrorText issue={playbackError} />
+              <div className="playback-issue-actions">
+                {current && playbackFailed && (
+                  <button type="button" onClick={() => void usePlayerStore.getState().toggle()}>
+                    重试
+                  </button>
+                )}
+                <CopyPlaybackDiagnostics issue={playbackError} track={current} />
+                <button type="button" onClick={() => usePlayerStore.setState({error: null})}>
+                  关闭
+                </button>
+              </div>
+            </div>
+          ) : (
+            (actionError || message) && (
+              <button
+                className="large-toast"
+                aria-live="polite"
+                onClick={() => {
+                  setActionError('')
+                  setMessage('')
+                }}
+              >
+                {actionError || message}
+              </button>
+            )
+          )}
+        </div>
+      </FeedbackProvider>
+    </SharedDialogProvider>
   )
 }
 function LargeHome({navigate, onMore}: {readonly navigate: (r: Route) => void; readonly onMore: (t: Track) => void}) {

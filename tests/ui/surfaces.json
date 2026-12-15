@@ -381,6 +381,7 @@
       "src/large-screen/danmaku.tsx": "component",
       "src/large-screen/keyboard.tsx": "overlay",
       "src/large-screen/large-screen.css": "styles",
+      "src/large-screen/largeSharedDialog.tsx": "overlay",
       "src/large-screen/library-import.css": "styles",
       "src/large-screen/main.tsx": "component",
       "src/large-screen/selection.css": "styles"
@@ -818,10 +819,9 @@
     "controls": [
       "Artwork",
       "CollectionDialog",
-      "Dialog",
-      "LargeDialog",
       "ListSkeleton",
-      "Select"
+      "Select",
+      "SharedDialog"
     ],
     "cases": [
       "controls",
@@ -945,6 +945,7 @@
       "src/shared/SeekRange.tsx": "component",
       "src/shared/SegmentedTabs.tsx": "component",
       "src/shared/Select.tsx": "overlay",
+      "src/shared/SharedDialog.tsx": "overlay",
       "src/shared/SidebarResizeHandle.tsx": "component",
       "src/shared/StickyListToolbar.tsx": "component",
       "src/shared/SwipeTabPages.tsx": "component",

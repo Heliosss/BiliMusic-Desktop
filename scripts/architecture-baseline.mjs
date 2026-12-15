@@ -287,46 +287,6 @@ function compatibilityEntries() {
       targetMilestone: 'M5'
     },
     {
-      id: 'settings-large-dialog-local-data',
-      path: 'src/features/settings/LocalDataSettings.tsx -> src/large-screen/LargeDialog.tsx',
-      area: 'settings',
-      kind: 'temporary-dependency',
-      reason: '设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。',
-      targetMilestone: 'M1'
-    },
-    {
-      id: 'settings-large-dialog-plugin-details',
-      path: 'src/features/settings/PluginDetails.tsx -> src/large-screen/LargeDialog.tsx',
-      area: 'settings',
-      kind: 'temporary-dependency',
-      reason: '设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。',
-      targetMilestone: 'M1'
-    },
-    {
-      id: 'settings-large-dialog-diagnostics',
-      path: 'src/features/settings/DiagnosticsSettings.tsx -> src/large-screen/LargeDialog.tsx',
-      area: 'settings',
-      kind: 'temporary-dependency',
-      reason: '设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。',
-      targetMilestone: 'M1'
-    },
-    {
-      id: 'settings-large-dialog-feedback',
-      path: 'src/features/settings/FeedbackSettings.tsx -> src/large-screen/LargeDialog.tsx',
-      area: 'settings',
-      kind: 'temporary-dependency',
-      reason: '设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。',
-      targetMilestone: 'M1'
-    },
-    {
-      id: 'settings-large-dialog-update',
-      path: 'src/features/settings/UpdateSettings.tsx -> src/large-screen/LargeDialog.tsx',
-      area: 'settings',
-      kind: 'temporary-dependency',
-      reason: '设置页临时复用大屏对话框，待共享对话框组件化后移除反向依赖。',
-      targetMilestone: 'M1'
-    },
-    {
       id: 'local-queue-legacy-migration',
       path: 'src/features/player/queueJournal.ts',
       area: 'player',
