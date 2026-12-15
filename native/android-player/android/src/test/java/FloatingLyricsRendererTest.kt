@@ -345,6 +345,54 @@ class FloatingLyricsRendererTest {
         }
     }
 
+    @Test fun flowCenteredWideRowsStayCenteredInsideAnAsymmetricPaddedOverlay() {
+        val leftPadding = 120
+        val rightPadding = 8
+        val overlayWidth = 720
+        val childWidth = overlayWidth - leftPadding - rightPadding
+        val shift = (leftPadding - rightPadding) / 2
+        val probe = label("", size = 28f)
+        val text =
+            (1..400)
+                .asSequence()
+                .map { "i".repeat(it) }
+                .firstOrNull {
+                    val width = probe.paint.measureText(it)
+                    width > childWidth - 2 * shift + 8 && width < childWidth - 8
+                } ?: error("no test phrase fits the near-full row window")
+        val lyric = label(text, size = 28f)
+        val parent =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(leftPadding, 0, rightPadding, 0)
+                addView(lyric, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        arrange(parent, overlayWidth)
+        lyric.flowCentered = true
+        arrange(parent, overlayWidth)
+        assertEquals(-shift.toFloat(), lyric.translationX, 0f)
+        val bitmap = pixels(parent)
+        var left = bitmap.width
+        var right = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (Color.alpha(bitmap.getPixel(x, y)) == 0) continue
+                if (x < left) left = x
+                if (x > right) right = x
+            }
+        }
+        assertTrue("the wide styled sentence painted no pixels", right > left)
+        val leftMargin = left
+        val rightMargin = bitmap.width - 1 - right
+        // Ink bounds include each glyph's side bearings; the old clipped offset shifted this row right by over 10 px.
+        assertTrue(
+            "near-full centered row must use the full overlay midline: left=$leftMargin right=$rightMargin",
+            kotlin.math.abs(leftMargin - rightMargin) <= 6,
+        )
+        lyric.flowCentered = false
+        assertEquals(0f, lyric.translationX, 0f)
+    }
+
     @Test fun centeredRowsBorrowWidthBeforeScrolling() {
         assertEquals(112f, centeredLyricOffset(0, 400f, 80f), 0f)
         assertEquals(208f, centeredLyricOffset(1, 400f, 80f), 0f)

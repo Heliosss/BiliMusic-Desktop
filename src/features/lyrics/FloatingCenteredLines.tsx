@@ -102,7 +102,7 @@ export function FloatingCenteredLines({
         if (slot.scrolling && slot.segments.length === 1) {
           const segment = slot.segments[0]
           return (
-            <div key={`scroll-${slotIndex}-${segment.index}`} data-slot={slotIndex} className={`floating-lyric-line ${segment.active ? 'current' : 'upcoming'}`}>
+            <div key={`scroll-${slotIndex}-${segment.index}`} data-slot={slotIndex} className={`floating-lyric-line ${segment.active || segment.sung ? 'current' : 'upcoming'}`}>
               <FloatingLyricMarquee identity={`${identityPrefix}:flow:${segment.index}:${segment.line.timeMs}:${segment.line.text}`} line={segment.line} active={segment.active} timeMs={timeMs} clock={clock} nextTimeMs={lines[segment.index + 1]?.timeMs}>
                 <WordLyric line={segment.line} timeMs={timeMs} active={segment.active} clock={segment.active ? clock : undefined} />
               </FloatingLyricMarquee>

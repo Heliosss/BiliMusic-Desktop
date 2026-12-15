@@ -29,10 +29,10 @@ internal class ScrollingLyricView(
     /** Centered-flow rows center every line independently in the window, including its padding. */
     var flowCentered = false
         set(value) {
-            if (field != value) {
-                field = value
-                invalidate()
-            }
+            val changed = field != value
+            field = value
+            applyFlowCenterShift()
+            if (changed) invalidate()
         }
     var typeface: Typeface? = null
         set(value) {
@@ -87,6 +87,22 @@ internal class ScrollingLyricView(
         shadowPadding =
             ceil((radius + kotlin.math.abs(dy)).toDouble()).toInt()
         invalidateLayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyFlowCenterShift()
+    }
+
+    /** The overlay row pads its left and right edges differently; shift the whole view so its drawable bounds stay symmetric around the window midline. */
+    private fun applyFlowCenterShift() {
+        val parentPadding = parent as? View
+        translationX =
+            if (flowCentered && parentPadding != null) {
+                (parentPadding.paddingRight - parentPadding.paddingLeft) / 2f
+            } else {
+                0f
+            }
     }
 
     private fun invalidateLayout() {
@@ -155,9 +171,7 @@ internal class ScrollingLyricView(
                 }
 
                 flowCentered -> {
-                    val parentPadding = parent as? View
-                    val shift = if (parentPadding == null) 0f else (parentPadding.paddingRight - parentPadding.paddingLeft) / 2f
-                    ((available - widthOfText) / 2f + shift).coerceAtLeast(0f)
+                    ((available - widthOfText) / 2f).coerceAtLeast(0f)
                 }
 
                 centered != null -> {

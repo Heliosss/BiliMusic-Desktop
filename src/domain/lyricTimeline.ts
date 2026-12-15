@@ -81,11 +81,15 @@ export function translatedLyricLine(line: LyricLine | undefined): LyricLine | un
 
 export const hasLyricTranslation = (lines: readonly LyricLine[]) => lines.some(line => Boolean(line.translation?.trim()))
 
+export function effectiveFloatingLanguage(lines: readonly LyricLine[], language: FloatingLanguage): FloatingLanguage {
+  return language !== 'original' && hasLyricTranslation(lines) ? language : 'original'
+}
+
 export function floatingDisplaySlots(lines: LyricLine[], timeMs: number, subtitles: boolean, language: FloatingLanguage) {
   const slots = floatingLineSlots(lines, timeMs, subtitles)
-  if (language !== 'original' && !hasLyricTranslation(lines)) return slots
-  if (language === 'original') return slots
-  if (language === 'translation') {
+  const displayLanguage = effectiveFloatingLanguage(lines, language)
+  if (displayLanguage === 'original') return slots
+  if (displayLanguage === 'translation') {
     return slots.map(slot => ({...slot, line: translatedLyricLine(slot.line) ?? slot.line}))
   }
   const current = slots.find(slot => slot.active) ?? (!subtitles && timeMs < (lines[0]?.timeMs ?? 0) ? slots[0] : undefined)

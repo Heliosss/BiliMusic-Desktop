@@ -50,15 +50,22 @@ test('existing lyric settings migrate with colors and invalid color input falls 
   assert.equal(value.activeColor, '#aabbcc')
   assert.equal(value.inactiveColor, '#91a6b5')
 })
-const {centeredLyricOffset, floatingDisplaySlots, floatingCenteredSlots, packFloatingCenteredRows, hasLyricTranslation} = await moduleAt('src/domain/lyricTimeline.ts')
+const {centeredLyricOffset, effectiveFloatingLanguage, floatingDisplaySlots, floatingCenteredSlots, packFloatingCenteredRows, hasLyricTranslation} = await moduleAt('src/domain/lyricTimeline.ts')
 test('saved bilingual or translation preference keeps original slots when the track has no translation', () => {
   const lines = [
     {timeMs: 1000, text: '第一行', translation: ' '},
     {timeMs: 2000, text: '第二行'}
   ]
   assert.equal(hasLyricTranslation(lines), false)
-  for (const mode of ['translation', 'bilingual']) assert.deepEqual(floatingDisplaySlots(lines, 1500, false, mode), floatingDisplaySlots(lines, 1500, false, 'original'))
-  assert.equal(hasLyricTranslation([...lines, {timeMs: 3000, text: '第三行', translation: 'Third line'}]), true)
+  for (const mode of ['translation', 'bilingual']) {
+    assert.equal(effectiveFloatingLanguage(lines, mode), 'original')
+    assert.deepEqual(floatingDisplaySlots(lines, 1500, false, mode), floatingDisplaySlots(lines, 1500, false, 'original'))
+  }
+  const translated = [...lines, {timeMs: 3000, text: '第三行', translation: 'Third line'}]
+  assert.equal(hasLyricTranslation(translated), true)
+  assert.equal(effectiveFloatingLanguage(translated, 'translation'), 'translation')
+  assert.equal(effectiveFloatingLanguage(translated, 'bilingual'), 'bilingual')
+  assert.equal(effectiveFloatingLanguage(translated, 'original'), 'original')
 })
 test('floating translations follow the same line without inheriting original word timings', () => {
   const lyrics = [

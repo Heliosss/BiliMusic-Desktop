@@ -7,7 +7,7 @@ import type {FloatingFrame} from '../../services/floatingLyrics'
 import {floatingLanguages, readFloatingPreferences, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
 import {FloatingLyricsColors} from './FloatingLyricsColors'
 import {createLyricClock} from './lyricClock'
-import {lyricAt, floatingDisplaySlots, hasLyricTranslation} from '../../domain/lyricTimeline'
+import {lyricAt, effectiveFloatingLanguage, floatingDisplaySlots, hasLyricTranslation} from '../../domain/lyricTimeline'
 import {WordLyric} from './WordLyric'
 import {FloatingLyricMarquee} from './FloatingLyricMarquee'
 import {FloatingCenteredLines} from './FloatingCenteredLines'
@@ -130,7 +130,8 @@ export function FloatingLyricsSurface({
 }) {
   const [colorsOpen, setColorsOpen] = useState(false)
   const lines = frame?.lines || [],
-    slots = floatingDisplaySlots(lines, timeMs, Boolean(frame?.subtitles), language)
+    displayLanguage = effectiveFloatingLanguage(lines, language),
+    slots = floatingDisplaySlots(lines, timeMs, Boolean(frame?.subtitles), displayLanguage)
   const hasTranslation = hasLyricTranslation(lines)
   const mode = floatingLanguages.findIndex(item => item.id === language)
   return (
@@ -165,7 +166,7 @@ export function FloatingLyricsSurface({
           <span>解锁</span>
         </button>
       )}
-      {alignment === 'center' && language === 'original' ? (
+      {alignment === 'center' && displayLanguage === 'original' ? (
         <FloatingCenteredLines
           lines={lines}
           timeMs={timeMs}
