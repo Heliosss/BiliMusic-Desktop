@@ -359,3 +359,20 @@ test('no external source file writes directly to usePlayerStore state', async ()
     []
   )
 })
+
+test('second review: enqueue shallow-frozen track keeps nested source read-only', () => {
+  const {store, shell} = setup()
+  const song = Object.freeze(track('1'))
+  store.getState().enqueue([song])
+  const snap = shell.getPlayerReadonlyState()
+  assert.equal(snap.queue[0].source.cid, 1)
+  assert.throws(() => {
+    snap.queue[0].source.cid = 999
+  }, TypeError)
+  assert.equal(store.getState().queue[0].source.cid, 1)
+  assert.equal(song.source.cid, 1)
+  store.setState({progressSeconds: 12.5})
+  const next = shell.getPlayerReadonlyState()
+  assert.strictEqual(snap.queue, next.queue)
+  assert.strictEqual(snap.queue[0], next.queue[0])
+})

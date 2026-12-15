@@ -61,16 +61,17 @@ function readonlyGet(target: object, property: string | symbol, receiver: object
   return readonlyView(Reflect.get(target, property, receiver) as unknown)
 }
 
-function readonlyView<T>(value: T): DeepReadonly<T> {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value as DeepReadonly<T>
-  if (typeof value === 'function') return value
-  if (readonlyProxySet.has(value)) return value as DeepReadonly<T>
-  const cached = readonlyProxies.get(value)
-  if (cached) return cached as DeepReadonly<T>
+function hasFrozenObjectProperty(target: object): boolean {
+  if (Object.isExtensible(target)) return false
+  for (const key of Reflect.ownKeys(target)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    if (descriptor && !descriptor.configurable && 'value' in descriptor && !descriptor.writable && descriptor.value !== null && typeof descriptor.value === 'object') return true
+  }
+  return false
+}
 
-  const target = value as object
-  const isArray = Array.isArray(target)
-  const proxy = new Proxy(target, {
+function createReadonlyProxy(target: object, isArray: boolean): object {
+  return new Proxy(target, {
     get(currentTarget, property, receiver) {
       return readonlyGet(currentTarget, property, receiver as object, isArray)
     },
@@ -87,6 +88,33 @@ function readonlyView<T>(value: T): DeepReadonly<T> {
       return rejectMutation()
     }
   })
+}
+
+function readonlyProjection(target: object, isArray: boolean): object {
+  const projection: object = isArray ? new Array((target as unknown[]).length) : {}
+  const proxy = createReadonlyProxy(projection, isArray)
+  readonlyProxySet.add(proxy)
+  readonlyProxies.set(target, proxy)
+  for (const key of Reflect.ownKeys(target)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    if (!descriptor || !descriptor.enumerable) continue
+    const value: unknown = 'value' in descriptor ? (descriptor.value as unknown) : Reflect.get(target, key, target)
+    Reflect.set(projection, key, readonlyView(value))
+  }
+  return proxy
+}
+
+function readonlyView<T>(value: T): DeepReadonly<T> {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value as DeepReadonly<T>
+  if (typeof value === 'function') return value
+  if (readonlyProxySet.has(value)) return value as DeepReadonly<T>
+  const cached = readonlyProxies.get(value)
+  if (cached) return cached as DeepReadonly<T>
+
+  const target = value as object
+  const isArray = Array.isArray(target)
+  if (hasFrozenObjectProperty(target)) return readonlyProjection(target, isArray) as DeepReadonly<T>
+  const proxy = createReadonlyProxy(target, isArray)
   readonlyProxySet.add(proxy)
   readonlyProxies.set(target, proxy)
   return proxy as DeepReadonly<T>
