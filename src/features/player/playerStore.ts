@@ -1,5 +1,5 @@
 import {requireRandomUuid} from '../../shared/randomUuid'
-import {readyTracks, type EntryQueue} from '../../domain/playbackQueue'
+import {configureQueueIdGenerator, readyTracks, type EntryQueue} from '../../domain/playbackQueue'
 import {EntryPlayer} from './entryPlayer'
 import type {CreatorVideoOrder} from '../../domain/bilibili'
 import {nextRequestedId, type PlayNextEntry} from '../../domain/playNext'
@@ -45,6 +45,8 @@ import {demoTracks} from '../library/demoTracks'
 import {createDesktopSleepTimer, noSleep, type SleepState} from './desktopSleepTimer'
 import {isDetachedServiceStopped} from './contracts'
 import {createPlaybackHandoff, type PlaybackWatermark} from './playbackHandoff'
+
+configureQueueIdGenerator(requireRandomUuid)
 
 export type PlaybackStatus = 'idle' | 'resolving' | 'buffering' | 'playing' | 'paused' | 'error'
 export const playbackRates = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
@@ -698,23 +700,31 @@ type PlayerStoreAccess = {
   get: () => PlayerState
 }
 
-async function listPlaybackReady(mode: ListPlaybackModeValue): Promise<boolean> {
+type PlaybackIntentStamp = {epoch: number; sleep: number; queue: number; play: number}
+
+function capturePlaybackIntent(): PlaybackIntentStamp {
+  return {epoch: accountEpoch(), sleep: sleepPauseRevision, queue: queueIntent, play: playRequest}
+}
+
+function playbackIntentStillValid(initial: PlaybackIntentStamp, requirePlayRequest: boolean) {
+  return !accountResetting && initial.epoch === accountEpoch() && initial.sleep === sleepPauseRevision && initial.queue === queueIntent && (!requirePlayRequest || initial.play === playRequest)
+}
+
+async function listPlaybackReady(mode: ListPlaybackModeValue, initial: PlaybackIntentStamp): Promise<boolean> {
   if (accountResetting) return false
   if (mode === 'play' && !isMobile && desktopSleep.check()) return false
-  const visibilityEpoch = accountEpoch(),
-    sleepRevision = sleepPauseRevision
+  const requirePlayRequest = mode === 'play'
   if (!useContentVisibility.getState().session) await ensureVisibility()
-  if (accountResetting || visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision) return false
-  const offlineIntent = queueIntent
+  if (!playbackIntentStillValid(initial, requirePlayRequest)) return false
   if (!useOfflinePlayback.getState().offline) return true
   await waitForOfflineLibrary()
-  return visibilityEpoch === accountEpoch() && sleepRevision === sleepPauseRevision && offlineIntent === queueIntent
+  return playbackIntentStillValid(initial, requirePlayRequest)
 }
 
 function listPlaybackLocalParts(input: ListPlaybackInput, offline: boolean, origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules) {
-  if (input.localParts) return input.localParts
-  if (!offline) return undefined
-  return (track: Track) => offlineEntries(track).filter(part => canQueueTrack(part) && entryAllowed(part, origins(track), rules))
+  const source = input.localParts ?? (offline ? (track: Track) => offlineEntries(track) : undefined)
+  if (!source) return undefined
+  return (track: Track) => source(track).filter(part => canQueueTrack(part) && entryAllowed(part, origins(track), rules))
 }
 
 function listPlaybackAllowed(input: ListPlaybackInput, origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules, localParts?: (track: Track) => Track[]): NonNullable<ListPlaybackInput['allowed']> {
@@ -776,15 +786,31 @@ async function continueListPlayback(selected: Track, built: BuiltListPlayback, k
   if (selected.resolveParts) void prepareSeasonQueueEntry(selected).catch(() => undefined)
 }
 
+function replaceQueueCurrent(queue: EntryQueue, activeTrack: Track | null, activeEntryId?: string): string | undefined {
+  if (!activeTrack) return undefined
+  if (activeEntryId && queue.entries.some(row => row.queueEntryId === activeEntryId && row.track?.id === activeTrack.id && !row.hidden)) return activeEntryId
+  return queue.entries.find(row => row.track?.id === activeTrack.id && !row.hidden)?.queueEntryId
+}
+
+function explicitlyHiddenEntries(input: ListPlaybackInput) {
+  const hidden = new Set<number>()
+  input.entries.forEach((entry, index) => {
+    if (entry.hidden || (input.allowed && !input.allowed(entry))) hidden.add(index)
+  })
+  return hidden
+}
+
 async function applyOccurrenceListPlayback(access: PlayerStoreAccess, built: BuiltListPlayback, input: ListPlaybackInput, mode: ListPlaybackModeValue, origins: (track: Track) => VisibilityOrigin[], localParts?: (track: Track) => Track[]) {
+  const active = access.get()
   const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
   const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
+  const installedQueue = mode === 'replace-queue' ? {...built.queue, current: replaceQueueCurrent(built.queue, active.current, active.occurrences?.current)} : built.queue
   ++queueIntent
   entryPlayer.reset()
   access.set({
     playNextEntries: undefined,
     queueId: built.queue.queueId,
-    occurrences: built.queue,
+    occurrences: installedQueue,
     queue: built.visibleTracks,
     queueReversed: false,
     queueSource: input.source && {...input.source},
@@ -799,7 +825,8 @@ async function applyOccurrenceListPlayback(access: PlayerStoreAccess, built: Bui
 }
 
 async function applyStandardListPlayback(access: PlayerStoreAccess, built: BuiltListPlayback, input: ListPlaybackInput, mode: ListPlaybackModeValue, origins: (track: Track) => VisibilityOrigin[], rules: VisibilityRules, localParts?: (track: Track) => Track[]) {
-  const allTracks = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
+  const explicitlyHidden = explicitlyHiddenEntries(input)
+  const allTracks = built.queue.entries.flatMap((row, index) => (row.track && !explicitlyHidden.has(index) ? [row.track] : []))
   const queueBase = uniqueTracks(allTracks)
   const queueOrigins = Object.fromEntries(queueBase.map(track => [track.id, origins(track)]))
   const queue = projectQueue(queueBase, queueOrigins, rules)
@@ -1080,14 +1107,12 @@ export const usePlayerStore = create<PlayerState>()(
       playFromList: async (tracks, trackId, queueSource, startAt, resumeCheckpoint = false) => {
         if (accountResetting) return
         if (!isMobile && desktopSleep.check()) return
-        const visibilityEpoch = accountEpoch(),
-          sleepRevision = sleepPauseRevision
+        const initial = {epoch: accountEpoch(), sleep: sleepPauseRevision, queue: queueIntent, play: playRequest}
         if (!useContentVisibility.getState().session) await ensureVisibility()
-        if (accountResetting || visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision) return
-        const offlineIntent = queueIntent
+        if (!playbackIntentStillValid(initial, true)) return
         if (useOfflinePlayback.getState().offline) {
           await waitForOfflineLibrary()
-          if (visibilityEpoch !== accountEpoch() || sleepRevision !== sleepPauseRevision || offlineIntent !== queueIntent) return
+          if (!playbackIntentStillValid(initial, true)) return
         }
         const queueBase = uniqueTracks(tracks)
         const origins = (track: Track) => listVisibilityOrigins(track, queueSource)
@@ -1135,7 +1160,9 @@ export const usePlayerStore = create<PlayerState>()(
       },
       applyListPlayback: async input => {
         const mode = input.mode ?? 'play'
-        if (!(await listPlaybackReady(mode))) return null
+        const initial = capturePlaybackIntent()
+        if (!(await listPlaybackReady(mode, initial))) return null
+        if (!playbackIntentStillValid(initial, mode === 'play')) return null
         const origins = (track: Track) => listVisibilityOrigins(track, input.source)
         const rules = useContentVisibility.getState().rules
         const localParts = listPlaybackLocalParts(input, useOfflinePlayback.getState().offline, origins, rules)

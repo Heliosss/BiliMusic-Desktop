@@ -1,7 +1,8 @@
 import {visibleCheckpoint} from '../../domain/contentVisibility'
 import type {Track} from '../../domain/track'
 import type {ContentEntry} from '../../../packages/plugin-sdk/sdk.mjs'
-import {defaultQueueId, newQueue, type EntryQueue, type Occurrence, type QueueIdGenerator} from '../../domain/playbackQueue'
+import {newQueue, type EntryQueue, type Occurrence, type QueueIdGenerator} from '../../domain/playbackQueue'
+import {requireRandomUuid} from '../../shared/randomUuid'
 import {replaceSeasonEntry} from './seasonQueue'
 import type {QueueSource} from './playerStore'
 
@@ -172,6 +173,23 @@ function checkpointSelection(rows: Occurrence[], checkpoint: PlaybackCheckpoint,
   return plainCheckpoint(rows, index, row, checkpoint, targetId)
 }
 
+function trackSelection(rows: Occurrence[], target: Extract<ListSelectionTarget, {kind: 'track'}>, input: ListPlaybackInput): SelectionResult | null {
+  const index = target.occurrenceIndex ?? 0
+  const direct = rows.filter(row => row.track?.id === target.trackId)[index]
+  if (direct) return simpleSelection(direct, input)
+  const localParts = input.localParts
+  if (!localParts) return null
+  const partMatch = rows.filter(row => row.track && rowSelectable(row, localParts) && localParts(row.track).some(part => part.id === target.trackId))[index]
+  if (!partMatch?.track) return null
+  return {
+    selectedEntry: partMatch,
+    selectedTrackId: target.trackId,
+    sourceTrackId: partMatch.track.id,
+    startAt: input.startAt,
+    resumeCheckpoint: Boolean(input.resumeCheckpoint)
+  }
+}
+
 function resolveSelection(rows: Occurrence[], target: ListSelectionTarget, input: ListPlaybackInput, mode: ListPlaybackMode): SelectionResult | null {
   switch (target.kind) {
     case 'occurrence':
@@ -184,7 +202,7 @@ function resolveSelection(rows: Occurrence[], target: ListSelectionTarget, input
     case 'sourceEntry':
       return simpleSelection(rows.filter(row => row.sourceEntryId === target.sourceEntryId)[target.occurrenceIndex ?? 0], input)
     case 'track':
-      return simpleSelection(rows.filter(row => row.track?.id === target.trackId)[target.occurrenceIndex ?? 0], input)
+      return trackSelection(rows, target, input)
     case 'first': {
       const row = rows.find(candidate => rowSelectable(candidate, input.localParts))
       if (row) return simpleSelection(row, input)
@@ -198,12 +216,12 @@ function resolveSelection(rows: Occurrence[], target: ListSelectionTarget, input
 
 export function buildListPlayback(input: ListPlaybackInput): BuiltListPlayback | null {
   const mode = input.mode ?? 'play'
-  const nextId = input.nextId ?? defaultQueueId
+  const nextId = input.nextId ?? requireRandomUuid
   const occurrences = input.entries.map(entry => buildOccurrence(entry, input, nextId))
   const queue = newQueue(occurrences, undefined, input.origins ?? {}, nextId)
   const selection = resolveSelection(occurrences, input.selection ?? {kind: 'first'}, input, mode)
   if (!selection) return null
-  queue.current = selection.selectedEntry?.queueEntryId
+  queue.current = mode === 'replace-queue' ? undefined : selection.selectedEntry?.queueEntryId
   const visibleTracks = queue.entries.flatMap(row => (row.track && !row.hidden ? [row.track] : []))
   return {
     queue,

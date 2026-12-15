@@ -1,3 +1,4 @@
+import {setImmediate} from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
@@ -6,7 +7,7 @@ import {createSeqId, duplicateSelectionAndManualRebindSample, hiddenPartCheckpoi
 const output = await build({entryPoints: ['src/features/player/listPlayback.ts'], bundle: true, write: false, platform: 'node', format: 'esm'})
 const {prepareListPlayback, collectionPlayAction, buildListPlayback, trackListEntry, pendingListEntry} = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].text).toString('base64')}`)
 const queueOutput = await build({entryPoints: ['src/domain/playbackQueue.ts'], bundle: true, write: false, platform: 'node', format: 'esm'})
-const {defaultQueueId, newQueue, legacyQueue, replaceOccurrence, trackOccurrence} = await import(`data:text/javascript;base64,${Buffer.from(queueOutput.outputFiles[0].text).toString('base64')}`)
+const {configureQueueIdGenerator, defaultQueueId, newQueue, legacyQueue, replaceOccurrence, trackOccurrence} = await import(`data:text/javascript;base64,${Buffer.from(queueOutput.outputFiles[0].text).toString('base64')}`)
 const row = (cid, resolveParts = false) => ({id: `bilibili:BV123:${cid}`, source: {provider: 'bilibili', bvid: 'BV123', cid}, title: 'part', resolveParts})
 
 const sharedMocks = {
@@ -22,7 +23,7 @@ const sharedMocks = {
 }
 
 const storeBuild = await build({
-  entryPoints: ['src/features/player/playerStore.ts'],
+  stdin: {contents: "export * from './src/features/player/playerStore';export * from './src/features/player/offlinePlayback'", resolveDir: process.cwd()},
   bundle: true,
   write: false,
   format: 'cjs',
@@ -107,7 +108,7 @@ function makeWindow(listeners) {
   }
 }
 
-function setupDesktop() {
+function setupDesktop(ipc) {
   const listeners = new Map()
   const audio = []
   const storage = new Map()
@@ -158,6 +159,10 @@ function setupDesktop() {
   }
   globalThis.fixtureName = 'desktopFixture'
   globalThis.desktopFixture = {writes: [], controls: [], plays: [], queues: [], events: [], resolve: async t => `local://${t.id}`}
+  if (ipc) {
+    window.location = {search: ''}
+    window.__TAURI_INTERNALS__ = ipc
+  }
   const module = evaluate(storeBuild)
   return {store: module.usePlayerStore, module, audio, listeners}
 }
@@ -412,7 +417,7 @@ test('replace-queue mode keeps all entries and selects the first without startin
   )
   assert.equal(built.selectedEntryId, sample.expected.selectedEntryId)
   assert.equal(built.selectedTrackId, sample.expected.selectedTrackId)
-  assert.equal(built.queue.current, sample.expected.selectedEntryId)
+  assert.equal(built.queue.current, undefined)
   assert.equal(built.startAt, sample.expected.startAt)
   assert.equal(built.resumeCheckpoint, sample.expected.resumeCheckpoint)
   assert.deepEqual(built.visibleTracks, sample.expected.visibleTracks)
@@ -471,26 +476,33 @@ test('list entry helpers preserve source identity and optional metadata', () => 
   assert.deepEqual(pending.content, {sourceEntryId: 'pending-1', title: 'Pending'})
 })
 
-test('defaultQueueId uses crypto.randomUUID when available and a monotonic fallback otherwise', () => {
+test('defaultQueueId uses an injected generator or crypto.randomUUID and rejects insecure environments', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
   try {
+    const track = row(1)
+    configureQueueIdGenerator(() => 'configured-id')
+    assert.equal(defaultQueueId(), 'configured-id')
+    assert.equal(newQueue([]).queueId, 'configured-id')
+    assert.equal(trackOccurrence(track).queueEntryId, 'configured-id')
+    assert.equal(legacyQueue({queue: [track], current: null}).queueId, 'configured-id')
+    assert.equal(trackOccurrence(track, 'explicit-id').queueEntryId, 'explicit-id')
+    assert.equal(newQueue([], undefined, {}, () => 'custom-queue').queueId, 'custom-queue')
+    assert.equal(trackOccurrence(track, undefined, () => 'custom-entry').queueEntryId, 'custom-entry')
+    assert.equal(legacyQueue({queue: [track], current: null}, undefined, () => 'custom-legacy').queueId, 'custom-legacy')
+    configureQueueIdGenerator(undefined)
     Object.defineProperty(globalThis, 'crypto', {value: {randomUUID: () => 'native-uuid'}, configurable: true})
     assert.equal(defaultQueueId(), 'native-uuid')
     assert.equal(newQueue([]).queueId, 'native-uuid')
-    const track = row(1)
-    assert.equal(trackOccurrence(track, undefined, defaultQueueId).queueEntryId, 'native-uuid')
-    assert.equal(trackOccurrence(track, 'explicit-id').queueEntryId, 'explicit-id')
+    assert.equal(trackOccurrence(track).queueEntryId, 'native-uuid')
+    assert.equal(legacyQueue({queue: [track], current: null}).queueId, 'native-uuid')
     assert.equal(legacyQueue({queue: [track], current: null, queueId: 'existing'}).queueId, 'existing')
     Object.defineProperty(globalThis, 'crypto', {value: undefined, configurable: true})
-    const first = defaultQueueId()
-    const second = defaultQueueId()
-    assert.match(first, /^queue-\d+$/)
-    assert.match(second, /^queue-\d+$/)
-    assert.ok(Number(second.slice('queue-'.length)) > Number(first.slice('queue-'.length)))
-    assert.match(newQueue([]).queueId, /^queue-\d+$/)
-    assert.match(trackOccurrence(track).queueEntryId, /^queue-\d+$/)
-    assert.match(legacyQueue({queue: [track], current: track}).queueId, /^queue-\d+$/)
+    assert.throws(() => defaultQueueId(), /当前环境无法生成安全标识/)
+    assert.throws(() => newQueue([]), /当前环境无法生成安全标识/)
+    assert.throws(() => trackOccurrence(track), /当前环境无法生成安全标识/)
+    assert.throws(() => legacyQueue({queue: [track], current: null}), /当前环境无法生成安全标识/)
   } finally {
+    configureQueueIdGenerator(undefined)
     if (original) Object.defineProperty(globalThis, 'crypto', original)
     else delete globalThis.crypto
   }
@@ -629,7 +641,8 @@ test('real playerStore preserves manual bindings and pending entries verbatim', 
     bindingVersion: 0,
     status: 'ready'
   })
-  assert.equal(queue.current, 'real-2')
+  assert.equal(built.selectedEntryId, 'real-2')
+  assert.equal(queue.current, undefined)
 })
 
 test('applyImportedReplacementSnapshot updates matching job rows and ignores mismatched playlistId', () => {
@@ -674,4 +687,128 @@ test('applyImportedReplacementSnapshot updates matching job rows and ignores mis
   assert.equal(job.rows[1].entry.revision, '2')
   assert.equal(job.rows[1].status, 'missing')
   assert.equal(job.rows[2], rows[2])
+})
+
+function reviewJournal(t) {
+  const prior = globalThis.isTauri
+  t.after(() => {
+    if (prior === undefined) delete globalThis.isTauri
+    else globalThis.isTauri = prior
+  })
+  globalThis.isTauri = true
+  const db = {session: 'review'}
+  const resolved = []
+  async function invoke(cmd, input) {
+    if (cmd === 'playback_queue_read') return structuredClone(db)
+    if (cmd === 'playback_queue_commit') {
+      if (input.change.document) db.document = structuredClone(input.change.document)
+      db.checkpoint = structuredClone(input.change.checkpoint)
+      return 'stamp'
+    }
+    if (cmd === 'playback_queue_resolve') {
+      resolved.push(input.target.entryId)
+      throw Error('No active plugin for this built-in catalog')
+    }
+  }
+  return {invoke, resolved}
+}
+const reviewTrack = cid => storeTrack('bilibili:BV123:' + cid, 'BV123', cid, {resolveParts: !cid})
+
+test('R07: a collection can resume a downloaded part from the unexpanded video row', async () => {
+  const {store, module, audio} = setupDesktop()
+  const parent = reviewTrack(0),
+    part = reviewTrack(2)
+  module.useOfflinePlayback.setState({offline: true, library: module.indexOfflineTracks([part])})
+  const prepared = await prepareListPlayback(
+    [parent],
+    {bvid: 'BV123', cid: 2, positionMs: 42000},
+    async () => assert.fail('unexpected network request'),
+    () => true,
+    () => true,
+    track => module.offlineEntries(track)
+  )
+  assert.equal(prepared.sourceTrackId, parent.id)
+  assert.equal(prepared.trackId, part.id)
+  await store.getState().applyListPlayback({entries: prepared.queue.map(t => trackListEntry(t)), selection: {kind: 'track', trackId: prepared.trackId}, source: {kind: 'season', title: 'Test'}, startAt: prepared.startAt, resumeCheckpoint: true})
+  assert.equal(store.getState().current?.id, part.id)
+  assert.equal(audio[0].currentTime, 42)
+})
+
+test('R07: hidden occurrence stays out of the standard playback sequence', async () => {
+  const {store} = setupDesktop()
+  const [a, b, c] = [1, 2, 3].map(reviewTrack)
+  const built = await store.getState().applyListPlayback({entries: [trackListEntry(a), trackListEntry(b, {hidden: true}), trackListEntry(c)]})
+  assert.deepEqual(
+    built.visibleTracks.map(t => t.id),
+    [a.id, c.id]
+  )
+  await store.getState().next()
+  assert.equal(store.getState().current?.id, c.id)
+})
+
+test('R07: a later direct playback wins over a pending list command', async () => {
+  const {store} = setupDesktop()
+  const [a, b] = [1, 2].map(reviewTrack)
+  const first = store.getState().applyListPlayback({entries: [trackListEntry(a)]})
+  const later = store.getState().play(b)
+  await Promise.all([first, later])
+  assert.equal(store.getState().current?.id, b.id)
+})
+test('R07: replacing the queue must not transfer the current playback position on reload', async t => {
+  const ipc = reviewJournal(t)
+  const {store} = setupDesktop(ipc)
+  await setImmediate()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    b = storeTrack('bilibili:BVB:2', 'BVB', 2)
+  await store.getState().play(a, 36)
+  const entries = [b, a, b].map(track => ({sourceEntryId: track.id, track}))
+  await store.getState().applyListPlayback({entries, mode: 'replace-queue'})
+  assert.equal(store.getState().current?.id, a.id)
+  window.dispatchEvent(new Event('pagehide'))
+  await setImmediate()
+  const restored = setupDesktop(ipc)
+  await setImmediate()
+  assert.deepEqual([restored.store.getState().current?.id, restored.store.getState().progressSeconds], [a.id, 36])
+})
+test('R07: replace-queue with the active track absent restores detached playback via QueueJournal', async t => {
+  const ipc = reviewJournal(t)
+  const {store} = setupDesktop(ipc)
+  await setImmediate()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    b = storeTrack('bilibili:BVB:2', 'BVB', 2),
+    c = storeTrack('bilibili:BVC:3', 'BVC', 3)
+  await store.getState().play(a, 36)
+  const entries = [b, c, b].map(track => ({sourceEntryId: track.id, track}))
+  await store.getState().applyListPlayback({entries, mode: 'replace-queue'})
+  assert.equal(store.getState().current?.id, a.id)
+  assert.equal(store.getState().occurrences.current, undefined)
+  window.dispatchEvent(new Event('pagehide'))
+  await setImmediate()
+  const restored = setupDesktop(ipc)
+  await setImmediate()
+  assert.deepEqual([restored.store.getState().current?.id, restored.store.getState().progressSeconds], [a.id, 36])
+})
+test('R07: offline resume resolves an unexpanded whole-BV row with explicit localParts and offline mode', async () => {
+  const parent = reviewTrack(0),
+    part = reviewTrack(2)
+  const explicit = setupDesktop()
+  await explicit.store.getState().applyListPlayback({
+    entries: [trackListEntry(parent)],
+    selection: {kind: 'track', trackId: part.id},
+    startAt: 42,
+    resumeCheckpoint: true,
+    localParts: () => [part]
+  })
+  assert.equal(explicit.store.getState().current?.id, part.id)
+  assert.equal(explicit.audio[0].currentTime, 42)
+  const offline = setupDesktop()
+  offline.module.useOfflinePlayback.setState({offline: true, library: offline.module.indexOfflineTracks([part])})
+  await offline.store.getState().applyListPlayback({
+    entries: [trackListEntry(parent)],
+    selection: {kind: 'track', trackId: part.id},
+    startAt: 42,
+    resumeCheckpoint: true
+  })
+  assert.equal(offline.store.getState().current?.id, part.id)
+  assert.equal(offline.audio[0].currentTime, 42)
 })

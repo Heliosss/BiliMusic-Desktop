@@ -3,10 +3,12 @@ import type {Occurrence} from '../../domain/playbackQueue'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import type {StorageValue} from 'zustand/middleware'
 import {invoke} from '@tauri-apps/api/core'
-import {legacyQueue, readyTracks, type QueueDraft, type EntryQueue} from '../../domain/playbackQueue'
+import {configureQueueIdGenerator, legacyQueue, readyTracks, type QueueDraft, type EntryQueue} from '../../domain/playbackQueue'
 import type {Track} from '../../domain/track'
 import {accountEpoch} from '../../services/accountScope'
 import {packQueueBase} from '../../domain/contentVisibility'
+
+configureQueueIdGenerator(requireRandomUuid)
 
 type Draft = QueueDraft & {progressSeconds?: number; durationSeconds?: number; queueReversed?: boolean; queueSource?: unknown; queueOrigins?: unknown; shuffleState?: unknown; offlineQueue?: boolean}
 type Stored = EntryQueue & Pick<Draft, 'queueReversed' | 'queueSource' | 'queueOrigins'>

@@ -2,19 +2,14 @@ import type {ContentEntry, BrowseRequest} from '../../packages/plugin-sdk/sdk.mj
 import type {Track} from './track'
 
 export type QueueIdGenerator = () => string
-let fallbackIdCounter = 0
+let configuredQueueId: QueueIdGenerator | undefined
+export function configureQueueIdGenerator(generator: QueueIdGenerator | undefined) {
+  configuredQueueId = generator
+}
 export function defaultQueueId(): string {
-  const cryptoApi = globalThis.crypto
-  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID()
-  if (typeof cryptoApi?.getRandomValues === 'function') {
-    const bytes = cryptoApi.getRandomValues(new Uint8Array(16))
-    bytes[6] = (bytes[6] & 15) | 64
-    bytes[8] = (bytes[8] & 63) | 128
-    const hex = Array.from(bytes, byte => ('0' + byte.toString(16)).slice(-2)).join('')
-    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
-  }
-  fallbackIdCounter += 1
-  return 'queue-' + fallbackIdCounter
+  if (configuredQueueId) return configuredQueueId()
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
+  throw new Error('当前环境无法生成安全标识')
 }
 
 export type QueueOrigin = {

@@ -929,7 +929,8 @@ export function LargeCollection({
       if (!current()) return
       const latestRules = useContentVisibility.getState().rules
       const latestOffline = fallback ? offline : useOfflinePlayback.getState()
-      const prepared = await prepareListPlayback(resume ? resumeTracks : tracks, resume, resolveSeasonEntry, current, track => !queueScope || !trackHidden(track, queueScope, latestRules), latestOffline.offline ? track => offlineEntries(track, latestOffline) : undefined)
+      const localParts = latestOffline.offline ? (track: Track) => offlineEntries(track, latestOffline) : undefined
+      const prepared = await prepareListPlayback(resume ? resumeTracks : tracks, resume, resolveSeasonEntry, current, track => !queueScope || !trackHidden(track, queueScope, latestRules), localParts)
       if (!current()) return
       if (!prepared) {
         setPlayError('没有可继续播放的内容。')
@@ -945,7 +946,8 @@ export function LargeCollection({
         selection: {kind: 'track', trackId: prepared.trackId},
         source,
         startAt: resume ? prepared.startAt : 0,
-        resumeCheckpoint: Boolean(resume)
+        resumeCheckpoint: Boolean(resume),
+        ...(localParts ? {localParts} : {})
       })
     } catch (error) {
       if (current()) setPlayError(commandErrorMessage(error))

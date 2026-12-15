@@ -184,7 +184,8 @@ function StandardCollectionDetail({
         selection: {kind: 'track', trackId: prepared.trackId},
         source: queueSource,
         startAt: prepared.startAt,
-        resumeCheckpoint: true
+        resumeCheckpoint: true,
+        ...(offline.offline ? {localParts: (track: Track) => offlineEntries(track, offline)} : {})
       })
     } catch (error) {
       if (current()) setMessage(commandErrorMessage(error))
