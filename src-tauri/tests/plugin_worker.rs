@@ -166,3 +166,176 @@ fn real_app_worker_prepares_storage_without_activating_or_entering_live_mode() {
     drop(input);
     assert_eq!(output.read(&mut [0_u8; 1]).unwrap(), 0);
 }
+
+#[tokio::test]
+async fn real_desktop_worker_single_timeout_keeps_runtime_alive_for_queued_and_later_calls() {
+    use bilimusic_lib::plugin_runtime::{HostCallback, PluginCall, PluginFailure, PluginRuntime};
+    use std::{
+        path::Path,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+
+    const SOURCE: &str = r#"
+        export function activate(sdk) {
+            sdk.commands.bind('slow', async () => {
+                await sdk.host.getInfo();
+                return 'slow-done';
+            });
+            sdk.commands.bind('fast', async () => {
+                const appearance = await sdk.workspace.getAppearance();
+                return `fast:${appearance.theme}`;
+            });
+        }
+    "#;
+
+    let (slow_started_tx, mut slow_started_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let slow_cancelled = Arc::new(AtomicBool::new(false));
+    let slow_completed = Arc::new(AtomicBool::new(false));
+    let host: HostCallback = {
+        let slow_cancelled = Arc::clone(&slow_cancelled);
+        let slow_completed = Arc::clone(&slow_completed);
+        Arc::new(move |mut call: PluginCall| {
+            let slow_started_tx = slow_started_tx.clone();
+            let slow_cancelled = Arc::clone(&slow_cancelled);
+            let slow_completed = Arc::clone(&slow_completed);
+            Box::pin(async move {
+                match call.method.as_str() {
+                    "host.getInfo" => {
+                        struct CancelDrop {
+                            signal: tokio::sync::watch::Receiver<bool>,
+                            flag: Arc<AtomicBool>,
+                        }
+                        impl Drop for CancelDrop {
+                            fn drop(&mut self) {
+                                if *self.signal.borrow() {
+                                    self.flag.store(true, Ordering::SeqCst);
+                                }
+                            }
+                        }
+                        let _guard = CancelDrop {
+                            signal: call.cancelled.clone(),
+                            flag: slow_cancelled,
+                        };
+                        let _ = slow_started_tx.send(());
+                        tokio::select! {
+                            _ = call.cancelled.changed() => {
+                                Err(PluginFailure::new("cancelled", "downstream cancelled"))
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(600)) => {
+                                slow_completed.store(true, Ordering::SeqCst);
+                                Ok(json!({"platform": "test"}))
+                            }
+                        }
+                    }
+                    "workspace.getAppearance" => Ok(json!({"theme": "dark"})),
+                    _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
+                }
+            })
+        })
+    };
+
+    let runtime = PluginRuntime::start_with_executable(
+        Path::new(env!("CARGO_BIN_EXE_bilimusic-desktop")),
+        SOURCE.into(),
+        json!({"reason": "command"}),
+        host,
+    )
+    .await
+    .unwrap();
+
+    let slow_deadline = tokio::time::Instant::now() + Duration::from_millis(200);
+    let mut call_a = Box::pin(runtime.invoke_with_budget(
+        "command",
+        json!({"id": "slow", "args": null, "context": {"trigger": "menu"}}),
+        Some(slow_deadline),
+        Some("req-slow-a".into()),
+    ));
+    tokio::select! {
+        result = &mut call_a => panic!("call A finished before starting host call: {result:?}"),
+        started = slow_started_rx.recv() => assert!(started.is_some()),
+    }
+
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let call_b = runtime.invoke(
+        "command",
+        json!({"id": "fast", "args": null, "context": {"trigger": "menu"}}),
+    );
+
+    let (result_a, result_b) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(call_a, call_b)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(result_a.unwrap_err().code, "timeout");
+    assert!(slow_cancelled.load(Ordering::SeqCst));
+    assert!(!slow_completed.load(Ordering::SeqCst));
+    assert_eq!(result_b.unwrap(), json!("fast:dark"));
+    assert!(runtime.is_running());
+
+    let result_c = tokio::time::timeout(
+        Duration::from_secs(2),
+        runtime.invoke(
+            "command",
+            json!({"id": "fast", "args": null, "context": {"trigger": "menu"}}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(result_c, json!("fast:dark"));
+
+    runtime.stop();
+    runtime.closed().await;
+}
+
+#[tokio::test]
+async fn real_desktop_worker_reclaims_unrecoverable_hung_invocation_after_timeout() {
+    use bilimusic_lib::plugin_runtime::{HostCallback, PluginFailure, PluginRuntime};
+    use std::{path::Path, sync::Arc, time::Duration};
+
+    const SOURCE: &str = r#"
+        export function activate(sdk) {
+            sdk.commands.bind('hang', () => {
+                while (true) {}
+            });
+        }
+    "#;
+
+    let host: HostCallback = Arc::new(move |_| {
+        Box::pin(async { Err(PluginFailure::new("unsupported", "unexpected host call")) })
+    });
+
+    let runtime = PluginRuntime::start_with_executable(
+        Path::new(env!("CARGO_BIN_EXE_bilimusic-desktop")),
+        SOURCE.into(),
+        json!({"reason": "command"}),
+        host,
+    )
+    .await
+    .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(120);
+    let error = tokio::time::timeout(
+        Duration::from_secs(3),
+        runtime.invoke_with_budget(
+            "command",
+            json!({"id": "hang", "args": null, "context": {"trigger": "menu"}}),
+            Some(deadline),
+            Some("req-hang".into()),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(error.code, "timeout");
+
+    tokio::time::timeout(Duration::from_secs(2), runtime.closed())
+        .await
+        .unwrap();
+    assert!(!runtime.is_running());
+}

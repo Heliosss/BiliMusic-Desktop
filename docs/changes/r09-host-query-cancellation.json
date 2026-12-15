@@ -1,0 +1,7 @@
+{
+  "kind": "internal",
+  "pr": 225,
+  "platforms": ["all"],
+  "summary": "补齐内容目录在途共享查询、分页快照隔离与宿主显式调用上下文取消基础能力。",
+  "detail": "新增 PluginCallContext 显式调用上下文、通用 InflightQueryPool 在途去重池、ContentDirectory 并发 ensure/more 与刷新快照隔离，以及 extension_dispatch / extension_cancel 宿主真实取消与 Rust 端统一超时预算裁决，为 M3 R09 与后续 R10 提供公共宿主基础设施。"
+}

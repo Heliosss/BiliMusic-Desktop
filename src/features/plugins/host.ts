@@ -11,6 +11,8 @@ import {createExtensionIconTheme, ICON_THEME_CHANGED, useExtensionIconTheme} fro
 import {STANDARD_COMPONENTS} from '../../../packages/plugin-sdk/contract.mjs'
 import {entryHandlers} from './entryHandlers'
 import {createContentRegistry} from './contentProviders'
+import {createExtensionInvoker} from './hostDispatch'
+import type {PluginCallContext} from './callContext'
 import {accountEpoch} from '../../services/accountScope'
 import {usePlayerStore} from '../player/playerStore'
 import {musicHandlers, playerSnapshot, trackInfo, type Handler} from './music'
@@ -64,7 +66,9 @@ const sequence = new Map<string, number>()
 let refreshDownloadEvents = () => {}
 let epoch = 0
 
-export const contentProviders = createContentRegistry(invokeExtension, accountEpoch)
+export const invokeExtension = createExtensionInvoker((command, args) => invoke(command, args))
+export const dispatchProviderExtension = (plugin: string, kind: 'extension', payload: Data, callContext?: PluginCallContext) => invokeExtension(plugin, kind, payload, undefined, callContext)
+export const contentProviders = createContentRegistry(dispatchProviderExtension, accountEpoch)
 
 export function findPluginSession(instance: string) {
   return sessions.get(instance)
@@ -315,10 +319,6 @@ export function extensionSlotVisibility(plugin: string, slot: string, visible: b
   const instance = bound?.instance ?? plugin
   const value = {id: slot, visible}
   void dispatchExtension(plugin, 'event', {event: name, payload: eventValue(instance, value)})
-}
-
-function invokeExtension(plugin: string, kind: string, payload: Data, callerRequest?: string) {
-  return invoke('extension_dispatch', {pluginId: plugin, kind, payload, callerRequest})
 }
 
 async function dispatchExtension(plugin: string, kind: string, payload: Data) {

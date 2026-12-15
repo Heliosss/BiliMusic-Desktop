@@ -207,7 +207,8 @@ export const commands = {
 	extensionActive: (options?: InvokeOptions) => __TAURI_INVOKE<ManifestView_Serialize[]>("extension_active", undefined, options),
 	extensionComplete: (request: string, result: Value | null, error: PluginFailure_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_complete", { request, result, error }, options),
 	extensionCurrentIconTheme: (options?: InvokeOptions) => __TAURI_INVOKE<Value | null>("extension_current_icon_theme", undefined, options),
-	extensionDispatch: (pluginId: string, kind: string, payload: Value, expectedInstance: string | null, callerRequest: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_dispatch", { pluginId, kind, payload, expectedInstance, callerRequest }, options),
+	extensionDispatch: (pluginId: string, kind: string, payload: Value, expectedInstance: string | null, callerRequest: string | null, callContext: DispatchCallContext_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_dispatch", { pluginId, kind, payload, expectedInstance, callerRequest, callContext }, options),
+	extensionCancel: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_cancel", { requestId }, options),
 	extensionFocusMain: (request: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_focus_main", { request }, options),
 	extensionIconTheme: (pluginId: string, version: string, themeId: string, preview: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("extension_icon_theme", { pluginId, version, themeId, preview }, options),
 	extensionRetryRuntime: (pluginId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_retry_runtime", { pluginId }, options),
@@ -1185,6 +1186,26 @@ export type DiagnosticEnvironment_Serialize = {
 };
 
 export type DiagnosticOutcome = "started" | "succeeded" | "failed" | "skipped" | "cancelled";
+
+export type DispatchCallContext = DispatchCallContext_Serialize | DispatchCallContext_Deserialize;
+
+export type DispatchCallContext_Deserialize = {
+	requestId?: string | null,
+	remainingMs?: number | null,
+	scope?: string | null,
+	traceId?: string | null,
+	callerInstance?: string | null,
+	authVersion?: string | null,
+};
+
+export type DispatchCallContext_Serialize = {
+	requestId: string | null,
+	remainingMs: number | null,
+	scope: string | null,
+	traceId: string | null,
+	callerInstance: string | null,
+	authVersion: string | null,
+};
 
 export type Domain = "library" | "statistics";
 
