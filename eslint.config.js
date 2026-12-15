@@ -7,6 +7,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import security from 'eslint-plugin-security'
 import sonarjs from 'eslint-plugin-sonarjs'
+import publicJsdoc from './scripts/eslint-plugin-public-jsdoc.mjs'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
@@ -33,6 +34,10 @@ export default tseslint.config(
       'packages/plugin-sdk/theme.mjs',
       'packages/plugin-sdk/materials.mjs',
       'packages/plugin-sdk/material-render.mjs',
+      // @bilimusic/plugin-platform generated runtime and declaration outputs.
+      'packages/plugin-platform/platform.js',
+      'packages/plugin-platform/*.d.mts',
+      'packages/plugin-platform/src/generated/**',
       'packages/plugin-sdk/view.mjs',
       'packages/plugin-sdk/webview.mjs',
       '**/node_modules/**',
@@ -118,6 +123,13 @@ export default tseslint.config(
     }
   },
   {
+    // Public package sources are globals or exports; their JSDoc is emitted into
+    // the generated `.d.mts` entries, so require it at the source.
+    files: ['packages/plugin-platform/src/**/*.{ts,mts}'],
+    plugins: {'public-jsdoc': publicJsdoc},
+    rules: {'public-jsdoc/require-public-jsdoc': 'error'}
+  },
+  {
     // Tests, scripts, the website build and the shared sync package all run
     // under Node; the browser globals cover service workers in `public/`.
     files: ['**/*.{js,mjs,cjs,ts,mts}'],
@@ -169,7 +181,7 @@ export default tseslint.config(
     // Integration tests evaluate the bundled store with `new Function` and run
     // throwaway HTTP/SQLite fixtures on 127.0.0.1; those are the harness, not
     // production code paths.
-    files: ['tests/**/*.mjs', 'website/test/**/*.mjs'],
+    files: ['tests/**/*.mjs', 'website/test/**/*.mjs', 'packages/plugin-platform/test/**/*.mjs'],
     rules: {
       'security/detect-eval-with-expression': 'off',
       'security/detect-non-literal-require': 'off',
@@ -232,5 +244,17 @@ export default tseslint.config(
     // Replacing them with string would flatten the public declarations.
     files: ['packages/plugin-sdk/src/**/*.{ts,mts}'],
     rules: {'sonarjs/redundant-type-aliases': 'off'}
+  },
+  {
+    // `timers.ts` contains only ambient declarations consumed by the generator.
+    files: ['packages/plugin-platform/src/timers.ts'],
+    rules: {'@typescript-eslint/no-unused-vars': 'off'}
+  },
+  {
+    // The generator evaluates the sandbox runtime in a fresh VM context to
+    // discover the global keys it installs; that is the check itself, not
+    // dynamic application code.
+    files: ['packages/plugin-platform/scripts/generate.mjs'],
+    rules: {'sonarjs/code-eval': 'off'}
   }
 )

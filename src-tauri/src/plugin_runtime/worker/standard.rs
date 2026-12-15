@@ -35,7 +35,7 @@ impl<'js> Pages<'js> {
             return Ok(cached.clone());
         }
         if !self.initialized {
-            ctx.eval::<(), _>(include_str!("../platform.js"))
+            ctx.eval::<(), _>(super::super::PLATFORM_SOURCE)
                 .map_err(|_| budget.failure(ctx))?;
             self.initialized = true;
         }

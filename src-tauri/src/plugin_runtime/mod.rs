@@ -39,6 +39,8 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(60);
 const PREPARATION_TIMEOUT: Duration = Duration::from_secs(10);
 const PIPE_WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 const SHUTDOWN_BUDGET: Duration = Duration::from_millis(500);
+pub(super) const PLATFORM_SOURCE: &str =
+    include_str!("../../../packages/plugin-platform/platform.js");
 
 #[derive(Clone, Debug, Deserialize, Serialize, thiserror::Error)]
 #[cfg_attr(all(test, desktop), derive(specta::Type))]

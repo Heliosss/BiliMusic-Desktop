@@ -295,7 +295,7 @@ fn session<'js>(
             "__bilimusicRuntimeSend",
             Func::from(move |frame: String| pending.borrow_mut().push(frame)),
         )?;
-        ctx.eval::<(), _>(include_str!("platform.js"))?;
+        ctx.eval::<(), _>(super::PLATFORM_SOURCE)?;
         let (boot, promise) =
             Module::declare(ctx.clone(), BOOT, include_str!("bootstrap.mjs"))?.eval()?;
         promise.finish::<()>()?;
