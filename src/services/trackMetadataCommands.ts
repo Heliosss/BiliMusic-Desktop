@@ -5,7 +5,6 @@
 // so the account epoch check happens in one place. Legacy `desktopApi` exports
 // only forward here; keeping this module free of imports from `desktopApi` or
 // `batchMatching` avoids runtime cycles.
-import {isTauri} from '@tauri-apps/api/core'
 import type {MetadataPatch} from '../domain/library'
 import type {LyricCandidate, LyricLine, StoredLyrics} from '../domain/lyrics'
 import type {Track} from '../domain/track'
@@ -14,7 +13,7 @@ import {accountEpoch} from './accountScope'
 import {commands, scopedCommand} from './desktopCommands'
 import {fromStoredTrack, toTrackInput} from './trackSerialization'
 
-const inDesktopShell = isTauri()
+const inDesktopShell = Boolean((globalThis as {isTauri?: boolean}).isTauri)
 
 export async function replacePlaylistTrackVideo(playlistId: string, previous: string, track: Track, keepExisting?: boolean): Promise<boolean> {
   const saved = await scopedCommand(expectedAccountSession => commands.playlistReplaceVideo(expectedAccountSession, playlistId, previous, toTrackInput(track), keepExisting ?? null))
