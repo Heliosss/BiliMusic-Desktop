@@ -55,7 +55,14 @@ final class PlayerWindow {
     }
 
     deinit {
-        if keepsScreenAwake { UIApplication.shared.isIdleTimerDisabled = false }
+        if keepsScreenAwake {
+            // Deallocation can happen off the main thread; UIKit only accepts idle-timer updates on main.
+            if Thread.isMainThread {
+                UIApplication.shared.isIdleTimerDisabled = false
+            } else {
+                DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false }
+            }
+        }
         for token in notifications {
             NotificationCenter.default.removeObserver(token)
         }
