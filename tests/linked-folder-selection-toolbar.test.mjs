@@ -175,12 +175,11 @@ test('playlist row playback keeps the full sorted queue during search', t => {
   }))
   client.setQueryData(accountQueryKey('library', 'saved', playlist.id), tracks)
   client.setQueryData(accountQueryKey('list-preferences'), {preferences: [{entity: `playlist:${playlist.id}`, sortRule: 'name:asc'}], dates: {}})
-  const playFromList = t.mock.fn()
-  const playAll = t.mock.fn()
+  const applyListPlayback = t.mock.fn()
   const original = usePlayerStore.getState()
-  usePlayerStore.setState({playFromList, playAll})
+  usePlayerStore.setState({applyListPlayback})
   t.after(() => {
-    usePlayerStore.setState({playFromList: original.playFromList, playAll: original.playAll})
+    usePlayerStore.setState({applyListPlayback: original.applyListPlayback})
     useTrackActions.setState({menu: null})
   })
   const view = mount(LibraryView, {playlist})
@@ -195,12 +194,16 @@ test('playlist row playback keeps the full sorted queue during search', t => {
   const sorted = [tracks[2], tracks[1], tracks[0]]
   const expectedSource = {kind: 'playlist', title: playlist.name, playlistKey: `playlist:${playlist.id}`}
   assert.deepEqual(
-    playFromList.mock.calls.map(call => call.arguments),
-    Array.from({length: 4}, () => [sorted, tracks[1].id, expectedSource])
+    applyListPlayback.mock.calls.map(call => {
+      const [input] = call.arguments
+      return [input.entries.map(entry => entry.track), input.selection, input.source]
+    }),
+    Array.from({length: 4}, () => [sorted, {kind: 'index', index: 1}, expectedSource])
   )
 
   fireEvent.contextMenu(row)
   assert.deepEqual(useTrackActions.getState().menu.tracks, sorted)
   fireEvent.click(view.getByRole('button', {name: '播放搜索结果'}))
-  assert.deepEqual(playAll.mock.calls[0].arguments, [[tracks[1]], expectedSource])
+  const [searchInput] = applyListPlayback.mock.calls[4].arguments
+  assert.deepEqual([searchInput.entries.map(entry => entry.track), searchInput.selection, searchInput.source], [[tracks[1]], {kind: 'first'}, expectedSource])
 })
