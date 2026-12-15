@@ -3,13 +3,13 @@ use crate::infrastructure::{
     database::Database,
     lyric_sidecar,
     media_proxy::MediaProxy,
-    storage_governance::{self, ConsumerSpec, StorageOverview, StorageState, sqlite_with_siblings},
+    storage_governance::{
+        self, ARTWORK_CACHE_LIMIT_BYTES, ConsumerSpec, StorageOverview, StorageState,
+        plugin_artwork_cache_path, sqlite_with_siblings,
+    },
 };
 use std::{collections::BTreeSet, path::PathBuf};
 use tauri::{AppHandle, Manager, State};
-
-/// Matches the disk cache budget in `plugin_artwork_disk.rs`.
-const ARTWORK_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Read-only view of local disk space and the app-managed storage consumers.
 /// Phase 0 only reports: nothing is deleted and no write policy changes.
@@ -86,7 +86,7 @@ pub async fn storage_overview(
         },
         ConsumerSpec {
             id: "plugin_artwork",
-            paths: sqlite_with_siblings(&cache_dir.join("plugin-artwork-v1.sqlite3")),
+            paths: sqlite_with_siblings(&plugin_artwork_cache_path(&cache_dir)),
             limit_bytes: Some(ARTWORK_CACHE_LIMIT_BYTES),
             reclaimable: true,
         },

@@ -1,5 +1,6 @@
 import {useQuery} from '@tanstack/react-query'
 import {invoke} from '@tauri-apps/api/core'
+import {useState} from 'react'
 import {HardDrive, LoaderCircle, RefreshCw} from '../../shared/icons'
 import type {StorageErrorKind, StorageOverview_Serialize as StorageOverview} from '../../services/bindings.gen'
 import {commandErrorMessage, inDesktopShell} from '../../services/desktopApi'
@@ -68,10 +69,11 @@ function consumerDetail(consumer: StorageOverview['consumers'][number]) {
 }
 
 export function StorageOverviewSettings() {
+  const [open, setOpen] = useState(false)
   const query = useQuery({
     queryKey: ['storage-overview'],
     queryFn: () => invoke<StorageOverview>('storage_overview'),
-    enabled: inDesktopShell,
+    enabled: open && inDesktopShell,
     networkMode: 'always',
     staleTime: 0,
     retry: false
@@ -79,7 +81,7 @@ export function StorageOverviewSettings() {
   const data = query.data
   const consumers = data?.consumers.filter(consumer => consumer.bytes > 0 || consumer.errorKind) ?? []
   return (
-    <SettingsDisclosure icon={<HardDrive />} title="存储空间" description="查看磁盘剩余空间与应用占用">
+    <SettingsDisclosure icon={<HardDrive />} title="存储空间" description="查看磁盘剩余空间与应用占用" onToggle={setOpen}>
       <div className="storage-overview">
         {query.isPending && (
           <p className="storage-overview-state" role="status">

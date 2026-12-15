@@ -243,9 +243,11 @@ fn query_volume(_path: &Path) -> Result<VolumeSpace, StorageErrorKind> {
     Err(StorageErrorKind::Other)
 }
 
-fn nearest_existing(path: &Path) -> Option<&Path> {
-    path.ancestors()
-        .find(|candidate| !candidate.as_os_str().is_empty() && fs::metadata(candidate).is_ok())
+fn nearest_existing_directory(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|candidate| {
+        !candidate.as_os_str().is_empty()
+            && fs::metadata(candidate).is_ok_and(|metadata| metadata.is_dir())
+    })
 }
 
 struct TtlCache<V> {
@@ -315,16 +317,19 @@ impl VolumeSpaceCache {
     }
 
     pub fn probe(&self, path: &Path) -> Result<VolumeSpace, StorageErrorKind> {
-        let key = volume_identity(path)?;
+        // Windows expects a directory argument; download records point at
+        // files, so always probe the nearest existing directory ancestor.
+        let directory =
+            nearest_existing_directory(path).ok_or(StorageErrorKind::PathUnavailable)?;
+        let key = volume_identity(directory)?;
         self.inner
-            .get_or_try_compute(&key, Instant::now(), || query_volume(path))
+            .get_or_try_compute(&key, Instant::now(), || query_volume(directory))
     }
 
-    /// Probes the volume containing `path` even before the directory or file
-    /// exists, by walking up to the nearest existing ancestor.
+    /// Probes the volume containing `path`, whether it is a file or a path
+    /// that does not exist yet.
     pub fn probe_nearest(&self, path: &Path) -> Result<VolumeSpace, StorageErrorKind> {
-        let existing = nearest_existing(path).ok_or(StorageErrorKind::PathUnavailable)?;
-        self.probe(existing)
+        self.probe(path)
     }
 }
 
@@ -389,6 +394,14 @@ pub fn sqlite_with_siblings(path: &Path) -> Vec<PathBuf> {
     paths
 }
 
+/// The bounded plugin artwork cache lives in a SQLite file directly under the
+/// application cache directory. The writer and the storage overview share it.
+pub const ARTWORK_CACHE_LIMIT_BYTES: u64 = 64 * MIB;
+
+pub fn plugin_artwork_cache_path(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("plugin-artwork-v1.sqlite")
+}
+
 /// All per-account databases in the application data directory, including
 /// their WAL/SHM sidecars. The guest database is always included.
 pub fn database_files(data_dir: &Path) -> Vec<PathBuf> {
@@ -437,7 +450,7 @@ pub struct StorageConsumer {
     pub bytes: u64,
     pub limit_bytes: Option<u64>,
     pub reclaimable: bool,
-    pub volume_id: Option<String>,
+    pub volume_ids: Vec<String>,
     pub error_kind: Option<StorageErrorKind>,
 }
 
@@ -465,27 +478,56 @@ impl Default for StorageState {
     }
 }
 
+fn consumer_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        if path.as_os_str().is_empty() || unique.contains(path) {
+            continue;
+        }
+        unique.push(path.clone());
+    }
+    // A parent directory already includes everything below it; drop covered
+    // children so a category's size is never counted twice.
+    let covered = unique.clone();
+    unique
+        .into_iter()
+        .filter(|path| {
+            !covered
+                .iter()
+                .any(|other| other != path && path.starts_with(other))
+        })
+        .collect()
+}
+
 impl StorageState {
     pub fn overview(&self, specs: Vec<ConsumerSpec>) -> StorageOverview {
+        self.overview_with(specs, |path| self.cache.probe_nearest(path))
+    }
+
+    fn overview_with<P>(&self, specs: Vec<ConsumerSpec>, mut probe: P) -> StorageOverview
+    where
+        P: FnMut(&Path) -> Result<VolumeSpace, StorageErrorKind>,
+    {
         let mut consumers = Vec::with_capacity(specs.len());
         let mut volumes: Vec<StorageVolume> = Vec::new();
         let mut total_bytes = 0u64;
         for spec in specs {
+            let paths = consumer_paths(&spec.paths);
             let mut bytes = 0u64;
             let mut error_kind = None;
-            for path in &spec.paths {
+            let mut volume_ids: Vec<String> = Vec::new();
+            for path in &paths {
                 match path_bytes(path) {
                     Ok(size) => bytes = bytes.saturating_add(size),
                     Err(error) => {
                         error_kind.get_or_insert(error);
                     }
                 }
-            }
-            let mut volume_id = None;
-            if let Some(first) = spec.paths.first() {
-                match self.cache.probe_nearest(first) {
+                match probe(path) {
                     Ok(space) => {
-                        volume_id = Some(space.volume_id.clone());
+                        if !volume_ids.contains(&space.volume_id) {
+                            volume_ids.push(space.volume_id.clone());
+                        }
                         let state = self
                             .thresholds
                             .level(space.total_bytes, space.available_bytes);
@@ -517,7 +559,7 @@ impl StorageState {
                 bytes,
                 limit_bytes: spec.limit_bytes,
                 reclaimable: spec.reclaimable,
-                volume_id,
+                volume_ids,
                 error_kind,
             });
         }
@@ -666,6 +708,9 @@ mod tests {
             cache.probe_nearest(&nested).unwrap().volume_id,
             space.volume_id
         );
+        let file = directory.0.join("download.bin");
+        fs::write(&file, [0u8; 1]).unwrap();
+        assert_eq!(cache.probe(&file).unwrap().volume_id, space.volume_id);
     }
 
     #[test]
@@ -712,11 +757,70 @@ mod tests {
         assert_eq!(overview.consumers[1].bytes, 40);
         assert_eq!(overview.volumes.len(), 1);
         let volume = &overview.volumes[0];
-        assert_eq!(
-            overview.consumers[0].volume_id.as_deref(),
-            Some(volume.id.as_str())
-        );
+        assert_eq!(overview.consumers[0].volume_ids, vec![volume.id.clone()]);
         assert!(volume.available_bytes.is_some());
+    }
+
+    #[test]
+    fn overview_tracks_every_volume_and_does_not_double_count_paths() {
+        let directory = TempDir::new();
+        let first = directory.0.join("first");
+        let nested = first.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(first.join("a.bin"), [0u8; 10]).unwrap();
+        fs::write(nested.join("b.bin"), [0u8; 5]).unwrap();
+        let other = directory.0.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("c.bin"), [0u8; 7]).unwrap();
+        let state = StorageState::default();
+        let probe = |path: &Path| {
+            if path.starts_with(&other) {
+                Ok(VolumeSpace {
+                    total_bytes: 100,
+                    available_bytes: 20,
+                    volume_id: "D:".to_owned(),
+                })
+            } else {
+                Ok(VolumeSpace {
+                    total_bytes: 200,
+                    available_bytes: 100,
+                    volume_id: "C:".to_owned(),
+                })
+            }
+        };
+        let overview = state.overview_with(
+            vec![
+                ConsumerSpec {
+                    id: "first",
+                    paths: vec![first.clone(), first.clone(), nested.clone()],
+                    limit_bytes: None,
+                    reclaimable: true,
+                },
+                ConsumerSpec {
+                    id: "second",
+                    paths: vec![other.clone(), directory.0.join("missing")],
+                    limit_bytes: None,
+                    reclaimable: false,
+                },
+            ],
+            probe,
+        );
+        assert_eq!(overview.consumers[0].bytes, 15);
+        assert_eq!(overview.consumers[0].volume_ids, vec!["C:".to_owned()]);
+        assert_eq!(overview.consumers[1].bytes, 7);
+        assert_eq!(
+            overview.consumers[1].volume_ids,
+            vec!["D:".to_owned(), "C:".to_owned()]
+        );
+        assert_eq!(
+            overview
+                .volumes
+                .iter()
+                .map(|volume| volume.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["C:", "D:"]
+        );
+        assert_eq!(overview.total_bytes, 22);
     }
 
     #[test]

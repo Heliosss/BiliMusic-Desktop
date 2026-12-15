@@ -3035,7 +3035,7 @@ export type StorageConsumer_Deserialize = {
 	bytes: number,
 	limitBytes?: number | null,
 	reclaimable: boolean,
-	volumeId?: string | null,
+	volumeIds: string[],
 	errorKind?: StorageErrorKind | null,
 };
 
@@ -3044,7 +3044,7 @@ export type StorageConsumer_Serialize = {
 	bytes: number,
 	limitBytes: number | null,
 	reclaimable: boolean,
-	volumeId: string | null,
+	volumeIds: string[],
 	errorKind: StorageErrorKind | null,
 };
 
