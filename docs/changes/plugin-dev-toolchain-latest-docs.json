@@ -1,0 +1,7 @@
+{
+  "pr": 202,
+  "kind": "changed",
+  "platforms": ["all"],
+  "summary": "更新插件开发文档，改为使用已发布的工具链、最新版脚手架与当前模板说明。",
+  "detail": "修正标准页与自定义页的模板说明，补充 create-bmplugin 与 vite-bmplugin 已发布后的最新版用法、约定式自动发现、预览与构建流程、monorepo 与常用参数，以及投稿时从 package.json 推断 marketplace 字段和 dry-run 预览说明。"
+}
