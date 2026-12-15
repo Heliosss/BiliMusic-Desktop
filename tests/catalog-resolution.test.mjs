@@ -739,6 +739,7 @@ test('R08: replacing the queue must not transfer the current playback position o
   const entries = [b, a, b].map(track => ({sourceEntryId: track.id, track}))
   await store.getState().admitCatalogPlayback({entries, mode: 'replace-queue'})
   assert.equal(store.getState().current?.id, a.id)
+  assert.equal(store.getState().status, 'playing')
   window.dispatchEvent(new Event('pagehide'))
   await setImmediate()
   const restored = setupDesktop(ipc)
@@ -761,6 +762,7 @@ test('R08: replacing the queue with an unrelated list keeps the detached playbac
   )
   assert.equal(store.getState().occurrences.current, undefined)
   assert.equal(store.getState().current?.id, a.id)
+  assert.equal(store.getState().status, 'playing')
   window.dispatchEvent(new Event('pagehide'))
   await setImmediate()
   const restored = setupDesktop(ipc)
@@ -786,4 +788,42 @@ test('R08: admitCatalogPlayback discards a stale intent when a later play wins',
   assert.equal(resolves, 0)
   assert.equal(store.getState().current?.id, b.id)
   assert.equal(store.getState().occurrences, undefined)
+})
+
+test('R08: a reference and a ready track start at the same explicit position', async () => {
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1)
+  const b = storeTrack('bilibili:BVB:2', 'BVB', 2)
+  for (const row of [{track: a}, {content: {sourceEntryId: 'p', title: 'P', playback: {kind: 'track', track: 'ref'}}}, {content: {sourceEntryId: 'p', title: 'P', playback: {kind: 'match', title: 'P', artists: ['A']}}}]) {
+    const {store, module, audio} = setupDesktop()
+    const adapter = module.createBuiltInCatalogAdapter({readTrack: ref => (ref === 'ref' ? a : undefined), resolve: async () => a})
+    const entries = [
+      {sourceEntryId: 'p', ...row},
+      {sourceEntryId: 'next', track: b}
+    ]
+    const response = await store.getState().admitCatalogPlayback({entries, sourceId: 'catalog', adapter, startAt: 42})
+    assert.deepEqual([response?.startAt, store.getState().current?.id, audio[0].currentTime], [42, a.id, 42])
+    await store.getState().next()
+    assert.deepEqual([store.getState().current?.id, audio[0].currentTime], [b.id, 0])
+  }
+})
+
+test('R08: queue-only replacement cancels a pending resolution and clears its waiting state', async () => {
+  const {store, module, audio} = setupDesktop()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1)
+  const {promise, resolve} = Promise.withResolvers()
+  const adapter = module.createBuiltInCatalogAdapter({resolve: async () => promise})
+  const entries = [{sourceEntryId: 'p', content: {sourceEntryId: 'p', title: 'P', playback: {kind: 'match', title: 'P', artists: ['A']}}}]
+  const previous = store.getState().admitCatalogPlayback({entries, sourceId: 'catalog', adapter})
+  await setImmediate()
+  assert.equal(store.getState().status, 'resolving')
+  await store.getState().admitCatalogPlayback({entries: [{sourceEntryId: 'a', track: a}], mode: 'replace-queue'})
+  resolve(a)
+  await previous
+  assert.equal(module.entryPlayer.resolving, false)
+  assert.equal(store.getState().current, null)
+  assert.equal(
+    audio.some(item => item.plays > 0),
+    false
+  )
+  assert.notEqual(store.getState().status, 'resolving')
 })

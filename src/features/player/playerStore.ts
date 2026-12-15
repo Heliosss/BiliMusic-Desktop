@@ -803,7 +803,7 @@ async function applyOccurrenceListPlayback(access: PlayerStoreAccess, built: Bui
   const active = access.get()
   const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
   const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
-  const installedQueue = mode === 'replace-queue' ? {...built.queue, current: replaceQueueCurrent(built.queue, active.current, active.occurrences?.current)} : built.queue
+  const installedQueue = installCatalogQueue(built.queue, mode, active)
   ++queueIntent
   entryPlayer.reset()
   access.set({
@@ -1203,7 +1203,7 @@ export const usePlayerStore = create<PlayerState>()(
           entryPlayer.schedule()
           return built
         }
-        await entryPlayer.select(selected.queueEntryId)
+        await entryPlayer.select(selected.queueEntryId, {start: {startAt: built.startAt, resumeCheckpoint: built.resumeCheckpoint}})
         return built
       },
       replaceQueue: input => get().applyListPlayback({...input, mode: 'replace-queue'}),
@@ -1665,7 +1665,7 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
     controlScope.invalidate()
     markExplicitPauseNow()
   },
-  play: track => usePlayerStore.getState().play(track, 0, false, undefined, true),
+  play: (track, start = {startAt: 0, resumeCheckpoint: false}) => usePlayerStore.getState().play(track, start.resumeCheckpoint ? undefined : start.startAt, false, start.resumeCheckpoint ? start.startAt : undefined, true),
   stopped(error) {
     usePlayerStore.setState({status: error ? 'error' : 'paused', error: error ? playbackIssue('audio-source', error, '未找到可播放的视频') : null})
   },

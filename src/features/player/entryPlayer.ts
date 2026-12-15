@@ -6,6 +6,7 @@ import type {ShuffleState} from '../../domain/shuffle'
 import {Matches, OrderWindow, rowKey, type State, type Resolved, type ResolveTask} from './queueSchedule'
 import {isBuiltInResolution, needsOccurrenceResolution} from './catalogResolution'
 import type {QueueSource} from './playerStore'
+import type {BuiltListPlayback} from './listPlayback'
 export {rowKey, visibleRows, targetEntry} from './queueSchedule'
 export type QueueSourceAdapter = {
   read?: (ref: string) => Track
@@ -16,11 +17,12 @@ export type QueueSourceAdapter = {
   resolve: (item: ContentEntry, signal: AbortSignal) => Promise<Track | undefined>
   more?: (signal: AbortSignal) => Promise<Occurrence[]>
 }
+type PlaybackStart = Pick<BuiltListPlayback, 'startAt' | 'resumeCheckpoint'>
 type Install = {title?: string; queueSource?: QueueSource; reversed?: boolean; reset?: boolean; shuffle?: ShuffleState}
 type Ports = {
   read: () => State
   commit: (queue: EntryQueue, options: Install) => void
-  play: (track: Track) => Promise<void>
+  play: (track: Track, start?: PlaybackStart) => Promise<void>
   waiting: () => void
   stopped: (error?: unknown) => void
   paused?: () => void
@@ -76,7 +78,9 @@ export class EntryPlayer {
     }
   }
   reset() {
+    const wasResolving = this.resolving
     this.stop()
+    if (wasResolving) this.ports.stopped()
     this.metadata.abort()
     this.metadata = new AbortController()
     this.sources.clear()
@@ -275,7 +279,7 @@ export class EntryPlayer {
     this.commit(next)
     return track
   }
-  async select(id: string, options: Install = {}, automatic = false) {
+  async select(id: string, {start, ...options}: Install & {start?: PlaybackStart} = {}, automatic = false) {
     const q = this.queue
     const row = q?.entries.find(r => r.queueEntryId === id && !r.hidden)
     if (!q || !row) return false
@@ -297,7 +301,7 @@ export class EntryPlayer {
       const track = await this.bind(q, row, action.signal)
       if (!track || action.signal.aborted) return false
       this.action = undefined
-      await this.ports.play(track)
+      await this.ports.play(track, start)
       this.schedule()
       return true
     } catch (error) {
