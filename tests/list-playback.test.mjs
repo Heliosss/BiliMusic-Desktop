@@ -812,3 +812,58 @@ test('R07: offline resume resolves an unexpanded whole-BV row with explicit loca
   assert.equal(offline.store.getState().current?.id, part.id)
   assert.equal(offline.audio[0].currentTime, 42)
 })
+
+test('R07: latest selection wins while both clicks are waiting on the same offline library', async t => {
+  const {store, module} = setupDesktop()
+  const [a, b] = [1, 2].map(reviewTrack)
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {onLine: false}})
+  const {promise, resolve} = Promise.withResolvers()
+  const dispose = module.startOfflinePlayback(() => promise)
+  t.after(() => {
+    dispose()
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous)
+    else delete globalThis.navigator
+  })
+  const entries = [a, b].map(track => trackListEntry(track))
+  const first = store.getState().applyListPlayback({entries, selection: {kind: 'index', index: 0}})
+  await setImmediate()
+  const later = store.getState().applyListPlayback({entries, selection: {kind: 'index', index: 1}})
+  resolve([a, b])
+  await Promise.all([first, later])
+  assert.equal(store.getState().current?.id, b.id)
+})
+
+test('R07: explicit hide in a duplicate queue survives offline and online transitions', async () => {
+  const {store, module} = setupDesktop()
+  const [a, b, c] = [1, 2, 3].map(reviewTrack)
+  await store.getState().applyListPlayback({entries: [trackListEntry(a), trackListEntry(b, {hidden: true}), trackListEntry(c), trackListEntry(a)]})
+  assert.deepEqual(
+    store.getState().queue.map(t => t.id),
+    [a.id, c.id, a.id]
+  )
+  module.useOfflinePlayback.setState({offline: true, library: null})
+  module.useOfflinePlayback.setState({library: module.indexOfflineTracks([a, b, c])})
+  module.useOfflinePlayback.setState({offline: false, library: null})
+  await store.getState().next()
+  assert.equal(store.getState().current?.id, c.id)
+})
+
+test('R07: only temporary exclusions return when the offline library reconnects', async () => {
+  const {store, module} = setupDesktop()
+  const [a, b, c] = [1, 2, 3].map(reviewTrack)
+  module.useOfflinePlayback.setState({offline: true, library: module.indexOfflineTracks([a, b])})
+  await store.getState().applyListPlayback({
+    entries: [a, b, c, a].map(track => trackListEntry(track)),
+    allowed: entry => entry.track !== b
+  })
+  assert.deepEqual(
+    store.getState().queue.map(track => track.id),
+    [a.id, a.id]
+  )
+  module.useOfflinePlayback.setState({offline: false, library: null})
+  assert.deepEqual(
+    store.getState().queue.map(track => track.id),
+    [a.id, c.id, a.id]
+  )
+})
