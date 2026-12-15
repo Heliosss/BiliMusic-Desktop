@@ -41,6 +41,7 @@ import {isExpiredPlaybackSource, isConnectionError} from '../../services/userErr
 import {playbackDiagnosticStep, playbackIssue, type PlaybackIssue} from './playbackIssue'
 import {demoTracks} from '../library/demoTracks'
 import {createDesktopSleepTimer, noSleep, type SleepState} from './desktopSleepTimer'
+import {isDetachedServiceStopped} from './contracts'
 import {createPlaybackHandoff, type PlaybackWatermark} from './playbackHandoff'
 
 export type PlaybackStatus = 'idle' | 'resolving' | 'buffering' | 'playing' | 'paused' | 'error'
@@ -1648,7 +1649,9 @@ function onNativeState(state: IOSAudioState) {
   if (!playbackHandoff.shouldAcceptNativeSnapshot(state, {playRequest})) return
   playbackHandoff.completeAdvance()
   lastNativeState = state
-  if (state.capabilities !== undefined || state.autonomousQueue !== undefined) {
+  if (isDetachedServiceStopped(state)) {
+    nativeAutonomousQueue = false
+  } else if (state.capabilities !== undefined || state.autonomousQueue !== undefined) {
     nativeAutonomousQueue = state.capabilities?.autonomousQueue ?? state.autonomousQueue ?? nativeAutonomousQueue
   }
   const session = state.id && state.engineInstanceId && state.sessionId ? `${state.engineInstanceId}:${state.sessionId}` : undefined

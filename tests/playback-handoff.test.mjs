@@ -776,7 +776,7 @@ test('second review: valid current-session media resume still works after explic
   assert.deepEqual([store.getState().status, store.getState().progressSeconds], ['playing', 25])
 })
 test('desktop A to B to A ignores a late failure and stale ended from the first play', async () => {
-  const {store, audio, listeners, fixture} = setupDesktop()
+  const {store, module, audio, listeners, fixture} = setupDesktop()
   const first = track('1')
   const second = track('2')
   let rejectFirst
@@ -786,16 +786,55 @@ test('desktop A to B to A ignores a late failure and stale ended from the first 
   }
   const opening = store.getState().play(first)
   while (!rejectFirst) await Promise.resolve()
+  const a1 = module.logicalPlaybackIdentity()
   await store.getState().play(second)
   await store.getState().play(first)
+  const a2 = module.logicalPlaybackIdentity()
+  assert.notEqual(a1, a2)
   rejectFirst(new Error('Network error'))
   await opening
   await flush()
-  assert.deepEqual([store.getState().current.id, store.getState().occurrences?.current, store.getState().status, store.getState().progressSeconds, store.getState().error], [first.id, store.getState().occurrences?.items.at(-1)?.entryId, 'playing', 0, null])
+  assert.deepEqual([store.getState().current.id, module.logicalPlaybackIdentity(), store.getState().status, store.getState().progressSeconds, store.getState().error], [first.id, a2, 'playing', 0, null])
   const plays = audio[0].plays
   audio[0].ended = false
   audio[0].callbacks.ended()
   await flush()
   assert.deepEqual([store.getState().current.id, audio[0].plays], [first.id, plays])
+  assert.equal(module.logicalPlaybackIdentity(), a2)
   dispatchWindow(listeners, 'pagehide')
+})
+
+for (const [action, id, target] of [
+  ['next', '1', '2'],
+  ['previous', '2', '1']
+]) {
+  test('recheck: ' + action + ' after Android autonomous service exit', async () => {
+    const {store, fixture, receive, audio} = await bridge()
+    if (id === '2') await store.getState().play(track(id))
+    receive({...sample, id, position: 1, capabilities: {autonomousQueue: true}})
+    globalThis.mediaIPC = async () => ({stopped: true})
+    fixture.receive(await audio.snapshot())
+    await flush()
+    assert.equal(store.getState().status, 'paused')
+    const controls = fixture.controls.length,
+      plays = fixture.plays.length
+    await store.getState()[action]()
+    await flush()
+    assert.deepEqual({id: store.getState().current.id, commands: fixture.controls.slice(controls).filter(([a]) => a === action), plays: fixture.plays.length - plays}, {id: target, commands: [], plays: 1})
+  })
+}
+
+test('recheck: rebuilt Android autonomous service owns transport again', async () => {
+  const {store, fixture, receive, audio} = await bridge()
+  receive({...sample, capabilities: {autonomousQueue: true}})
+  globalThis.mediaIPC = async () => ({stopped: true})
+  fixture.receive(await audio.snapshot())
+  await flush()
+  receive({...sample, engineInstanceId: 'restarted', sessionId: 's2', capabilities: {autonomousQueue: true}})
+  const n = fixture.plays.length
+  await store.getState().next()
+  await flush()
+  assert.deepEqual(fixture.controls.at(-1), ['next'])
+  assert.equal(store.getState().current.id, '1')
+  assert.equal(fixture.plays.length, n)
 })
