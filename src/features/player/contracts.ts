@@ -47,6 +47,12 @@ export function normalizeNativeSnapshot(state: NativeAudioState): PlayerSnapshot
     capabilities: state.capabilities ?? {autonomousQueue: state.autonomousQueue === true, seamlessSourceSwitch: false, nativeSleepTimer: false, snapshotRebind: false}
   }
 }
+// Action packets are event envelopes, not full capabilities/clock snapshots.
+// Preserve omitted fields so the store never treats fabricated defaults as
+// explicit state from the native driver.
+export function normalizeNativeAction(state: NativeAudioState): NativeAudioState {
+  return {...state}
+}
 
 export type NativeControlAction = 'liked' | 'mix-with-others' | 'loudness' | 'loudness-gain' | 'pause' | 'resume' | 'resume-user' | 'stop' | 'next' | 'previous' | 'seek' | 'rate' | 'volume' | 'sleepStart' | 'sleepRepeat' | 'sleepDismiss' | 'sleepCancel' | 'videoFullscreen' | 'keyboard' | 'keepAwake' | 'largeScreen'
 export type ControlCommand = {action: NativeControlAction; value?: number}

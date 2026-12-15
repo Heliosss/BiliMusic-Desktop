@@ -1,8 +1,7 @@
 import {useLoudnessSettings} from '../../services/loudness'
 import type {NativeControlAction} from './contracts'
-import {normalizeNativeSnapshot} from './contracts'
+import {normalizeNativeAction, normalizeNativeSnapshot} from './contracts'
 import {createSnapshotOrder} from './snapshotOrder'
-import {createPlaybackHandoff} from './playbackHandoff'
 import {writeNativeQueue} from './nativeQueue'
 import {sourceTrack} from '../../domain/importedPresentation'
 import {addPluginListener, invoke, type PluginListener} from '@tauri-apps/api/core'
@@ -11,19 +10,18 @@ import {createNativeClock} from './nativeClock'
 import type {QueueSource, RepeatMode} from './playerStore'
 import type {AutomaticResumePolicy, ResumeThreshold} from './resumePolicy'
 
-import type {NativeAudioState as IOSAudioState, PlayerSnapshot} from './contracts'
+import type {NativeAudioState as IOSAudioState} from './contracts'
 export type {NativeAudioState as IOSAudioState} from './contracts'
 
 let ready: Promise<PluginListener> | undefined
 let listener: PluginListener | undefined
 const retiredListeners = new Set<PluginListener>()
 const removingListeners = new Set<PluginListener>()
-let consumer: ((state: PlayerSnapshot) => void) | undefined
+let consumer: ((state: IOSAudioState) => void) | undefined
 let listenerGeneration = 0
 let lastEventAt = performance.now()
 const clock = createNativeClock()
 const order = createSnapshotOrder()
-const handoff = createPlaybackHandoff()
 
 function removeRetiredListeners() {
   for (const value of retiredListeners) {
@@ -50,13 +48,10 @@ function bindIOSAudio() {
     if (generation !== listenerGeneration) return
     if (!order.accept(state)) return
     if (state.action) {
-      if (!handoff.shouldAcceptNativeAction(state)) return
       lastEventAt = performance.now()
-      consumer?.(normalizeNativeSnapshot(state))
+      consumer?.(normalizeNativeAction(state))
       return
     }
-    if (!handoff.shouldAcceptNativeSnapshot(state)) return
-    handoff.completeAdvance()
     lastEventAt = performance.now()
     clock.update(state, performance.now())
     consumer?.(normalizeNativeSnapshot(state))
@@ -77,7 +72,7 @@ function bindIOSAudio() {
     })
   return ready
 }
-export function observeIOSAudio(callback: (state: PlayerSnapshot) => void) {
+export function observeIOSAudio(callback: (state: IOSAudioState) => void) {
   consumer = callback
   return ready ?? bindIOSAudio()
 }
@@ -114,17 +109,13 @@ export const snapshotIOSAudio = async () => {
   const accepted = serviceStopped ? order.retireIfCurrent(observed) : order.accept(state)
   if (!accepted) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
   if (serviceStopped) {
-    handoff.retireEngine(observed?.engineInstanceId)
     clock.update(state, performance.now())
     return normalizeNativeSnapshot(state)
   }
   if (state.action) {
-    if (!handoff.shouldAcceptNativeAction(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
     lastEventAt = performance.now()
-    return normalizeNativeSnapshot(state)
+    return normalizeNativeAction(state)
   }
-  if (!handoff.shouldAcceptNativeSnapshot(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
-  handoff.completeAdvance()
   lastEventAt = performance.now()
   clock.update(state, performance.now())
   return normalizeNativeSnapshot(state)

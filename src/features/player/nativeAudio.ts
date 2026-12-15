@@ -1,16 +1,15 @@
 import {useAudioFocusSettings} from '../../services/audioFocus'
 import {useLoudnessSettings} from '../../services/loudness'
 import type {NativeControlAction} from './contracts'
-import {normalizeNativeSnapshot} from './contracts'
+import {normalizeNativeAction, normalizeNativeSnapshot} from './contracts'
 import {createSnapshotOrder} from './snapshotOrder'
-import {createPlaybackHandoff} from './playbackHandoff'
 import {addPluginListener, invoke} from '@tauri-apps/api/core'
 import type {Track} from '../../domain/track'
 import type {DiagnosticSource} from '../../services/diagnostics'
 import {createNativeClock} from './nativeClock'
 import type {AutomaticResumePolicy} from './resumePolicy'
 
-import type {NativeAudioState as State, PlayerSnapshot} from './contracts'
+import type {NativeAudioState as State} from './contracts'
 
 function mediaMetadata(track: Track) {
   return {
@@ -26,11 +25,10 @@ function mediaMetadata(track: Track) {
 
 export function createNativeAudio(plugin: string, bind?: (callback: (state: State) => void) => Promise<unknown>) {
   let ready: Promise<unknown> | undefined
-  let consumer: ((state: PlayerSnapshot) => void) | undefined
+  let consumer: ((state: State) => void) | undefined
   const clock = createNativeClock()
   const order = createSnapshotOrder()
-  const handoff = createPlaybackHandoff()
-  function observe(callback: (state: PlayerSnapshot) => void) {
+  function observe(callback: (state: State) => void) {
     consumer = callback
     const receive = (state: State) => {
       // Commands are events, not clock samples. Older Android players send
@@ -38,13 +36,10 @@ export function createNativeAudio(plugin: string, bind?: (callback: (state: Stat
       // playback revision silently dropped notification/headset navigation.
       if (state.action) {
         if (!order.accept(state)) return
-        if (!handoff.shouldAcceptNativeAction(state)) return
-        consumer?.(normalizeNativeSnapshot(state))
+        consumer?.(normalizeNativeAction(state))
         return
       }
       if (!order.accept(state)) return
-      if (!handoff.shouldAcceptNativeSnapshot(state)) return
-      handoff.completeAdvance()
       clock.update(state, performance.now())
       consumer?.(normalizeNativeSnapshot(state))
     }
@@ -87,16 +82,10 @@ export function createNativeAudio(plugin: string, bind?: (callback: (state: Stat
     const accepted = serviceStopped ? order.retireIfCurrent(observed) : order.accept(state)
     if (!accepted) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
     if (serviceStopped) {
-      handoff.retireEngine(observed?.engineInstanceId)
       clock.update(state, performance.now())
       return normalizeNativeSnapshot(state)
     }
-    if (state.action) {
-      if (!handoff.shouldAcceptNativeAction(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
-      return normalizeNativeSnapshot(state)
-    }
-    if (!handoff.shouldAcceptNativeSnapshot(state)) return normalizeNativeSnapshot(order.latest ?? {stopped: true})
-    handoff.completeAdvance()
+    if (state.action) return normalizeNativeAction(state)
     clock.update(state, performance.now())
     return normalizeNativeSnapshot(state)
   }

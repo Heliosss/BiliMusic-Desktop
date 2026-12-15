@@ -234,7 +234,7 @@ test('playback handoff deduplicates ended and media actions while preserving dis
   const ended = {engineInstanceId: 'engine', sessionId: 'session', sourceRevision: 1, trackId: 'a', playRequest: 1}
   assert.equal(handoff.shouldAcceptEnded(ended), true)
   assert.equal(handoff.shouldAcceptEnded({...ended}), false)
-  assert.equal(handoff.shouldAcceptEnded({...ended, playRequest: 2}), true)
+  assert.equal(handoff.shouldAcceptEnded({...ended, playRequest: 2}), false)
   assert.equal(handoff.shouldAcceptEnded({...ended, sourceRevision: 2, playRequest: 2}), true)
   assert.equal(handoff.shouldAcceptEnded('desktop:desktop:0:a:1'), true)
   assert.equal(handoff.shouldAcceptEnded('desktop:desktop:0:a:1'), false)
@@ -594,8 +594,8 @@ test('same-track replay, A to B to A, and quality switch preserve ended and sess
   assert.equal(store.getState().current.id, second.id)
   assert.equal(fixture.plays.length, plays + 1)
   await store.getState().play(first)
-  fixture.receive({engineInstanceId: 'engine-1', sessionId: 'session-a', id: first.id, sourceRevision: 1, revision: 1, sequence: 3, status: 'playing', position: 0})
-  fixture.receive({engineInstanceId: 'engine-1', sessionId: 'session-a', id: first.id, sourceRevision: 1, revision: 1, sequence: 4, action: 'ended'})
+  fixture.receive({engineInstanceId: 'engine-1', sessionId: 'session-a', id: first.id, sourceRevision: 2, revision: 2, sequence: 3, status: 'playing', position: 0})
+  fixture.receive({engineInstanceId: 'engine-1', sessionId: 'session-a', id: first.id, sourceRevision: 2, revision: 2, sequence: 4, action: 'ended'})
   await flush()
   assert.equal(store.getState().current.id, second.id)
   assert.equal(fixture.plays.length, plays + 3)
@@ -624,4 +624,89 @@ test('same-track replay, A to B to A, and quality switch preserve ended and sess
   fixture.receive({engineInstanceId: 'engine-1', sessionId: 'session-a2', id: first.id, sourceRevision: 2, revision: 2, sequence: 12, action: 'ended'})
   await flush()
   assert.equal(store.getState().current.id, second.id)
+})
+
+async function bridge() {
+  const {store, fixture} = await setupMobile()
+  const {createNativeAudio} = loadAudio('nativeAudio')
+  let receive
+  const audio = createNativeAudio('android-player', cb => {
+    receive = cb
+    return Promise.resolve()
+  })
+  await audio.observe(s => fixture.receive(s))
+  await store.getState().playFromList([track('1'), track('2'), track('3')], '1')
+  return {store, fixture, receive, audio}
+}
+const sample = {engineInstanceId: 'e', sessionId: 'a1', id: '1', sourceRevision: 1, sequence: 1, status: 'playing', position: 5}
+test('review bridge capability omission', async () => {
+  const {store, receive} = await bridge()
+  receive({...sample, autonomousQueue: true})
+  receive({...sample, sequence: 2, action: 'next'})
+  await flush()
+  assert.equal(store.getState().current.id, '1')
+})
+test('review real second unstamped action', async () => {
+  const {store, receive} = await bridge()
+  receive({id: '1', status: 'playing'})
+  receive({action: 'next'})
+  await flush()
+  assert.equal(store.getState().current.id, '2')
+  receive({id: '2', status: 'playing'})
+  receive({action: 'next'})
+  await flush()
+  assert.equal(store.getState().current.id, '3')
+})
+test('review explicit pause followed by late desktop ended', async () => {
+  const {store, audio} = setupDesktop()
+  await store.getState().playFromList([track('1'), track('2')], '1')
+  await store.getState().toggle()
+  assert.equal(store.getState().status, 'paused')
+  audio[0].ended = true
+  audio[0].callbacks.ended()
+  await flush()
+  assert.deepEqual([store.getState().current.id, store.getState().status], ['1', 'paused'])
+})
+test('review late old same-id ended after A B A', async () => {
+  const {store, fixture, receive} = await bridge()
+  receive(sample)
+  await store.getState().play(track('2'))
+  receive({...sample, id: '2', sessionId: 'b', sourceRevision: 2, sequence: 2})
+  await store.getState().play(track('1'))
+  receive({...sample, sessionId: 'a2', sourceRevision: 3, sequence: 3})
+  const plays = fixture.plays.length
+  receive({...sample, sourceRevision: 3, sequence: 4, action: 'ended'})
+  await flush()
+  assert.deepEqual([store.getState().current.id, fixture.plays.length], ['1', plays])
+})
+test('review repeated ended in single-repeat', async () => {
+  const {store, fixture, receive} = await bridge()
+  store.setState({repeatMode: 'one'})
+  receive(sample)
+  const plays = fixture.plays.length
+  receive({...sample, sequence: 2, action: 'ended'})
+  receive({...sample, sequence: 3, action: 'ended'})
+  await flush()
+  assert.equal(fixture.prepares.length, 2)
+  assert.equal(fixture.plays.length, plays + 1)
+})
+test('review late mobile ended following manual pause', async () => {
+  const {store, fixture, receive} = await bridge()
+  receive(sample)
+  await store.getState().toggle()
+  assert.equal(store.getState().status, 'paused')
+  receive({...sample, sequence: 2, action: 'ended'})
+  await flush()
+  assert.deepEqual([store.getState().current.id, fixture.plays.length], ['1', 1])
+})
+test('review delayed second ended in repeat-one', async () => {
+  const {store, fixture, receive} = await bridge()
+  store.setState({repeatMode: 'one'})
+  receive(sample)
+  const plays = fixture.plays.length
+  receive({...sample, sequence: 2, action: 'ended'})
+  await flush()
+  receive({...sample, sequence: 3, action: 'ended'})
+  await flush()
+  assert.equal(fixture.plays.length, plays + 1)
 })

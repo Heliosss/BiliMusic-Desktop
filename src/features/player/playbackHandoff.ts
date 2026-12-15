@@ -29,7 +29,24 @@ export type NativeActionContext = {
   userInitiated?: boolean
 }
 
-export type EndedKey = string | {engineInstanceId?: string; sessionId?: string; sourceRevision?: number; revision?: number; trackId?: string; id?: string; playRequest?: number}
+type EndedIdentity = {
+  engineInstanceId?: string
+  sessionId?: string
+  sourceRevision?: number
+  revision?: number
+  trackId?: string
+  id?: string
+  playRequest?: number
+}
+
+export type EndedKey = string | EndedIdentity
+
+type ConfirmedSession = {
+  engineInstanceId: string
+  sessionId: string
+  sourceRevision: number
+  trackId?: string
+}
 
 const mediaActions = new Set(['next', 'previous', 'ended', 'resume'])
 const advanceActions = new Set(['next', 'previous', 'ended'])
@@ -54,10 +71,24 @@ function actionKey(state: NativeAudioState) {
   return [state.action ?? '', state.engineInstanceId ?? '', state.sessionId ?? '', revision ?? '', sequence ?? '', sequence === undefined ? (state.id ?? state.track?.id ?? '') : ''].join('\u0000')
 }
 
-function endedKeyOf(key: EndedKey) {
-  if (typeof key === 'string') return key
-  if (!key || typeof key !== 'object') return ''
-  return [key.engineInstanceId ?? '', key.sessionId ?? '', key.sourceRevision ?? key.revision ?? '', key.trackId ?? key.id ?? '', key.playRequest ?? ''].join('\u0000')
+function endedTrackId(key: EndedIdentity) {
+  return key.trackId ?? key.id ?? ''
+}
+
+function endedRevision(key: EndedIdentity) {
+  return key.sourceRevision ?? key.revision
+}
+
+function isStampedEnded(key: EndedIdentity) {
+  return key.engineInstanceId !== undefined || key.sessionId !== undefined || key.sourceRevision !== undefined || key.revision !== undefined
+}
+
+function stampedEndedKey(key: EndedIdentity) {
+  return ['stamped', key.engineInstanceId ?? '', key.sessionId ?? '', endedRevision(key) ?? '', endedTrackId(key)].join('\u0000')
+}
+
+function legacyEndedKey(key: EndedIdentity) {
+  return ['legacy', endedTrackId(key), key.playRequest ?? ''].join('\u0000')
 }
 
 function addBounded(set: Set<string>, value: string, limit = 256) {
@@ -102,11 +133,21 @@ function shouldAcceptResume(state: NativeAudioState, context: NativeActionContex
   return advancesPast(state, pauseWatermark)
 }
 
+function endedKeyFromState(state: NativeAudioState, context: NativeActionContext): EndedIdentity {
+  const trackId = state.track?.id ?? state.id ?? context.trackId ?? ''
+  const revision = revisionOf(state)
+  if (state.engineInstanceId !== undefined || state.sessionId !== undefined || revision !== undefined) {
+    return {engineInstanceId: state.engineInstanceId, sessionId: state.sessionId, sourceRevision: revision, trackId}
+  }
+  return {trackId, playRequest: context.playRequest}
+}
+
 export function createPlaybackHandoff() {
   let intent: PlaybackIntent = 'play'
   let generation = 0
   let pauseWatermark: PlaybackWatermark | undefined
   let activeEngine: string | undefined
+  let activeSession: ConfirmedSession | undefined
   const retiredEngines = new Set<string>()
   const acceptedActionKeys = new Set<string>()
   const acceptedEndedKeys = new Set<string>()
@@ -134,6 +175,83 @@ export function createPlaybackHandoff() {
     return generation
   }
 
+  function recordConfirmedSession(state: NativeAudioState) {
+    if (!state.engineInstanceId || !state.sessionId) return
+    const trackId = state.track?.id ?? state.id
+    const revision = revisionOf(state)
+    if (trackId === undefined || revision === undefined) return
+    activeSession = {engineInstanceId: state.engineInstanceId, sessionId: state.sessionId, sourceRevision: revision, trackId}
+  }
+
+  function matchesActiveSession(key: EndedIdentity) {
+    if (!isStampedEnded(key) || key.engineInstanceId === undefined || key.sessionId === undefined || !activeSession) return true
+    return activeSession.engineInstanceId === key.engineInstanceId && activeSession.sessionId === key.sessionId
+  }
+
+  function isConfirmedNewerEnded(key: EndedIdentity) {
+    if (!activeSession || !pauseWatermark) return false
+    if (key.engineInstanceId !== activeSession.engineInstanceId || key.sessionId !== activeSession.sessionId) return false
+    const keyRevision = endedRevision(key)
+    if (keyRevision !== undefined && keyRevision < activeSession.sourceRevision) return false
+    if (differs(key.engineInstanceId, pauseWatermark.engineInstanceId)) return true
+    if (differs(key.sessionId, pauseWatermark.sessionId)) return true
+    const watermarkRevision = pauseWatermark.sourceRevision ?? pauseWatermark.revision
+    if (keyRevision !== undefined && watermarkRevision !== undefined) return keyRevision > watermarkRevision
+    return false
+  }
+
+  function pauseBlocksEnded(key: EndedIdentity) {
+    if (intent !== 'pause') return false
+    const watermark = pauseWatermark
+    if (!isStampedEnded(key)) {
+      if (!watermark) return true
+      if (watermark.playRequest !== undefined && key.playRequest !== undefined && key.playRequest !== watermark.playRequest) return false
+      if (watermark.trackId !== undefined && endedTrackId(key) && watermark.trackId !== endedTrackId(key)) return false
+      return true
+    }
+    if (!watermark) return true
+    const sameEngine = !differs(key.engineInstanceId, watermark.engineInstanceId)
+    const sameSession = !differs(key.sessionId, watermark.sessionId)
+    const keyRevision = endedRevision(key)
+    const watermarkRevision = watermark.sourceRevision ?? watermark.revision
+    const notNewer = keyRevision === undefined || watermarkRevision === undefined || keyRevision <= watermarkRevision
+    if (sameEngine && sameSession && notNewer) return true
+    return !isConfirmedNewerEnded(key)
+  }
+
+  function acceptActionEvent(state: NativeAudioState, context: NativeActionContext, action: string) {
+    if (context.autonomousQueue && advanceActions.has(action)) {
+      // Autonomous drivers advance natively; foreground only adopts snapshots.
+      return true
+    }
+    if (hasActionStamp(state)) {
+      const key = actionKey(state)
+      if (acceptedActionKeys.has(key)) return false
+      addBounded(acceptedActionKeys, key)
+      return true
+    }
+    const pending = pendingUnstampedAction
+    if (pending && pending.action === action) return false
+    pendingUnstampedAction = {action, playRequest: context.playRequest, trackId: context.trackId}
+    return true
+  }
+
+  function acceptEnded(key: EndedKey) {
+    if (typeof key === 'string') {
+      if (intent === 'pause' || !key || acceptedEndedKeys.has(key)) return false
+      addBounded(acceptedEndedKeys, key)
+      return true
+    }
+    if (!key || typeof key !== 'object') return false
+    const stamped = isStampedEnded(key)
+    if (stamped && !matchesActiveSession(key)) return false
+    if (pauseBlocksEnded(key)) return false
+    const normalized = stamped ? stampedEndedKey(key) : legacyEndedKey(key)
+    if (!normalized || acceptedEndedKeys.has(normalized)) return false
+    addBounded(acceptedEndedKeys, normalized)
+    return true
+  }
+
   return {
     get intent() {
       return intent
@@ -146,6 +264,9 @@ export function createPlaybackHandoff() {
     },
     get activeEngineInstanceId() {
       return activeEngine
+    },
+    get activeConfirmedSession() {
+      return activeSession ? {...activeSession} : undefined
     },
     currentIntent(): PlaybackIntentState {
       return {kind: intent, generation, ...(pauseWatermark ? {pause: {...pauseWatermark}} : {})}
@@ -163,7 +284,6 @@ export function createPlaybackHandoff() {
     clearExplicitPause,
     markPlayIntent(watermark?: PlaybackWatermark) {
       const next = clearExplicitPause()
-      pendingUnstampedAction = undefined
       return watermark ? {...watermark, intentGeneration: next} : next
     },
     retireEngine,
@@ -178,6 +298,7 @@ export function createPlaybackHandoff() {
       generation = 0
       pauseWatermark = undefined
       activeEngine = undefined
+      activeSession = undefined
       retiredEngines.clear()
       acceptedActionKeys.clear()
       acceptedEndedKeys.clear()
@@ -196,6 +317,7 @@ export function createPlaybackHandoff() {
         if (!pauseWatermark) return false
         if (!advancesPast(state, pauseWatermark)) return false
       }
+      recordConfirmedSession(state)
       return true
     },
     shouldAcceptNativeAction(state: NativeAudioState, context: NativeActionContext = {}) {
@@ -207,27 +329,11 @@ export function createPlaybackHandoff() {
       }
       if (!mediaActions.has(action)) return true
       if (action === 'resume') return shouldAcceptResume(state, context, intent, pauseWatermark)
-      if (context.autonomousQueue && advanceActions.has(action)) {
-        // Autonomous drivers advance natively; foreground only adopts snapshots.
-        return true
-      }
-      if (hasActionStamp(state)) {
-        const key = actionKey(state)
-        if (acceptedActionKeys.has(key)) return false
-        addBounded(acceptedActionKeys, key)
-        return true
-      }
-      const pending = pendingUnstampedAction
-      if (pending && pending.action === action) return false
-      pendingUnstampedAction = {action, playRequest: context.playRequest, trackId: context.trackId}
-      return true
+      if (action === 'ended') return acceptEnded(endedKeyFromState(state, context))
+      return acceptActionEvent(state, context, action)
     },
     shouldAcceptEnded(key: EndedKey) {
-      const normalized = endedKeyOf(key)
-      if (!normalized) return false
-      if (acceptedEndedKeys.has(normalized)) return false
-      addBounded(acceptedEndedKeys, normalized)
-      return true
+      return acceptEnded(key)
     }
   }
 }
