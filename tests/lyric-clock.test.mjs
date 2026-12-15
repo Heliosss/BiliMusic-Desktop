@@ -50,7 +50,7 @@ test('existing lyric settings migrate with colors and invalid color input falls 
   assert.equal(value.activeColor, '#aabbcc')
   assert.equal(value.inactiveColor, '#91a6b5')
 })
-const {centeredLyricOffset, floatingDisplaySlots, hasLyricTranslation} = await moduleAt('src/domain/lyricTimeline.ts')
+const {centeredLyricOffset, floatingDisplaySlots, floatingCenteredSlots, packFloatingCenteredRows, hasLyricTranslation} = await moduleAt('src/domain/lyricTimeline.ts')
 test('saved bilingual or translation preference keeps original slots when the track has no translation', () => {
   const lines = [
     {timeMs: 1000, text: '第一行', translation: ' '},
@@ -84,6 +84,41 @@ test('centered floating lyrics use the other half as needed before marquee scrol
   assert.equal(centeredLyricOffset(0, 400, 260), 0)
   assert.equal(centeredLyricOffset(1, 400, 260), 140)
   assert.equal(centeredLyricOffset(1, 400, 450), 0)
+})
+
+test('centered floating rows pack whole short sentences up to the available width', () => {
+  const rows = packFloatingCenteredRows([80, 40, 60, 300, 50], 200, 10)
+  assert.deepEqual(rows.map(row => row.indices), [[0, 1, 2], [3], [4]])
+  assert.deepEqual(rows.map(row => row.scrolling), [false, true, false])
+  assert.deepEqual(rows.map(row => row.width), [200, 300, 50])
+  assert.deepEqual(packFloatingCenteredRows([80, 40, 90], 200, 10).map(row => row.indices), [[0, 1], [2]], 'a sentence never splits across rows')
+  assert.deepEqual(packFloatingCenteredRows([260, 30], 200, 10).map(row => [row.indices, row.scrolling]), [[[0], true], [[1], false]])
+  assert.deepEqual(packFloatingCenteredRows([], 200, 10), [])
+})
+
+test('centered floating slots keep a packed row stable and retain finished sentences', () => {
+  const lines = [0, 1, 2, 3, 4].map(i => ({timeMs: i * 1000, text: `line ${i}`}))
+  const widths = [80, 40, 60, 300, 50]
+  const at = time => floatingCenteredSlots(lines, time, false, widths, 200, 10)
+  const state = slot => slot.segments.map(s => [s.index, s.active, s.sung])
+  const before = at(-1)
+  assert.deepEqual(state(before[0]), [[0, false, false], [1, false, false], [2, false, false]])
+  assert.deepEqual(state(before[1]), [[3, false, false]])
+  assert.equal(before[1].scrolling, true)
+  const first = at(0)
+  assert.deepEqual(state(first[0]), [[0, true, false], [1, false, false], [2, false, false]])
+  const second = at(1000)
+  assert.deepEqual(state(second[0]), [[0, false, true], [1, true, false], [2, false, false]], 'the finished sentence stays lit inside the same physical row')
+  assert.deepEqual(second[1].segments.map(s => s.index), [3])
+  const thirdSentence = at(2000)
+  assert.deepEqual(state(thirdSentence[0]), [[0, false, true], [1, false, true], [2, true, false]], 'every sung sentence keeps its lit state')
+  const third = at(3000)
+  assert.deepEqual(third[0].segments.map(s => [s.index, s.active, s.sung]), [[4, false, false]], 'the next group fills the row released by the old group')
+  assert.deepEqual(third[1].segments.map(s => [s.index, s.active, s.sung]), [[3, true, false]], 'the long sentence becomes active in the lower row')
+  assert.equal(third[1].scrolling, true)
+  const fourth = at(4000)
+  assert.deepEqual(fourth[0].segments.map(s => [s.index, s.active, s.sung]), [[4, true, false]])
+  assert.deepEqual(fourth[1].segments.map(s => [s.index, s.active, s.sung]), [[3, false, true]], 'the previous group stays lit as context at the end')
 })
 
 test('Android unlock target is visible by default and hiding it preserves the locked setting', () => {

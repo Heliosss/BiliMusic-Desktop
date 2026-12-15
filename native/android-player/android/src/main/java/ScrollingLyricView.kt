@@ -25,6 +25,15 @@ internal class ScrollingLyricView(
                 invalidate()
             }
         }
+
+    /** Centered-flow rows center every line independently in the window, including its padding. */
+    var flowCentered = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
     var typeface: Typeface? = null
         set(value) {
             field = value
@@ -142,6 +151,11 @@ internal class ScrollingLyricView(
         val offset =
             when {
                 travel > 0 -> -travel * progress
+                flowCentered -> {
+                    val parentPadding = parent as? View
+                    val shift = if (parentPadding == null) 0f else (parentPadding.paddingRight - parentPadding.paddingLeft) / 2f
+                    ((available - widthOfText) / 2f + shift).coerceAtLeast(0f)
+                }
                 centered != null -> centeredLyricOffset(centered, available.toFloat(), widthOfText, 8 * resources.displayMetrics.density)
                 (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT -> available - widthOfText
                 else -> 0f

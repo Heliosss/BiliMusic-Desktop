@@ -265,6 +265,65 @@ class FloatingLyricsRendererTest {
         assertEquals("bilingual", configure("""{"action":"status"}"""))
     }
 
+    @Test fun centeredFlowPacksWholeShortSentencesAndKeepsLongRowsScrolling() {
+        val rows = FloatingLyricsFlow.pack(listOf(80f, 40f, 60f, 300f, 50f), 200f, 10f)
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3), listOf(4)), rows.map { it.indices })
+        assertEquals(listOf(false, true, false), rows.map { it.scrolling })
+        assertEquals(listOf(200f, 300f, 50f), rows.map { it.width })
+        assertEquals(listOf(listOf(0, 1), listOf(2)), FloatingLyricsFlow.pack(listOf(80f, 40f, 90f), 200f, 10f).map { it.indices })
+        assertEquals(listOf(listOf(0), listOf(1)), FloatingLyricsFlow.pack(listOf(260f, 30f), 200f, 10f).map { it.indices })
+        assertEquals(listOf(true, false), FloatingLyricsFlow.pack(listOf(260f, 30f), 200f, 10f).map { it.scrolling })
+        assertTrue(FloatingLyricsFlow.pack(emptyList(), 200f, 10f).isEmpty())
+    }
+
+    @Test fun centeredFlowGroupsRemainStableAndAlternatePhysicalRows() {
+        val rows = FloatingLyricsFlow.pack(listOf(80f, 40f, 60f, 300f, 50f), 200f, 10f)
+        val first = FloatingLyricsFlow.slots(rows, 0)
+        assertEquals(listOf(0, 1, 2), first.first?.indices)
+        assertEquals(listOf(3), first.second?.indices)
+        assertEquals(true, first.second?.scrolling)
+        val inside = FloatingLyricsFlow.slots(rows, 1)
+        assertEquals("moving inside a packed row keeps both physical rows", listOf(0, 1, 2), inside.first?.indices)
+        assertEquals(listOf(3), inside.second?.indices)
+        val moved = FloatingLyricsFlow.slots(rows, 3)
+        assertEquals("the next group fills the released upper row", listOf(4), moved.first?.indices)
+        assertEquals("the long group becomes active in the lower row", listOf(3), moved.second?.indices)
+        val last = FloatingLyricsFlow.slots(rows, 4)
+        assertEquals(listOf(4), last.first?.indices)
+        assertEquals("the previous group stays as context at the end", listOf(3), last.second?.indices)
+    }
+
+    @Test fun centeredFlowKeepsFinishedSentencesLitUntilTheirRowLeaves() {
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(0, 0, 0))
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(1, 0, 0))
+        assertEquals("the finished first sentence stays lit", CenteredLyricState.SUNG, FloatingLyricsFlow.state(0, 1, 1))
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(1, 1, 1))
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, 1, 1))
+        assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(0, 2, 2))
+        assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(1, 2, 2))
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(2, 2, 2))
+        assertEquals("nothing is lit before playback reaches the first line", CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(0, -1, -1))
+        assertEquals("a finished subtitle stays lit during a silent gap", CenteredLyricState.SUNG, FloatingLyricsFlow.state(1, -1, 1))
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, -1, 1))
+    }
+
+    @Test fun flowCenteredRowsShareTheSameMidlineForShortAndLongerSentences() {
+        for (text in listOf("短句", "再长一点的短句")) {
+            for (size in listOf(28f, 48f)) {
+                val view = label(text, size = size).apply { flowCentered = true }
+                arrange(view, 720)
+                val bitmap = pixels(view)
+                var left = bitmap.width
+                var right = -1
+                for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) if (Color.alpha(bitmap.getPixel(x, y)) > 0) { if (x < left) left = x; if (x > right) right = x }
+                assertTrue("$text at $size painted no pixels", right > left)
+                val leftMargin = left
+                val rightMargin = bitmap.width - 1 - right
+                assertTrue("not centered: '$text' size=$size left=$leftMargin right=$rightMargin", kotlin.math.abs(leftMargin - rightMargin) <= 2)
+            }
+        }
+    }
+
     @Test fun centeredRowsBorrowWidthBeforeScrolling() {
         assertEquals(112f, centeredLyricOffset(0, 400f, 80f), 0f)
         assertEquals(208f, centeredLyricOffset(1, 400f, 80f), 0f)
