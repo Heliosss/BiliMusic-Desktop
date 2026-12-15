@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp, mkdir, readFile, rm, unlink, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, createRuntimeGraph, formatArchitectureGuardReport, verifyArchitectureGuards} from '../scripts/architecture-guards.mjs'
+import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, createRuntimeGraph, formatArchitectureGuardReport, validateArchitectureExceptions, verifyArchitectureGuards} from '../scripts/architecture-guards.mjs'
 
 const entryPoints = ['src/main.tsx', 'src/large-screen/main.tsx']
 
@@ -33,17 +33,17 @@ export const installShell = () => Panel()
 
 type PlayerState = {error: string | null}
 
-export const usePlayerStore = create<PlayerState>()(() => ({error: null}))
+export const usePanelStore = create<PlayerState>()(() => ({error: null}))
 `,
-  'src/features/player/internal.ts': `import {usePlayerStore} from './playerStore'
+  'src/features/player/internal.ts': `import {usePanelStore} from './playerStore'
 
-export const internalReset = () => usePlayerStore.setState({error: null})
+export const internalReset = () => usePanelStore.setState({error: null})
 `,
-  'src/features/settings/Panel.tsx': `import {usePlayerStore} from '../player/playerStore'
+  'src/features/settings/Panel.tsx': `import {usePanelStore} from '../player/playerStore'
 
 export const Panel = () => null
 export function clearError() {
-  usePlayerStore.setState({error: null})
+  usePanelStore.setState({error: null})
 }
 `,
   'src/features/alpha/a.ts': `import {beta} from '../beta/b'
@@ -58,11 +58,12 @@ const baselineExceptions = {
   directionExceptions: [],
   stateWriteExceptions: [
     {
-      store: 'usePlayerStore',
+      store: 'usePanelStore',
       file: 'src/features/settings/Panel.tsx',
-      expression: 'usePlayerStore.setState({error: null})',
+      expression: 'usePanelStore.setState({error: null})',
       reason: 'fixture historical exception',
-      targetMilestone: 'M2'
+      targetMilestone: 'M3',
+      targetTask: 'R07'
     }
   ]
 }
@@ -97,6 +98,7 @@ test('clean isolated baseline passes direction, cycle and state write checks', a
       cycleViolations: 0,
       writeViolations: 0,
       staleWriteExceptions: 0,
+      exceptionMetadataViolations: 0,
       totalViolations: 0
     })
     const graph = await createRuntimeGraph(entryPoints, root)
@@ -125,9 +127,9 @@ export const usesDialog = () => LargeDialog()
     )
     await writeFile(
       modelFile,
-      `import {usePlayerStore} from '../features/player/playerStore'
+      `import {usePanelStore} from '../features/player/playerStore'
 export const modelValue = 1
-export const usesPlayer = () => usePlayerStore
+export const usesPlayer = () => usePanelStore
 `,
       'utf8'
     )
@@ -155,7 +157,7 @@ test('aliased cross-module store writes fail with precise location and store nam
     await writeFixtureFile(
       root,
       file,
-      `import {usePlayerStore as p} from '../player/playerStore'
+      `import {usePanelStore as p} from '../player/playerStore'
 
 const alias = p
 
@@ -168,14 +170,14 @@ export function reset() {
     assert.equal(failed.ok, false)
     assert.equal(failed.writeViolations.length, 1, formatArchitectureGuardReport(failed))
     const [violation] = failed.writeViolations
-    assert.equal(violation.store, 'usePlayerStore')
+    assert.equal(violation.store, 'usePanelStore')
     assert.equal(violation.file, file)
     assert.equal(violation.line, 6)
     assert.equal(violation.column, 3)
     assert.equal(violation.expression, 'alias.setState({error: null})')
     const report = formatArchitectureGuardReport(failed)
     assert.ok(report.includes(`${file}:6:3`), report)
-    assert.match(report, /usePlayerStore/)
+    assert.match(report, /usePanelStore/)
     await unlink(join(root, file))
     const restored = await runGuards(root)
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
@@ -188,7 +190,7 @@ test('destructured and computed cross-module store writes fail with precise loca
     await writeFixtureFile(
       root,
       file,
-      `import {usePlayerStore as p} from '../player/playerStore'
+      `import {usePanelStore as p} from '../player/playerStore'
 
 const {setState: write} = p
 
@@ -204,14 +206,14 @@ export function reset() {
     assert.deepEqual(
       failed.writeViolations.map(violation => ({store: violation.store, file: violation.file, line: violation.line, column: violation.column, expression: violation.expression})),
       [
-        {store: 'usePlayerStore', file, line: 6, column: 3, expression: 'write({error: null})'},
-        {store: 'usePlayerStore', file, line: 7, column: 3, expression: "p['setState']({error: null})"}
+        {store: 'usePanelStore', file, line: 6, column: 3, expression: 'write({error: null})'},
+        {store: 'usePanelStore', file, line: 7, column: 3, expression: "p['setState']({error: null})"}
       ]
     )
     const report = formatArchitectureGuardReport(failed)
     assert.ok(report.includes(`${file}:6:3`), report)
     assert.ok(report.includes(`${file}:7:3`), report)
-    assert.match(report, /usePlayerStore/)
+    assert.match(report, /usePanelStore/)
     await unlink(join(root, file))
     const restored = await runGuards(root)
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
@@ -225,30 +227,30 @@ test('a second write in a file with a historical exception exceeds its quota and
     const original = await readFile(target, 'utf8')
     const directContent = `${original}
 export function extraReset() {
-  usePlayerStore.setState({error: null})
+  usePanelStore.setState({error: null})
 }
 `
     await writeFile(target, directContent, 'utf8')
     const directLines = directContent.split('\n')
     const expectedDirectLine = directLines
-      .map((line, index) => (line.includes('usePlayerStore.setState') ? index + 1 : null))
+      .map((line, index) => (line.includes('usePanelStore.setState') ? index + 1 : null))
       .filter(Boolean)
       .at(-1)
     const directFailed = await runGuards(root)
     assert.equal(directFailed.ok, false)
     assert.equal(directFailed.writeViolations.length, 1, formatArchitectureGuardReport(directFailed))
     const directViolation = directFailed.writeViolations[0]
-    assert.equal(directViolation.store, 'usePlayerStore')
+    assert.equal(directViolation.store, 'usePanelStore')
     assert.equal(directViolation.file, file)
     assert.equal(directViolation.line, expectedDirectLine)
     assert.equal(directViolation.column, 3)
-    assert.equal(directViolation.expression, 'usePlayerStore.setState({error: null})')
+    assert.equal(directViolation.expression, 'usePanelStore.setState({error: null})')
     const directReport = formatArchitectureGuardReport(directFailed)
     assert.ok(directReport.includes(`${file}:${expectedDirectLine}:3`), directReport)
-    assert.match(directReport, /usePlayerStore/)
+    assert.match(directReport, /usePanelStore/)
 
     const aliasContent = `${original}
-const alias = usePlayerStore
+const alias = usePanelStore
 export function extraAliasReset() {
   alias.setState({error: null})
 }
@@ -260,14 +262,14 @@ export function extraAliasReset() {
     assert.equal(aliasFailed.ok, false)
     assert.equal(aliasFailed.writeViolations.length, 1, formatArchitectureGuardReport(aliasFailed))
     const aliasViolation = aliasFailed.writeViolations[0]
-    assert.equal(aliasViolation.store, 'usePlayerStore')
+    assert.equal(aliasViolation.store, 'usePanelStore')
     assert.equal(aliasViolation.file, file)
     assert.equal(aliasViolation.line, expectedAliasLine)
     assert.equal(aliasViolation.column, 3)
     assert.equal(aliasViolation.expression, 'alias.setState({error: null})')
     const aliasReport = formatArchitectureGuardReport(aliasFailed)
     assert.ok(aliasReport.includes(`${file}:${expectedAliasLine}:3`), aliasReport)
-    assert.match(aliasReport, /usePlayerStore/)
+    assert.match(aliasReport, /usePanelStore/)
 
     await writeFile(target, original, 'utf8')
     const restored = await runGuards(root)
@@ -312,7 +314,8 @@ test('stale direction and state write exceptions fail until removed', async () =
           from: 'src/features/settings/Panel.tsx',
           to: 'src/large-screen/LargeDialog.tsx',
           reason: 'dependency already removed',
-          targetMilestone: 'M1'
+          targetMilestone: 'M3',
+          targetTask: 'R07'
         }
       ],
       stateWriteExceptions: baselineExceptions.stateWriteExceptions
@@ -331,23 +334,24 @@ test('stale direction and state write exceptions fail until removed', async () =
       stateWriteExceptions: [
         ...baselineExceptions.stateWriteExceptions,
         {
-          store: 'usePlayerStore',
+          store: 'usePanelStore',
           file: 'src/features/settings/Panel.tsx',
-          expression: 'usePlayerStore.setState({removed: true})',
+          expression: 'usePanelStore.setState({removed: true})',
           reason: 'write already migrated',
-          targetMilestone: 'M2'
+          targetMilestone: 'M3',
+          targetTask: 'R07'
         }
       ]
     })
     assert.equal(staleWrite.ok, false)
     assert.equal(staleWrite.writeViolations.length, 0)
     assert.equal(staleWrite.staleWriteExceptions.length, 1)
-    assert.equal(staleWrite.staleWriteExceptions[0].store, 'usePlayerStore')
+    assert.equal(staleWrite.staleWriteExceptions[0].store, 'usePanelStore')
     assert.equal(staleWrite.staleWriteExceptions[0].file, 'src/features/settings/Panel.tsx')
-    assert.equal(staleWrite.staleWriteExceptions[0].expression, 'usePlayerStore.setState({removed: true})')
+    assert.equal(staleWrite.staleWriteExceptions[0].expression, 'usePanelStore.setState({removed: true})')
     const writeReport = formatArchitectureGuardReport(staleWrite)
-    assert.match(writeReport, /stale-write:usePlayerStore/)
-    assert.ok(writeReport.includes('usePlayerStore.setState({removed: true})'))
+    assert.match(writeReport, /stale-write:usePanelStore/)
+    assert.ok(writeReport.includes('usePanelStore.setState({removed: true})'))
 
     const restored = await runGuards(root)
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
@@ -360,7 +364,7 @@ test('forward-referenced alias used inside a closure fails with exact location, 
     await writeFixtureFile(
       root,
       file,
-      `import {usePlayerStore as player} from '../player/playerStore'
+      `import {usePanelStore as player} from '../player/playerStore'
 
 const clear = () => target.setState({error: null})
 const target = player
@@ -371,14 +375,14 @@ clear()
     assert.equal(failed.ok, false)
     assert.equal(failed.writeViolations.length, 1, formatArchitectureGuardReport(failed))
     const [violation] = failed.writeViolations
-    assert.equal(violation.store, 'usePlayerStore')
+    assert.equal(violation.store, 'usePanelStore')
     assert.equal(violation.file, file)
     assert.equal(violation.line, 3)
     assert.equal(violation.column, 21)
     assert.equal(violation.expression, 'target.setState({error: null})')
     const report = formatArchitectureGuardReport(failed)
     assert.ok(report.includes(`${file}:3:21`), report)
-    assert.match(report, /usePlayerStore/)
+    assert.match(report, /usePanelStore/)
     await unlink(join(root, file))
     const restored = await runGuards(root)
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
@@ -392,7 +396,7 @@ test('multi-hop forward aliases and forward-referenced destructured setState fai
     await writeFixtureFile(
       root,
       aliasFile,
-      `import {usePlayerStore as player} from '../player/playerStore'
+      `import {usePanelStore as player} from '../player/playerStore'
 
 const reset = () => finalTarget.setState({error: null})
 const finalTarget = middle
@@ -404,7 +408,7 @@ reset()
     await writeFixtureFile(
       root,
       destructureFile,
-      `import {usePlayerStore as player} from '../player/playerStore'
+      `import {usePanelStore as player} from '../player/playerStore'
 
 const reset = () => write({error: null})
 const {setState: write} = target
@@ -418,8 +422,8 @@ reset()
     assert.deepEqual(
       failed.writeViolations.map(violation => ({store: violation.store, file: violation.file, line: violation.line, column: violation.column, expression: violation.expression})),
       [
-        {store: 'usePlayerStore', file: aliasFile, line: 3, column: 21, expression: 'finalTarget.setState({error: null})'},
-        {store: 'usePlayerStore', file: destructureFile, line: 3, column: 21, expression: 'write({error: null})'}
+        {store: 'usePanelStore', file: aliasFile, line: 3, column: 21, expression: 'finalTarget.setState({error: null})'},
+        {store: 'usePanelStore', file: destructureFile, line: 3, column: 21, expression: 'write({error: null})'}
       ]
     )
     const report = formatArchitectureGuardReport(failed)
@@ -438,7 +442,7 @@ test('lexically shadowed bindings from parameters, locals, destructuring, catch 
     await writeFixtureFile(
       root,
       file,
-      `import {usePlayerStore as player} from '../player/playerStore'
+      `import {usePanelStore as player} from '../player/playerStore'
 
 export function update(player: {setState: (value: {error: null}) => void}) {
   player.setState({error: null})
@@ -487,7 +491,7 @@ test('forward assignment to an uninitialized variable resolves aliases while non
     await writeFixtureFile(
       root,
       assignmentFile,
-      `import {usePlayerStore as player} from '../player/playerStore'
+      `import {usePanelStore as player} from '../player/playerStore'
 
 let target
 
@@ -500,7 +504,7 @@ clear()
     await writeFixtureFile(
       root,
       shadowFile,
-      `import {usePlayerStore as player, usePlayerStore as store} from '../player/playerStore'
+      `import {usePanelStore as player, usePanelStore as store} from '../player/playerStore'
 
 function destructuredShadow() {
   const {player} = store
@@ -512,7 +516,7 @@ function destructuredShadow() {
     assert.equal(failed.ok, false)
     assert.equal(failed.writeViolations.length, 1, formatArchitectureGuardReport(failed))
     const [violation] = failed.writeViolations
-    assert.equal(violation.store, 'usePlayerStore')
+    assert.equal(violation.store, 'usePanelStore')
     assert.equal(violation.file, assignmentFile)
     assert.equal(violation.line, 5)
     assert.equal(violation.column, 21)
@@ -567,5 +571,103 @@ test('comments and legal imports preserve the baseline exception while forbidden
     await writeFile(panelPath, original, 'utf8')
     const restored = await runGuards(root)
     assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+  })
+})
+
+test('exception metadata validation rejects invalid milestones, mismatched tasks and completed milestones', async () => {
+  const directionException = {
+    rule: 'domain-no-upper-or-shared',
+    from: 'src/domain/playbackQueue.ts',
+    to: 'src/shared/randomUuid.ts',
+    reason: 'scheduled migration',
+    targetMilestone: 'M3',
+    targetTask: 'R07'
+  }
+  assert.deepEqual(validateArchitectureExceptions({directionExceptions: [directionException], stateWriteExceptions: []}), [])
+
+  const missingReason = validateArchitectureExceptions({directionExceptions: [{...directionException, reason: '   '}], stateWriteExceptions: []})
+  assert.ok(
+    missingReason.some(violation => violation.code === 'missing-reason'),
+    JSON.stringify(missingReason)
+  )
+
+  const invalidMilestone = validateArchitectureExceptions({directionExceptions: [{...directionException, targetMilestone: 'M9'}], stateWriteExceptions: []})
+  assert.ok(
+    invalidMilestone.some(violation => violation.code === 'invalid-milestone' && violation.message.includes('M9')),
+    JSON.stringify(invalidMilestone)
+  )
+
+  const invalidTask = validateArchitectureExceptions({directionExceptions: [{...directionException, targetTask: 'R19'}], stateWriteExceptions: []})
+  assert.ok(
+    invalidTask.some(violation => violation.code === 'invalid-task' && violation.message.includes('R19')),
+    JSON.stringify(invalidTask)
+  )
+
+  const missingTask = validateArchitectureExceptions({directionExceptions: [{...directionException, targetTask: undefined}], stateWriteExceptions: []})
+  assert.ok(
+    missingTask.some(violation => violation.code === 'invalid-task'),
+    JSON.stringify(missingTask)
+  )
+
+  const mismatched = validateArchitectureExceptions({directionExceptions: [{...directionException, targetMilestone: 'M4', targetTask: 'R07'}], stateWriteExceptions: []})
+  assert.ok(
+    mismatched.some(violation => violation.code === 'task-milestone-mismatch' && violation.message.includes('R07') && violation.message.includes('M4')),
+    JSON.stringify(mismatched)
+  )
+
+  const completed = validateArchitectureExceptions({directionExceptions: [{...directionException, targetMilestone: 'M1', targetTask: 'R01'}], stateWriteExceptions: []})
+  assert.ok(
+    completed.some(violation => violation.code === 'completed-milestone' && violation.message.includes('M1')),
+    JSON.stringify(completed)
+  )
+
+  const completedOverride = validateArchitectureExceptions({directionExceptions: [{...directionException, targetMilestone: 'M3', targetTask: 'R07'}], stateWriteExceptions: []}, {completedMilestones: ['M1', 'M3']})
+  assert.ok(
+    completedOverride.some(violation => violation.code === 'completed-milestone' && violation.message.includes('M3')),
+    JSON.stringify(completedOverride)
+  )
+
+  const playerWrite = validateArchitectureExceptions({
+    directionExceptions: [],
+    stateWriteExceptions: [
+      {
+        store: 'usePlayerStore',
+        file: 'src/features/settings/Panel.tsx',
+        expression: 'usePlayerStore.setState({error: null})',
+        reason: 'fixture',
+        targetMilestone: 'M2',
+        targetTask: 'R04'
+      }
+    ]
+  })
+  assert.ok(
+    playerWrite.some(violation => violation.code === 'player-store-write' && violation.message.includes('usePlayerStore')),
+    JSON.stringify(playerWrite)
+  )
+
+  await withFixture(async root => {
+    const completedResult = await runGuards(root, {
+      directionExceptions: [],
+      stateWriteExceptions: [{...baselineExceptions.stateWriteExceptions[0], targetMilestone: 'M1', targetTask: 'R01'}]
+    })
+    assert.equal(completedResult.ok, false)
+    assert.equal(completedResult.writeViolations.length, 0)
+    assert.equal(completedResult.staleWriteExceptions.length, 0)
+    assert.ok(completedResult.exceptionMetadataViolations.some(violation => violation.code === 'completed-milestone'))
+    assert.equal(completedResult.summary.exceptionMetadataViolations, completedResult.exceptionMetadataViolations.length)
+    const completedReport = formatArchitectureGuardReport(completedResult)
+    assert.match(completedReport, /exception-metadata:completed-milestone/)
+    assert.match(completedReport, /completed milestone M1/)
+
+    const mismatchResult = await runGuards(root, {
+      directionExceptions: [],
+      stateWriteExceptions: [{...baselineExceptions.stateWriteExceptions[0], targetMilestone: 'M4', targetTask: 'R07'}]
+    })
+    assert.equal(mismatchResult.ok, false)
+    assert.equal(mismatchResult.writeViolations.length, 0)
+    assert.ok(mismatchResult.exceptionMetadataViolations.some(violation => violation.code === 'task-milestone-mismatch'))
+    const mismatchReport = formatArchitectureGuardReport(mismatchResult)
+    assert.match(mismatchReport, /exception-metadata:task-milestone-mismatch/)
+    assert.match(mismatchReport, /R07.*M4/)
   })
 })

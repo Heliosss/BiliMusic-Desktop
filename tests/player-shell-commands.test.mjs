@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
 import {build} from 'esbuild'
 import {checkExternalStateWrites} from '../scripts/architecture-guards.mjs'
 
@@ -254,6 +256,97 @@ test('read-only facade subscriptions observe state updates without exposing setS
     {queueOpen: true, previousQueueOpen: false, hasSetState: false},
     {queueOpen: false, previousQueueOpen: true, hasSetState: false}
   ])
+})
+
+test('readonly snapshots reject nested mutations without changing the store or notifying subscribers', () => {
+  const {store, shell} = setup()
+  const current = track('1')
+  store.setState({current, queue: [current], queueSource: {kind: 'playlist', id: 'p-1', title: 'list'}})
+  const snapshot = shell.getPlayerReadonlyState()
+  let notifications = 0
+  const unsubscribe = shell.subscribePlayerReadonly(() => {
+    notifications++
+  })
+  assert.throws(() => snapshot.queue.pop(), TypeError)
+  assert.throws(() => snapshot.queue.push(current), TypeError)
+  assert.throws(() => {
+    snapshot.current.title = 'changed'
+  }, TypeError)
+  assert.throws(() => {
+    snapshot.current.source.bvid = 'hack'
+  }, TypeError)
+  assert.throws(() => {
+    snapshot.queue[0].title = 'hack'
+  }, TypeError)
+  assert.throws(() => {
+    snapshot.queueSource.title = 'z'
+  }, TypeError)
+  assert.throws(() => {
+    snapshot.queue[0] = current
+  }, TypeError)
+  assert.equal(store.getState().queue.length, 1)
+  assert.equal(store.getState().current.title, '1')
+  assert.equal(store.getState().current.source.bvid, 'BVTEST00001')
+  assert.equal(store.getState().queueSource.title, 'list')
+  assert.equal(notifications, 0)
+  unsubscribe()
+
+  let observed
+  const unsubscribePayload = shell.subscribePlayerReadonly(state => {
+    observed = state
+  })
+  shell.openQueuePanel()
+  assert.equal(notifications, 0)
+  assert.throws(() => observed.queue.pop(), TypeError)
+  assert.throws(() => {
+    observed.current.title = 'changed'
+  }, TypeError)
+  assert.equal(store.getState().queue.length, 1)
+  assert.equal(store.getState().current.title, '1')
+  unsubscribePayload()
+
+  let selected
+  let selectedQueue
+  function Probe() {
+    selected = shell.usePlayerReadonly(state => state)
+    selectedQueue = shell.usePlayerReadonly(state => state.queue)
+    return null
+  }
+  renderToStaticMarkup(createElement(Probe))
+  assert.equal(Object.isFrozen(selected), true)
+  assert.throws(() => selectedQueue.pop(), TypeError)
+  assert.throws(() => selected.queue.push(current), TypeError)
+  assert.throws(() => {
+    selected.sleep.expired = true
+  }, TypeError)
+  assert.equal(store.getState().queue.length, 1)
+  assert.equal(store.getState().current.title, '1')
+  assert.equal(store.getState().sleep.expired, false)
+})
+
+test('readonly snapshots structurally share unchanged nested state without freezing store objects', () => {
+  const {store, shell} = setup()
+  const tracks = Array.from({length: 200}, (_, index) => track(String(index + 1)))
+  const originalTrack = tracks[0]
+  store.setState({queue: tracks, current: originalTrack})
+  const first = shell.getPlayerReadonlyState()
+  store.setState({progressSeconds: 12.5})
+  const second = shell.getPlayerReadonlyState()
+  assert.notStrictEqual(first, second)
+  assert.strictEqual(first.queue, second.queue)
+  assert.strictEqual(first.current, second.current)
+  assert.strictEqual(first.queue[0], second.queue[0])
+  assert.equal(first.queue.length, 200)
+  assert.equal(second.progressSeconds, 12.5)
+  assert.equal(Object.isFrozen(originalTrack), false)
+  assert.equal(Object.isFrozen(originalTrack.source), false)
+  assert.equal(Object.isFrozen(tracks), false)
+  assert.strictEqual(store.getState().queue, tracks)
+  assert.strictEqual(store.getState().current, originalTrack)
+  assert.throws(() => {
+    first.queue[0].title = 'changed'
+  }, TypeError)
+  assert.equal(store.getState().queue[0].title, '1')
 })
 
 test('no external source file writes directly to usePlayerStore state', async () => {

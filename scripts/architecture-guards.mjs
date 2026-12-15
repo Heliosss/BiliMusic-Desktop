@@ -592,6 +592,60 @@ function stateWriteExceptionsList(exceptions) {
   return Array.isArray(exceptions?.stateWriteExceptions) ? exceptions.stateWriteExceptions : []
 }
 
+const MILESTONE_TASKS = Object.freeze({
+  M1: Object.freeze(['R01', 'R02', 'R03']),
+  M2: Object.freeze(['R04', 'R05', 'R06']),
+  M3: Object.freeze(['R07', 'R08', 'R09', 'R10']),
+  M4: Object.freeze(['R11', 'R12', 'R13', 'R14']),
+  M5: Object.freeze(['R15', 'R16', 'R17', 'R18'])
+})
+const VALID_MILESTONES = Object.freeze(Object.keys(MILESTONE_TASKS))
+const VALID_TASKS = new Set(Object.values(MILESTONE_TASKS).flat())
+
+function exceptionLabel(kind, exception) {
+  if (kind === 'direction') return `${exception?.rule ?? ''}: ${exception?.from ?? ''} -> ${exception?.to ?? ''}`
+  return `${exception?.store ?? ''}: ${exception?.file ?? ''} ${normalizeExpression(String(exception?.expression ?? ''))}`
+}
+
+function exceptionViolation(base, code, message) {
+  return {...base, code, message}
+}
+
+function validateExceptionMetadata(kind, exception, completed) {
+  const label = exceptionLabel(kind, exception)
+  const reason = typeof exception?.reason === 'string' ? exception.reason.trim() : ''
+  const targetMilestone = typeof exception?.targetMilestone === 'string' ? exception.targetMilestone : ''
+  const targetTask = typeof exception?.targetTask === 'string' ? exception.targetTask : ''
+  const base = {kind, exception, label, reason, targetMilestone, targetTask}
+  const violations = []
+  if (!reason) {
+    violations.push(exceptionViolation(base, 'missing-reason', `Architecture exception (${kind}) ${label} must record a non-empty reason`))
+  }
+  const milestoneValid = VALID_MILESTONES.includes(targetMilestone)
+  if (!milestoneValid) {
+    violations.push(exceptionViolation(base, 'invalid-milestone', `Architecture exception (${kind}) ${label} has invalid targetMilestone "${targetMilestone}"; expected one of ${VALID_MILESTONES.join(', ')}`))
+  }
+  const taskValid = /^R\d{2}$/.test(targetTask) && VALID_TASKS.has(targetTask)
+  if (!taskValid) {
+    violations.push(exceptionViolation(base, 'invalid-task', `Architecture exception (${kind}) ${label} has invalid targetTask "${targetTask}"; expected R01–R18`))
+  } else if (milestoneValid && !MILESTONE_TASKS[targetMilestone].includes(targetTask)) {
+    violations.push(exceptionViolation(base, 'task-milestone-mismatch', `Architecture exception (${kind}) ${label} targets ${targetTask}, which does not belong to ${targetMilestone} (${MILESTONE_TASKS[targetMilestone].join(', ')})`))
+  }
+  if (milestoneValid && completed.has(targetMilestone)) {
+    violations.push(exceptionViolation(base, 'completed-milestone', `Architecture exception (${kind}) ${label} targets completed milestone ${targetMilestone}; migrate it or retarget a future milestone`))
+  }
+  if (kind === 'stateWrite' && exception?.store === 'usePlayerStore' && milestoneValid && targetMilestone !== 'M1') {
+    violations.push(exceptionViolation(base, 'player-store-write', `Architecture exception (stateWrite) ${label} must not leave external usePlayerStore writes in ${targetMilestone} or later; R04 removed them`))
+  }
+  return violations
+}
+
+export function validateArchitectureExceptions(exceptions = {}, {completedMilestones = ['M1']} = {}) {
+  const completed = new Set(completedMilestones)
+  const entries = [...directionExceptionsList(exceptions).map(exception => ({kind: 'direction', exception})), ...stateWriteExceptionsList(exceptions).map(exception => ({kind: 'stateWrite', exception}))]
+  return entries.flatMap(({kind, exception}) => validateExceptionMetadata(kind, exception, completed))
+}
+
 function bindingPropertyKey(element) {
   const keyNode = element.propertyName ?? element.name
   if (ts.isIdentifier(keyNode) || ts.isStringLiteral(keyNode) || ts.isNoSubstitutionTemplateLiteral(keyNode)) return keyNode.text
@@ -954,27 +1008,30 @@ function normalizeEntryPoints(entryPoints) {
   return Object.values(entryPoints)
 }
 
-export async function verifyArchitectureGuards({rootDir = process.cwd(), entryPoints, exceptions = {}} = {}) {
+export async function verifyArchitectureGuards({rootDir = process.cwd(), entryPoints, exceptions = {}, completedMilestones = ['M1']} = {}) {
   const absoluteRoot = resolve(rootDir)
   const entries = normalizeEntryPoints(entryPoints)
   const graph = await createRuntimeGraph(entries, absoluteRoot)
   const direction = checkForbiddenDirections(graph, exceptions)
   const cycleViolations = checkRuntimeCycles(graph)
   const writes = await checkExternalStateWrites(absoluteRoot, exceptions)
+  const exceptionMetadataViolations = validateArchitectureExceptions(exceptions, {completedMilestones})
   const result = {
-    ok: direction.violations.length === 0 && direction.staleExceptions.length === 0 && cycleViolations.length === 0 && writes.violations.length === 0 && writes.staleExceptions.length === 0,
+    ok: direction.violations.length === 0 && direction.staleExceptions.length === 0 && cycleViolations.length === 0 && writes.violations.length === 0 && writes.staleExceptions.length === 0 && exceptionMetadataViolations.length === 0,
     directionViolations: direction.violations,
     staleDirectionExceptions: direction.staleExceptions,
     cycleViolations,
     writeViolations: writes.violations,
     staleWriteExceptions: writes.staleExceptions,
+    exceptionMetadataViolations,
     summary: {
       directionViolations: direction.violations.length,
       staleDirectionExceptions: direction.staleExceptions.length,
       cycleViolations: cycleViolations.length,
       writeViolations: writes.violations.length,
       staleWriteExceptions: writes.staleExceptions.length,
-      totalViolations: direction.violations.length + direction.staleExceptions.length + cycleViolations.length + writes.violations.length + writes.staleExceptions.length
+      exceptionMetadataViolations: exceptionMetadataViolations.length,
+      totalViolations: direction.violations.length + direction.staleExceptions.length + cycleViolations.length + writes.violations.length + writes.staleExceptions.length + exceptionMetadataViolations.length
     }
   }
   return result
@@ -1009,6 +1066,9 @@ export function formatArchitectureGuardReport(result) {
   }
   for (const exception of result.staleWriteExceptions ?? []) {
     lines.push(formatGuardLine(`- [stale-write:${exception.store}] ${exception.file} ${exception.expression}`, exception.message))
+  }
+  for (const violation of result.exceptionMetadataViolations ?? []) {
+    lines.push(formatGuardLine(`- [exception-metadata:${violation.code}]`, violation.message))
   }
   return lines.join('\n')
 }

@@ -5,7 +5,7 @@ import {readdir, readFile} from 'node:fs/promises'
 import {dirname, join, relative, resolve} from 'node:path'
 import ts from 'typescript'
 import {buildRuntimeGraph} from '../scripts/architecture-baseline.mjs'
-import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles} from '../scripts/architecture-guards.mjs'
+import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, validateArchitectureExceptions} from '../scripts/architecture-guards.mjs'
 
 async function filesUnder(directory, extension) {
   const entries = await readdir(directory, {withFileTypes: true})
@@ -67,6 +67,22 @@ test('cross-module Zustand state writes stay within recorded exceptions', async 
   const {violations, staleExceptions} = await checkExternalStateWrites(process.cwd(), architectureExceptions)
   assert.equal(violations.length, 0, `Unapproved state writes:\n${violations.map(violation => violation.message).join('\n')}`)
   assert.equal(staleExceptions.length, 0, `Stale state write exceptions:\n${staleExceptions.map(exception => exception.message).join('\n')}`)
+})
+
+test('architecture exceptions follow issue 209 milestone and task ownership', () => {
+  const violations = validateArchitectureExceptions(architectureExceptions)
+  assert.deepEqual(violations, [], violations.map(violation => violation.message).join('\n'))
+  const counts = {M1: 0, M2: 0, M3: 0, M4: 0, M5: 0}
+  for (const exception of [...architectureExceptions.directionExceptions, ...architectureExceptions.stateWriteExceptions]) {
+    counts[exception.targetMilestone] += 1
+  }
+  assert.deepEqual(counts, {M1: 0, M2: 0, M3: 2, M4: 6, M5: 7})
+  assert.equal(architectureExceptions.directionExceptions.length, 2)
+  assert.equal(architectureExceptions.stateWriteExceptions.length, 13)
+  assert.equal(
+    architectureExceptions.stateWriteExceptions.some(exception => exception.store === 'usePlayerStore'),
+    false
+  )
 })
 
 test('executable plugins use the public SDK without importing application modules', async () => {

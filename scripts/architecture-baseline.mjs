@@ -284,7 +284,9 @@ function compatibilityEntries() {
       area: 'services',
       kind: 'compatibility-facade',
       reason: '保留旧命令转发与类型转导出，调用方分批迁移到领域模块后删除重复实现。',
-      targetMilestone: 'M5'
+      targetMilestone: 'M5',
+      ownerTask: 'R18',
+      removalCondition: '所有调用方迁移到领域模块且无受支持旧调用者后，删除转发与类型重导出。'
     },
     {
       id: 'local-queue-legacy-migration',
@@ -292,7 +294,9 @@ function compatibilityEntries() {
       area: 'player',
       kind: 'legacy-migration',
       reason: '首次迁移 resonance-player-v1 到本机 SQLite 队列表，保留 local_queue_legacy 原始快照供回退演练。',
-      targetMilestone: 'M2'
+      targetMilestone: 'M2',
+      ownerTask: 'R04',
+      removalCondition: '旧版回退演练完成，且不再需要从 resonance-player-v1 或 local_queue_legacy 快照恢复后移除。'
     },
     {
       id: 'player-legacy-storage-merge',
@@ -300,7 +304,9 @@ function compatibilityEntries() {
       area: 'player',
       kind: 'legacy-storage',
       reason: '旧队列字段 queueOrder、hiddenQueueTracks 与本地曲目仍由持久化合并逻辑兼容读取。',
-      targetMilestone: 'M2'
+      targetMilestone: 'M2',
+      ownerTask: 'R04',
+      removalCondition: '旧队列字段与本地曲目完成迁移，并确认无需继续兼容读取后移除。'
     },
     {
       id: 'local-queue-storage-legacy',
@@ -308,7 +314,9 @@ function compatibilityEntries() {
       area: 'storage',
       kind: 'legacy-storage',
       reason: '本机队列表保留旧快照读取与备份命令，旧版回退恢复流程仍依赖该兼容入口。',
-      targetMilestone: 'M2'
+      targetMilestone: 'M2',
+      ownerTask: 'R06',
+      removalCondition: '旧版回退恢复流程结束，且本地队列不再读取旧快照与备份命令后移除。'
     },
     {
       id: 'sync-v2-historical-upgrade',
@@ -316,7 +324,9 @@ function compatibilityEntries() {
       area: 'sync',
       kind: 'legacy-compat',
       reason: 'V1 首次导入、旧本地资料合并与历史库回退重放保持现有 V2 格式和合并规则。',
-      targetMilestone: 'M4'
+      targetMilestone: 'M4',
+      ownerTask: 'R14',
+      removalCondition: 'V1 首次导入与旧资料合并回退窗口结束，且确认不再需要历史库重放后移除。'
     },
     {
       id: 'sync-v2-legacy-cloud-transport',
@@ -324,7 +334,9 @@ function compatibilityEntries() {
       area: 'sync',
       kind: 'legacy-compat',
       reason: '未使用的旧云传输格式集中隔离，保留旧配置识别且不静默清除配置。',
-      targetMilestone: 'M4'
+      targetMilestone: 'M4',
+      ownerTask: 'R14',
+      removalCondition: '确认无旧云传输配置需要识别，且兼容窗口结束后移除。'
     },
     {
       id: 'plugin-declaration-v1',
@@ -332,7 +344,9 @@ function compatibilityEntries() {
       area: 'plugins',
       kind: 'legacy-format',
       reason: '旧目录声明 declaration/1 与执行包投影并行，兼容旧客户端目录解析。',
-      targetMilestone: 'M5'
+      targetMilestone: 'M5',
+      ownerTask: 'R17',
+      removalCondition: '旧客户端全部支持新目录声明，且 declaration/1 兼容投影不再需要后移除。'
     },
     {
       id: 'plugin-bmplugin-v1',
@@ -340,7 +354,9 @@ function compatibilityEntries() {
       area: 'plugins',
       kind: 'legacy-format',
       reason: 'bmplugin/1 清单与 minAppVersion 0.6.0 旧包继续参与兼容性与安装校验。',
-      targetMilestone: 'M5'
+      targetMilestone: 'M5',
+      ownerTask: 'R17',
+      removalCondition: '旧 bmplugin/1 包与 minAppVersion 0.6.0 兼容窗口结束，且不再需要安装校验后移除。'
     }
   ]
   return entries.sort((left, right) => compareText(left.id, right.id))
