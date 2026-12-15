@@ -556,7 +556,7 @@ pub fn run() {
             interface::downloads::android_download_destination,
             #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
             interface::downloads::mobile_export_download,
-            window_lifecycle::window_close_to_tray,
+            window_lifecycle::window_close_behavior,
             interface::downloads::downloads_list,
             interface::downloads::download_remove_many,
             interface::downloads::download_track_v2,
@@ -582,7 +582,7 @@ pub fn run() {
                 // whole application, including lyrics and the tray icon.
                 api.prevent_close();
                 let window = window.clone();
-                tauri::async_runtime::spawn(async move {
+                tauri::async_runtime::spawn_blocking(move || {
                     window_lifecycle::close_main(&window);
                 });
             }

@@ -286,7 +286,7 @@ export const commands = {
 	trayPlayerAction: (action: Action, options?: InvokeOptions) => __TAURI_INVOKE<null>("tray_player_action", { action }, options),
 	trayPlayerSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<TraySnapshot_Serialize>("tray_player_snapshot", undefined, options),
 	desktopMediaUpdate: (snapshot: MediaSnapshot_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_media_update", { snapshot }, options),
-	windowCloseToTray: (enabled: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("window_close_to_tray", { enabled }, options),
+	windowCloseBehavior: (behavior: WindowCloseBehavior | null, options?: InvokeOptions) => __TAURI_INVOKE<WindowCloseBehavior>("window_close_behavior", { behavior }, options),
 	globalShortcutsApply: (bindings: GlobalBinding[], enabled: boolean, suspended: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Registration>("global_shortcuts_apply", { bindings, enabled, suspended }, options),
 	globalShortcutsShow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("global_shortcuts_show", undefined, options),
 	contentVisibility: (options?: InvokeOptions) => __TAURI_INVOKE<Value>("content_visibility", undefined, options),
@@ -3518,3 +3518,5 @@ export type ViewLayout_Serialize = {
 	focus: boolean,
 	motion: PageMotion | null,
 };
+
+export type WindowCloseBehavior = "ask" | "tray" | "exit";

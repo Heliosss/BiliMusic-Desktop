@@ -259,7 +259,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::tray_player::tray_player_action,
             crate::tray_player::tray_player_snapshot,
             crate::desktop_media::desktop_media_update,
-            crate::window_lifecycle::window_close_to_tray,
+            crate::window_lifecycle::window_close_behavior,
             crate::global_shortcuts::global_shortcuts_apply,
             crate::global_shortcuts::global_shortcuts_show,
             crate::interface::visibility::content_visibility,
