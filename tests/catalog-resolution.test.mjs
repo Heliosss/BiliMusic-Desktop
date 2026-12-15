@@ -4,6 +4,7 @@ import {setImmediate} from 'node:timers/promises'
 import {createRequire} from 'node:module'
 import {build} from 'esbuild'
 import {createSeqId} from './fixtures/m3-list-playback-samples.mjs'
+import {createFixedResponseAdapter} from './fixtures/fixed-response-adapter.mjs'
 
 const sharedMocks = {
   visibility: `import {create} from 'zustand'; export const useContentVisibility=create(()=>({session:'test-session',rules:[]})); export const ensureVisibility=async()=>{};`,
@@ -183,8 +184,12 @@ function setupGlobals() {
   return {audio, listeners}
 }
 
-function setupDesktop() {
+function setupDesktop(ipc) {
   const {audio, listeners} = setupGlobals()
+  if (ipc) {
+    window.location = {search: ''}
+    window.__TAURI_INTERNALS__ = ipc
+  }
   const module = evaluate(storeBuild)
   return {module, store: module.usePlayerStore, audio, listeners}
 }
@@ -268,7 +273,7 @@ async function runMixed(kind) {
             return resolveById[item.sourceEntryId]
           }
         })
-      : active.createFixedResponseAdapter({
+      : createFixedResponseAdapter({
           tracksByRef,
           detailsById,
           resolveById,
@@ -339,7 +344,7 @@ test('an existing track reference reads directly without resolving or searching'
               return search()
             }
           })
-        : module.createFixedResponseAdapter({
+        : createFixedResponseAdapter({
             tracksByRef: {'ref-1': refTrack},
             onReadTrack: ref => readCalls.push(ref),
             onDetails: () => {
@@ -487,10 +492,24 @@ test('pending entries keep order, resolve current first, and prefetch only the u
   await engine.select(built.queue.current)
   await setImmediate()
   await setImmediate()
-  assert.deepEqual(calls, ['pending-0', 'pending-2', 'pending-3'])
+  assert.deepEqual(calls, ['pending-0', 'pending-2'])
   assert.deepEqual(played, [pendingTracks['pending-0'].id])
   assert.equal(engine.queue.entries[0].bindingVersion, 1)
   assert.equal(engine.queue.entries[1].bindingVersion, 0)
+  assert.equal(engine.queue.entries[2].bindingVersion, 1)
+  assert.equal(engine.queue.entries[3].bindingVersion, 0)
+  assert.equal(engine.queue.entries[4].bindingVersion, 0)
+  assert.equal(engine.queue.entries[5].bindingVersion, 0)
+
+  await engine.advance(1, true)
+  await setImmediate()
+  await setImmediate()
+  assert.deepEqual(calls, ['pending-0', 'pending-2', 'pending-3'])
+  assert.deepEqual(played, [pendingTracks['pending-0'].id, ready.id])
+  assert.equal(engine.queue.entries[0].bindingVersion, 1)
+  assert.equal(engine.queue.entries[1].bindingVersion, 0)
+  assert.equal(engine.queue.entries[2].bindingVersion, 1)
+  assert.equal(engine.queue.entries[3].bindingVersion, 1)
   assert.equal(engine.queue.entries[4].bindingVersion, 0)
   assert.equal(engine.queue.entries[5].bindingVersion, 0)
 
@@ -534,6 +553,80 @@ test('pending entries keep order, resolve current first, and prefetch only the u
   assert.equal(store.getState().current, null)
   assert.equal(store.getState().status, 'paused')
   assert.equal(audio.length, 0)
+})
+
+test('prefetch window stays bounded for manual bindings, repeat-one, shuffle, play-next and queue edits', async () => {
+  const trackFor = sourceEntryId => storeTrack(`bilibili:${sourceEntryId}:1`, sourceEntryId, 1)
+  const pending = sourceEntryId => ({sourceEntryId, content: {sourceEntryId, title: sourceEntryId}})
+  const ready = sourceEntryId => ({sourceEntryId, track: trackFor(sourceEntryId)})
+  const settle = async () => {
+    await setImmediate()
+    await setImmediate()
+  }
+  function harness(entries, options = {}) {
+    const calls = []
+    const adapter = module.createBuiltInCatalogAdapter({
+      details: async () => {
+        throw new Error('pending entries already carry content')
+      },
+      resolve: async item => {
+        calls.push(item.sourceEntryId)
+        return trackFor(item.sourceEntryId)
+      }
+    })
+    const built = module.admitCatalogSnapshot({
+      entries,
+      sourceId: 'catalog',
+      adapter,
+      nextId: options.nextId ?? createSeqId('bounded')
+    })
+    assert.ok(built)
+    const queue = options.mutateQueue ? options.mutateQueue(built.queue) : built.queue
+    const {engine, state, played} = createEngine()
+    state.repeatMode = options.repeatMode ?? 'off'
+    state.shuffled = options.shuffled ?? false
+    if (options.shuffleState) state.shuffleState = options.shuffleState
+    engine.admit(queue, {sourceId: 'catalog', source: adapter})
+    return {engine, state, played, calls, queue}
+  }
+
+  const manualTrack = trackFor('manual')
+  const manual = harness([pending('p0'), {sourceEntryId: 'manual', track: manualTrack, manual: true, bindingVersion: 2}, pending('p2'), pending('p3'), pending('p4')])
+  await manual.engine.select(manual.queue.current)
+  await settle()
+  assert.deepEqual(manual.calls, ['p0', 'p2'])
+  assert.equal(manual.engine.queue.entries[1].manual, true)
+  assert.equal(manual.engine.queue.entries[1].bindingVersion, 2)
+
+  const repeatOne = harness([pending('p0'), pending('p1'), pending('p2'), pending('p3')], {repeatMode: 'one'})
+  await repeatOne.engine.select(repeatOne.queue.current)
+  await settle()
+  assert.deepEqual(repeatOne.calls, ['p0'])
+  repeatOne.state.repeatMode = 'all'
+  repeatOne.engine.schedule()
+  await settle()
+  assert.deepEqual(repeatOne.calls, ['p0', 'p1', 'p2'])
+
+  const shuffleState = {version: 1, remaining: ['shuffle-3', 'shuffle-2', 'shuffle-5', 'shuffle-4'], played: ['shuffle-1'], history: ['shuffle-1'], cursor: 0}
+  const shuffled = harness([pending('p0'), pending('p1'), ready('r2'), pending('p3'), pending('p4')], {shuffled: true, shuffleState, nextId: createSeqId('shuffle')})
+  await shuffled.engine.select(shuffled.queue.current)
+  await settle()
+  assert.deepEqual(shuffled.calls, ['p0', 'p1'])
+
+  const requested = harness([pending('p0'), pending('p1'), pending('p2'), ready('r3')], {
+    mutateQueue: queue => ({...queue, requested: [queue.entries[3].queueEntryId, queue.entries[2].queueEntryId]})
+  })
+  await requested.engine.select(requested.queue.current)
+  await settle()
+  assert.deepEqual(requested.calls, ['p0', 'p2'])
+
+  const edited = harness([pending('p0'), ready('r1'), pending('p2'), pending('p3'), pending('p4')])
+  await edited.engine.select(edited.queue.current)
+  await settle()
+  assert.deepEqual(edited.calls, ['p0', 'p2'])
+  edited.engine.change({kind: 'move', id: edited.queue.entries[4].queueEntryId, where: 'next'})
+  await settle()
+  assert.deepEqual(edited.calls, ['p0', 'p2', 'p4'])
 })
 
 test('built-in playlist and collection playback dispatch no extension work when extensions are disabled', async t => {
@@ -594,4 +687,103 @@ test('built-in playlist and collection playback dispatch no extension work when 
   assert.equal(globalThis.hostFixture.workers, 0)
   assert.ok(audio.length > 0)
   assert.ok(listeners.size > 0)
+})
+
+function reviewJournal(t) {
+  const prior = globalThis.isTauri
+  t.after(() => {
+    if (prior === undefined) delete globalThis.isTauri
+    else globalThis.isTauri = prior
+  })
+  globalThis.isTauri = true
+  const db = {session: 'review'}
+  const resolved = []
+  async function invoke(cmd, input) {
+    if (cmd === 'playback_queue_read') return structuredClone(db)
+    if (cmd === 'playback_queue_commit') {
+      if (input.change.document) db.document = structuredClone(input.change.document)
+      db.checkpoint = structuredClone(input.change.checkpoint)
+      return 'stamp'
+    }
+    if (cmd === 'playback_queue_resolve') {
+      resolved.push(input.target.entryId)
+      throw Error('No active plugin for this built-in catalog')
+    }
+  }
+  return {invoke, resolved}
+}
+test('R08: built-in pending rows still use the built-in adapter in the main Tauri window', async t => {
+  const ipc = reviewJournal(t)
+  const {store, module} = setupDesktop(ipc)
+  await setImmediate()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    reads = []
+  const adapter = module.createBuiltInCatalogAdapter({
+    resolve: async row => {
+      reads.push(row.sourceEntryId)
+      return a
+    }
+  })
+  const entries = [{sourceEntryId: 'p', content: {sourceEntryId: 'p', title: 'P', playback: {kind: 'match', title: 'P', artists: ['P']}}}]
+  await store.getState().admitCatalogPlayback({entries, sourceId: 'catalog', adapter})
+  await setImmediate()
+  assert.deepEqual({reads, nativeResolves: ipc.resolved.length, current: store.getState().current?.id}, {reads: ['p'], nativeResolves: 0, current: a.id})
+})
+test('R08: replacing the queue must not transfer the current playback position on reload', async t => {
+  const ipc = reviewJournal(t)
+  const {store} = setupDesktop(ipc)
+  await setImmediate()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    b = storeTrack('bilibili:BVB:2', 'BVB', 2)
+  await store.getState().play(a, 36)
+  const entries = [b, a, b].map(track => ({sourceEntryId: track.id, track}))
+  await store.getState().admitCatalogPlayback({entries, mode: 'replace-queue'})
+  assert.equal(store.getState().current?.id, a.id)
+  window.dispatchEvent(new Event('pagehide'))
+  await setImmediate()
+  const restored = setupDesktop(ipc)
+  await setImmediate()
+  assert.deepEqual([restored.store.getState().current?.id, restored.store.getState().progressSeconds], [a.id, 36])
+})
+test('R08: replacing the queue with an unrelated list keeps the detached playback checkpoint', async t => {
+  const ipc = reviewJournal(t)
+  const {store} = setupDesktop(ipc)
+  await setImmediate()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    b = storeTrack('bilibili:BVB:2', 'BVB', 2),
+    c = storeTrack('bilibili:BVC:3', 'BVC', 3)
+  await store.getState().play(a, 36)
+  const entries = [b, c, b].map(track => ({sourceEntryId: track.id, track}))
+  await store.getState().admitCatalogPlayback({entries, mode: 'replace-queue'})
+  assert.deepEqual(
+    store.getState().occurrences.entries.map(row => row.track?.id),
+    [b.id, c.id, b.id]
+  )
+  assert.equal(store.getState().occurrences.current, undefined)
+  assert.equal(store.getState().current?.id, a.id)
+  window.dispatchEvent(new Event('pagehide'))
+  await setImmediate()
+  const restored = setupDesktop(ipc)
+  await setImmediate()
+  assert.deepEqual([restored.store.getState().current?.id, restored.store.getState().progressSeconds], [a.id, 36])
+})
+test('R08: admitCatalogPlayback discards a stale intent when a later play wins', async () => {
+  const {store} = setupDesktop()
+  const a = storeTrack('bilibili:BVA:1', 'BVA', 1),
+    b = storeTrack('bilibili:BVB:2', 'BVB', 2)
+  let resolves = 0
+  const adapter = module.createBuiltInCatalogAdapter({
+    resolve: async () => {
+      resolves += 1
+      return a
+    }
+  })
+  const entries = [{sourceEntryId: 'a', content: {sourceEntryId: 'a', title: 'A', playback: {kind: 'match', title: 'A', artists: ['A']}}}]
+  const pending = store.getState().admitCatalogPlayback({entries, sourceId: 'catalog', adapter})
+  const later = store.getState().play(b, 12)
+  assert.equal(await pending, null)
+  await later
+  assert.equal(resolves, 0)
+  assert.equal(store.getState().current?.id, b.id)
+  assert.equal(store.getState().occurrences, undefined)
 })

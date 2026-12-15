@@ -794,6 +794,10 @@ function replaceQueueCurrent(queue: EntryQueue, activeTrack: Track | null, activ
   return queue.entries.find(row => row.track?.id === activeTrack.id && !row.hidden)?.queueEntryId
 }
 
+function installCatalogQueue(queue: EntryQueue, mode: ListPlaybackModeValue, active: PlayerState): EntryQueue {
+  return mode === 'replace-queue' ? {...queue, current: replaceQueueCurrent(queue, active.current, active.occurrences?.current)} : queue
+}
+
 function explicitlyHiddenEntries(input: ListPlaybackInput) {
   const hidden = new Set<number>()
   input.entries.forEach((entry, index) => {
@@ -1179,15 +1183,19 @@ export const usePlayerStore = create<PlayerState>()(
       },
       admitCatalogPlayback: async input => {
         const mode = input.mode ?? 'play'
-        if (!(await listPlaybackReady(mode))) return null
+        const initial = capturePlaybackIntent()
+        if (!(await listPlaybackReady(mode, initial))) return null
+        if (!playbackIntentStillValid(initial, mode === 'play')) return null
         const origins = (track: Track) => listVisibilityOrigins(track, input.source)
         const rules = useContentVisibility.getState().rules
         const localParts = listPlaybackLocalParts(input, useOfflinePlayback.getState().offline, origins, rules)
         const built = admitCatalogSnapshot({...input, mode, allowed: listPlaybackAllowed(input, origins, rules, localParts), localParts})
         if (!built) return null
+        const active = get()
         const readyAll = built.queue.entries.flatMap(row => (row.track ? [row.track] : []))
         const queueOrigins = Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))
-        entryPlayer.admit(built.queue, {
+        const installedQueue = installCatalogQueue(built.queue, mode, active)
+        entryPlayer.admit(installedQueue, {
           queueSource: input.source && {...input.source},
           sourceId: input.sourceId,
           source: input.adapter
