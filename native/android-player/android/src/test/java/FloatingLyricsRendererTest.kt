@@ -38,11 +38,13 @@ class FloatingLyricsRendererTest {
         val layout = CenteredLyricLayout()
         var measurements = 0
 
-        fun rows(width: Float, size: Float) =
-            layout.rows(width, size) {
-                measurements++
-                FloatingLyricsFlow.pack(listOf(size, size), width, 10f)
-            }
+        fun rows(
+            width: Float,
+            size: Float,
+        ) = layout.rows(width, size) {
+            measurements++
+            FloatingLyricsFlow.pack(listOf(size, size), width, 10f)
+        }
 
         repeat(30) { assertEquals(1, rows(100f, 40f).size) }
         assertEquals(1, measurements)
