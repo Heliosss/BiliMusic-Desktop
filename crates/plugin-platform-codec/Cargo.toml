@@ -1,0 +1,26 @@
+[package]
+name = "plugin-platform-codec"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Pure Rust UTF-8 and Base64 codec primitives for the BiliMusic plugin platform"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = []
+specta = ["dep:specta", "dep:serde"]
+specta-export = ["specta", "specta/function", "dep:specta-typescript", "dep:specta-serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+specta-serde = { version = "=0.0.15", optional = true }
+specta-typescript = { version = "=0.0.15", optional = true }
+
+[[bin]]
+name = "export-codec-types"
+path = "src/bin/export_types.rs"
+required-features = ["specta-export"]
