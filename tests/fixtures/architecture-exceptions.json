@@ -1,14 +1,6 @@
 {
   "directionExceptions": [
     {
-      "rule": "domain-no-upper-or-shared",
-      "from": "src/domain/playbackQueue.ts",
-      "to": "src/shared/randomUuid.ts",
-      "reason": "队列标识生成复用共享 UUID 工具，待领域层内置标识生成后移除对共享层的依赖。",
-      "targetMilestone": "M3",
-      "targetTask": "R07"
-    },
-    {
       "rule": "large-screen-no-app",
       "from": "src/large-screen/main.tsx",
       "to": "src/app/mainWindowRuntime.ts",
