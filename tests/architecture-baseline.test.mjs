@@ -103,7 +103,7 @@ test('architecture baseline records stable graph, assembly and writer facts', as
       assert.ok(graph.files.includes(edge.from), `${name} edge source in files: ${edge.from}`)
       assert.ok(graph.files.includes(edge.to), `${name} edge target in files: ${edge.to}`)
     }
-    assert.equal(graph.summary.settingsToLargeScreenEdges, 5)
+    assert.equal(graph.summary.settingsToLargeScreenEdges, 0)
     const startup = new Set(assembly.startupRequired)
     const onDemand = new Set(assembly.onDemand)
     for (const file of startup) assert.ok(!onDemand.has(file), `${name} startup and on-demand are disjoint`)
