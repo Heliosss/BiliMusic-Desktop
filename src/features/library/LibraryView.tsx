@@ -354,6 +354,7 @@ export function LibraryView({
             {(source, index, measure) => {
               const track = favoriteOverrides[source.id] === undefined ? source : {...source, liked: favoriteOverrides[source.id]}
               const unavailable = offlineUnavailable(track, offline)
+              const playTrack = unavailable ? undefined : playbackClick(() => void play(sortedTracks, track.id, playlistSource))
               const entry = imported.byTrack.get(track.id)
               const originalSong = track.titleOverridden ? undefined : entry?.song
               const rowActions = {
@@ -401,7 +402,7 @@ export function LibraryView({
                     aria-current={currentId === track.id ? 'true' : undefined}
                     aria-disabled={(!selection.selecting && unavailable) || undefined}
                     tabIndex={selection.selecting || unavailable ? undefined : 0}
-                    onClick={selection.selecting ? () => selection.toggle(track.id) : unavailable ? undefined : playbackClick(() => void play(sortedTracks, track.id, playlistSource))}
+                    onClick={selection.selecting ? () => selection.toggle(track.id) : playTrack}
                     onKeyDown={event => {
                       if (!unavailable && !selection.selecting && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault()

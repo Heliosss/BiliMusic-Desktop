@@ -1,0 +1,5 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "修复音乐库点击、合集播放文案和 Windows 关闭设置引入的静态检查告警。"
+}

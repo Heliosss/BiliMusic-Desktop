@@ -27,14 +27,15 @@ export function WindowCloseSettings() {
     }).catch(e => {
       if (current) setError(commandErrorMessage(e))
     })
-    void commands
-      .windowCloseBehavior(null)
-      .then(value => {
+    const loadBehavior = async () => {
+      try {
+        const value = await commands.windowCloseBehavior(null)
         if (current && !changed) setBehavior(value)
-      })
-      .catch(e => {
+      } catch (e) {
         if (current) setError(commandErrorMessage(e))
-      })
+      }
+    }
+    void loadBehavior()
     return () => {
       current = false
       void subscription.then(unlisten => unlisten?.())
