@@ -22,6 +22,8 @@ mod projection;
 pub mod protocol_v2;
 pub mod publication;
 mod recovery;
+#[cfg(test)]
+mod recovery_scenarios;
 pub(crate) mod repair;
 pub(crate) mod request_budget;
 mod scheduler;
@@ -174,6 +176,157 @@ fn active(db: &Database, uid: &str) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+fn check_cloud_session(
+    db: &Database,
+    c: &rusqlite::Connection,
+    uid: &str,
+    expected_session: &str,
+) -> Result<(), String> {
+    active(db, uid)?;
+    if crate::infrastructure::database::account_session(c).map_err(|e| e.to_string())?
+        != expected_session
+    {
+        return Err("同步账号会话已变更".into());
+    }
+    Ok(())
+}
+fn disable_cloud_on_auth_error_if_session(
+    db: &Database,
+    cfg: &Config,
+    session: &str,
+) -> Result<(), String> {
+    let c = db.0.lock().map_err(|_| "数据库正忙")?;
+    check_cloud_session(db, &c, &cfg.uid, session)?;
+    let mut disabled = cfg.clone();
+    disabled.enabled = false;
+    c.execute(
+        "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
+        [serde_json::to_string(&disabled).map_err(|e| e.to_string())?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+fn write_cloud_backup_if_session(
+    db: &Database,
+    cfg: &Config,
+    session: &str,
+    backup: &Snapshot,
+) -> Result<(), String> {
+    let c = db.0.lock().map_err(|_| "数据库正忙")?;
+    check_cloud_session(db, &c, &cfg.uid, session)?;
+    c.execute(
+        "INSERT INTO sync_info(key,value) VALUES('backup',?1) ON CONFLICT(key) DO NOTHING",
+        [serde_json::to_string(backup).map_err(|e| e.to_string())?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+struct CloudCommit<'a> {
+    remote: &'a cloud_transport::Remote,
+    merged: &'a Snapshot,
+    initial_with_full_bias: &'a Snapshot,
+    history_deletions: &'a history_delete::Deletions,
+}
+fn apply_cloud_sync_commit(
+    db: &Database,
+    cfg: &Config,
+    session: &str,
+    target: &str,
+    commit: CloudCommit<'_>,
+) -> Result<bool, String> {
+    let c = db.0.lock().map_err(|_| "数据库正忙")?;
+    check_cloud_session(db, &c, &cfg.uid, session)?;
+    let remote = commit.remote;
+    let merged = commit.merged;
+    let initial_with_full_bias = commit.initial_with_full_bias;
+    let history_deletions = commit.history_deletions;
+    let mut current = storage::export(&c, &cfg.uid, cfg.history)?;
+    let local_linked = current.linked_folders();
+    current.omit_linked_folders();
+    current.omit_followed_season_progress();
+    if remote.legacy_cloud {
+        current.use_legacy_cloud_format();
+    }
+    if !remote.track_positions {
+        current.omit_track_positions();
+    }
+    let local_scopes: Vec<_> = current
+        .records
+        .iter()
+        .filter(|(_, r)| r.kind == "collectionFolder")
+        .filter_map(|(k, r)| r.fields.get("scope").map(|v| (k.clone(), v.clone())))
+        .collect();
+    if !remote.creator_groups {
+        current.omit_folder_scopes();
+    }
+    let local_creators: Vec<_> = current
+        .records
+        .iter()
+        .filter(|(_, r)| {
+            (r.kind == "collection" && text(r, "bvid").starts_with("up:"))
+                || (r.kind == "collectionProgress" && text(r, "reference").starts_with("up:"))
+        })
+        .map(|(k, r)| (k.clone(), r.clone()))
+        .collect();
+    if !remote.creators {
+        current.omit_creators();
+    }
+    // Rebase edits made while network IO was in flight. Never overwrite a new local edit.
+    let mut merged_for_device = merged.clone();
+    if !remote.wide_lyric_bias || !remote.lyric_bias_source {
+        cloud_transport::restore_local_lyric_bias(
+            &mut merged_for_device,
+            initial_with_full_bias,
+            remote.wide_lyric_bias,
+            remote.lyric_bias_source,
+        );
+    }
+    let mut local_baseline = initial_with_full_bias.clone();
+    if cfg.history {
+        history_delete::merge_cloud_history(
+            &mut local_baseline,
+            &mut current,
+            &mut merged_for_device,
+            &history_delete::Deletions::new(),
+            remote.legacy_cloud,
+        );
+    }
+    let (mut final_local, post_conflicts) =
+        merge(&local_baseline, &current, &merged_for_device, Some("local"));
+    final_local.records.extend(local_linked.records);
+    if !remote.creators {
+        final_local.records.extend(local_creators);
+    }
+    if !remote.creator_groups {
+        for (k, scope) in local_scopes {
+            if let Some(r) = final_local.records.get_mut(&k) {
+                r.fields.insert("scope".into(), scope);
+            }
+        }
+    }
+    final_local.compact(true);
+    let inferred = final_local.restore_missing_tracks();
+    if !post_conflicts.is_empty() {
+        return Err("同步期间本机数据发生冲突，已保留本机修改，请再次同步".into());
+    }
+    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+    storage::apply_with_inferred_tracks(&c, &final_local, cfg.history, &inferred)?;
+    if !history_deletions.is_empty() {
+        history_delete::clear(&c, target)?;
+    }
+    c.execute("INSERT INTO sync_target_base(target,json) VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET json=excluded.json",params![target,serde_json::to_string(merged).unwrap()]).map_err(|e|e.to_string())?;
+    c.execute("INSERT INTO sync_info(key,value) VALUES(?1,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[format!("last_success:{target}")]).map_err(|e|e.to_string())?;
+    c.execute("INSERT INTO sync_info(key,value) VALUES('active_target',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[target]).map_err(|e|e.to_string())?;
+    let mut saved = cfg.clone();
+    saved.initialized = true;
+    c.execute(
+        "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
+        [serde_json::to_string(&saved).map_err(|e| e.to_string())?],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(initial_with_full_bias != &final_local)
 }
 fn secret(
     app: &AppHandle,
@@ -585,7 +738,7 @@ async fn sync_now_inner(
     automatic: Option<bool>,
 ) -> Result<Outcome, String> {
     let _gate = state.gate.lock().await;
-    let mut cfg = config(&database)?;
+    let cfg = config(&database)?;
     if !cfg.enabled {
         return Err("云同步已关闭".into());
     }
@@ -615,8 +768,10 @@ async fn sync_now_inner(
     if cfg.provider != "cloud" {
         return Err("未知的同步服务".into());
     }
-    let (initial, base, history_deletions) = {
+    let (initial, base, history_deletions, session) = {
         let c = database.0.lock().map_err(|_| "数据库正忙")?;
+        let session =
+            crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?;
         storage::bind_cloud_baseline(&c, &target)?;
         let current = storage::export(&c, &cfg.uid, cfg.history)?;
         let base = c
@@ -635,7 +790,7 @@ async fn sync_now_inner(
         } else {
             Default::default()
         };
-        (current, base, history_deletions)
+        (current, base, history_deletions, session)
     };
     for _ in 0..3 {
         let response = tokio::select! {
@@ -646,8 +801,7 @@ async fn sync_now_inner(
             Ok(r) => r,
             Err(e) => {
                 if e.contains("授权失效") {
-                    cfg.enabled = false;
-                    save(&database, &cfg)?;
+                    disable_cloud_on_auth_error_if_session(&database, &cfg, &session)?;
                 }
                 return Err(e);
             }
@@ -721,14 +875,7 @@ async fn sync_now_inner(
             });
         }
         // A consistent copy is made before the first upload/merge, never from credentials.
-        {
-            let c = database.0.lock().map_err(|_| "数据库正忙")?;
-            c.execute(
-                "INSERT INTO sync_info(key,value) VALUES('backup',?1) ON CONFLICT(key) DO NOTHING",
-                [serde_json::to_string(&initial_with_full_bias).unwrap()],
-            )
-            .map_err(|e| e.to_string())?;
-        }
+        write_cloud_backup_if_session(&database, &cfg, &session, &initial_with_full_bias)?;
         if merged != remote.snapshot || remote.version.is_none() {
             let written = tokio::select! {
                 _ = cancellation.cancelled() => return Err("同步已取消".into()),
@@ -742,91 +889,18 @@ async fn sync_now_inner(
         if cancellation.is_cancelled() {
             return Err("同步已取消".into());
         }
-        let changed = {
-            let c = database.0.lock().map_err(|_| "数据库正忙")?;
-            let mut current = storage::export(&c, &cfg.uid, cfg.history)?;
-            let local_linked = current.linked_folders();
-            current.omit_linked_folders();
-            current.omit_followed_season_progress();
-            if remote.legacy_cloud {
-                current.use_legacy_cloud_format();
-            }
-            if !remote.track_positions {
-                current.omit_track_positions();
-            }
-            let local_scopes: Vec<_> = current
-                .records
-                .iter()
-                .filter(|(_, r)| r.kind == "collectionFolder")
-                .filter_map(|(k, r)| r.fields.get("scope").map(|v| (k.clone(), v.clone())))
-                .collect();
-            if !remote.creator_groups {
-                current.omit_folder_scopes();
-            }
-            let local_creators: Vec<_> = current
-                .records
-                .iter()
-                .filter(|(_, r)| {
-                    (r.kind == "collection" && text(r, "bvid").starts_with("up:"))
-                        || (r.kind == "collectionProgress"
-                            && text(r, "reference").starts_with("up:"))
-                })
-                .map(|(k, r)| (k.clone(), r.clone()))
-                .collect();
-            if !remote.creators {
-                current.omit_creators();
-            }
-            // Rebase edits made while network IO was in flight. Never overwrite a new local edit.
-            let mut merged_for_device = merged.clone();
-            if !remote.wide_lyric_bias || !remote.lyric_bias_source {
-                cloud_transport::restore_local_lyric_bias(
-                    &mut merged_for_device,
-                    &initial_with_full_bias,
-                    remote.wide_lyric_bias,
-                    remote.lyric_bias_source,
-                );
-            }
-            let mut local_baseline = initial_with_full_bias.clone();
-            if cfg.history {
-                history_delete::merge_cloud_history(
-                    &mut local_baseline,
-                    &mut current,
-                    &mut merged_for_device,
-                    &history_delete::Deletions::new(),
-                    remote.legacy_cloud,
-                );
-            }
-            let (mut final_local, post_conflicts) =
-                merge(&local_baseline, &current, &merged_for_device, Some("local"));
-            final_local.records.extend(local_linked.records);
-            if !remote.creators {
-                final_local.records.extend(local_creators);
-            }
-            if !remote.creator_groups {
-                for (k, scope) in local_scopes {
-                    if let Some(r) = final_local.records.get_mut(&k) {
-                        r.fields.insert("scope".into(), scope);
-                    }
-                }
-            }
-            final_local.compact(true);
-            let inferred = final_local.restore_missing_tracks();
-            if !post_conflicts.is_empty() {
-                return Err("同步期间本机数据发生冲突，已保留本机修改，请再次同步".into());
-            }
-            let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-            storage::apply_with_inferred_tracks(&c, &final_local, cfg.history, &inferred)?;
-            if !history_deletions.is_empty() {
-                history_delete::clear(&c, &target)?;
-            }
-            c.execute("INSERT INTO sync_target_base(target,json) VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET json=excluded.json",params![target,serde_json::to_string(&merged).unwrap()]).map_err(|e|e.to_string())?;
-            c.execute("INSERT INTO sync_info(key,value) VALUES(?1,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[format!("last_success:{target}")]).map_err(|e|e.to_string())?;
-            c.execute("INSERT INTO sync_info(key,value) VALUES('active_target',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[&target]).map_err(|e|e.to_string())?;
-            tx.commit().map_err(|e| e.to_string())?;
-            initial_with_full_bias != final_local
-        };
-        cfg.initialized = true;
-        save(&database, &cfg)?;
+        let changed = apply_cloud_sync_commit(
+            &database,
+            &cfg,
+            &session,
+            &target,
+            CloudCommit {
+                remote: &remote,
+                merged: &merged,
+                initial_with_full_bias: &initial_with_full_bias,
+                history_deletions: &history_deletions,
+            },
+        )?;
         return Ok(Outcome {
             skipped: false,
             conflicts: vec![],
@@ -951,18 +1025,29 @@ pub async fn sync_delete_cloud(
     let credentials: transport::Secret =
         serde_json::from_str(&secret(&app, &cfg, None, false)?.ok_or("请先连接BiliMusic云")?)
             .map_err(|_| "凭据无效")?;
+    let session = {
+        let c = database.0.lock().map_err(|_| "数据库正忙")?;
+        crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?
+    };
     transport::cloud_delete(&credentials, "vault").await?;
-    statistics::pause_account_sync(&database, &cfg.uid, true)?;
-    cfg.enabled = false;
-    cfg.initialized = false;
-    save(&database, &cfg)?;
-    secret(&app, &cfg, None, true)?;
-    database
-        .0
-        .lock()
-        .map_err(|_| "数据库正忙")?
-        .execute("DELETE FROM sync_base WHERE provider='cloud'", [])
+    {
+        let c = database.0.lock().map_err(|_| "数据库正忙")?;
+        check_cloud_session(&database, &c, &cfg.uid, &session)?;
+        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+        statistics::init(&tx, &database.1, &cfg.uid)?;
+        statistics::put_meta(&tx, "account_sync_paused", "1")?;
+        cfg.enabled = false;
+        cfg.initialized = false;
+        tx.execute(
+            "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
+            [serde_json::to_string(&cfg).map_err(|e| e.to_string())?],
+        )
         .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM sync_base WHERE provider='cloud'", [])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    secret(&app, &cfg, None, true)?;
     Ok(())
 }
 

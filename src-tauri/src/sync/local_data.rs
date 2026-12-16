@@ -93,6 +93,27 @@ fn restore(
     })
 }
 
+#[cfg(test)]
+pub(super) fn export_payload_for_test(
+    db: &Database,
+    expected_epoch: &str,
+) -> Result<(String, String), String> {
+    let bundle = build(db, expected_epoch)?;
+    Ok((bundle.manifest_json, bundle.backup_json))
+}
+
+#[cfg(test)]
+pub(super) fn restore_payload_for_test(
+    db: &Database,
+    manifest_json: &str,
+    backup_json: &str,
+    mode: ImportMode,
+    expected_epoch: &str,
+) -> Result<ImportResult, String> {
+    let (_, data) = files::parse(manifest_json, backup_json)?;
+    restore(db, data, mode, expected_epoch)
+}
+
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub fn local_data_build_bundle(

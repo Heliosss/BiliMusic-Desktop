@@ -114,7 +114,7 @@ pub fn preview(c: &Connection, history: bool) -> Result<Option<Preview>, String>
     }))
 }
 
-fn archive(
+pub(super) fn archive(
     c: &Connection,
     directory: &Path,
     uid: &str,
