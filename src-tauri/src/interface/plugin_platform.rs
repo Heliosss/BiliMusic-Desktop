@@ -77,6 +77,37 @@ fn validate_request_id(request_id: &str) -> Result<(), PluginFailure> {
     Ok(())
 }
 
+/// Installs the authoritative callback registration identity from the host call
+/// context into the provider payload. Payload fields are untrusted input: a
+/// forged or conflicting `$registration` is rejected, and without an
+/// authoritative context any internal marker is stripped.
+fn apply_provider_registration(
+    payload: &mut Value,
+    call_context: Option<&DispatchCallContext>,
+) -> Result<(), PluginFailure> {
+    let expected = call_context.and_then(|context| context.registration_id.as_deref());
+    let object = payload
+        .as_object_mut()
+        .ok_or_else(|| PluginFailure::new("invalid_argument", "扩展接口参数无效"))?;
+    match expected {
+        Some(expected) => {
+            if let Some(existing) = object.get("$registration")
+                && existing.as_str() != Some(expected)
+            {
+                return Err(stale_context());
+            }
+            object.insert(
+                "$registration".to_owned(),
+                Value::String(expected.to_owned()),
+            );
+        }
+        None => {
+            object.remove("$registration");
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct DispatchState {
     active: HashMap<String, watch::Sender<bool>>,
@@ -1564,6 +1595,7 @@ pub(super) async fn call_provider(
         PROVIDER_TIMEOUT,
     )?;
     let deadline = tokio::time::Instant::now() + budget;
+    apply_provider_registration(&mut payload, call_context.as_ref())?;
     if serde_json::to_vec(&payload).map_or(true, |bytes| bytes.len() > MAX_INPUT) {
         return Err(PluginFailure::new("limit_exceeded", "扩展接口参数过大"));
     }
@@ -2524,6 +2556,65 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(invalid.code, "invalid_argument");
+    }
+
+    #[test]
+    fn provider_registration_identity_is_forwarded_from_authoritative_call_context() {
+        let context = DispatchCallContext {
+            registration_id: Some("cb:worker-1:2".into()),
+            ..Default::default()
+        };
+        let mut payload = json!({
+            "contract": "demo.format",
+            "version": 1,
+            "method": "run",
+            "input": {}
+        });
+        apply_provider_registration(&mut payload, Some(&context)).unwrap();
+        assert_eq!(payload["$registration"], json!("cb:worker-1:2"));
+
+        // Re-dispatching a payload that already carries the same identity keeps it.
+        let mut existing = json!({"$registration": "cb:worker-1:2", "method": "run"});
+        apply_provider_registration(&mut existing, Some(&context)).unwrap();
+        assert_eq!(existing["$registration"], json!("cb:worker-1:2"));
+
+        let initial = DispatchCallContext {
+            registration_id: Some("$initial".into()),
+            ..Default::default()
+        };
+        let mut cold_start = json!({"contract": "demo.format", "version": 1});
+        apply_provider_registration(&mut cold_start, Some(&initial)).unwrap();
+        assert_eq!(cold_start["$registration"], json!("$initial"));
+    }
+
+    #[test]
+    fn provider_registration_rejects_forged_payload_identity_and_strips_without_authority() {
+        let context = DispatchCallContext {
+            registration_id: Some("cb:worker-1:2".into()),
+            ..Default::default()
+        };
+        for forged in [
+            json!("cb:worker-1:1"),
+            json!("$initial"),
+            json!(null),
+            json!(1),
+        ] {
+            let mut payload = json!({"method": "run", "$registration": forged});
+            let error = apply_provider_registration(&mut payload, Some(&context)).unwrap_err();
+            assert_eq!(error.code, "stale_context");
+        }
+
+        // Without an authoritative host context, an external payload cannot inject
+        // the internal marker for the SDK's registration check.
+        let mut anonymous = json!({"method": "run", "$registration": "cb:worker-1:2"});
+        apply_provider_registration(&mut anonymous, None).unwrap();
+        assert!(anonymous.get("$registration").is_none());
+        assert_eq!(anonymous["method"], json!("run"));
+
+        let bare = DispatchCallContext::default();
+        let mut anonymous_marker = json!({"$registration": "$initial"});
+        apply_provider_registration(&mut anonymous_marker, Some(&bare)).unwrap();
+        assert!(anonymous_marker.get("$registration").is_none());
     }
 
     #[test]

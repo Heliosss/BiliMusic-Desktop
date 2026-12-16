@@ -13,6 +13,7 @@ export type WireCallContext = {
   callerInstance?: string
   authVersion?: string
   expectedInstance?: string
+  /** Authoritative callback registration identity (or `$initial`) forwarded by the native boundary. */
   registrationId?: string
 }
 export type PluginCallContext = {
@@ -25,6 +26,7 @@ export type PluginCallContext = {
   readonly authVersion?: string
   readonly expectedInstance?: string
   readonly registrationId?: string
+  readonly expectedRegistration?: string
   readonly owner: PluginCallOwner
   readonly deadlineMs: number
   readonly signal?: AbortSignal
@@ -39,6 +41,7 @@ export type CreateCallContextOptions = {
   authVersion?: string
   expectedInstance?: string
   registrationId?: string
+  expectedRegistration?: string
   owner?: PluginCallOwner
   budgetMs?: number
   deadlineMs?: number
@@ -61,6 +64,7 @@ export function createCallContext(options: CreateCallContextOptions = {}): Plugi
     ...(options.authVersion !== undefined && {authVersion: options.authVersion}),
     ...(options.expectedInstance !== undefined && {expectedInstance: options.expectedInstance}),
     ...(options.registrationId !== undefined && {registrationId: options.registrationId}),
+    ...(options.expectedRegistration !== undefined && {expectedRegistration: options.expectedRegistration}),
     owner,
     deadlineMs,
     ...(options.signal !== undefined && {signal: options.signal})
@@ -81,6 +85,7 @@ export function deriveCallContext(parent: PluginCallContext, overrides: Partial<
   const authVersion = overrides.authVersion ?? parent.authVersion
   const expectedInstance = overrides.expectedInstance ?? parent.expectedInstance
   const registrationId = overrides.registrationId ?? parent.registrationId
+  const expectedRegistration = overrides.expectedRegistration ?? parent.expectedRegistration
   const owner = overrides.owner ?? parent.owner
   const signal = overrides && 'signal' in overrides ? overrides.signal : parent.signal
   return Object.freeze({
@@ -93,6 +98,7 @@ export function deriveCallContext(parent: PluginCallContext, overrides: Partial<
     ...(authVersion !== undefined && {authVersion}),
     ...(expectedInstance !== undefined && {expectedInstance}),
     ...(registrationId !== undefined && {registrationId}),
+    ...(expectedRegistration !== undefined && {expectedRegistration}),
     owner,
     deadlineMs,
     ...(signal !== undefined && {signal})
@@ -116,7 +122,7 @@ export function toWireCallContext(context: PluginCallContext, now = Date.now()):
     ...(context.callerInstance ? {callerInstance: context.callerInstance} : {}),
     ...(context.authVersion ? {authVersion: context.authVersion} : {}),
     ...(context.expectedInstance ? {expectedInstance: context.expectedInstance} : {}),
-    ...(context.registrationId ? {registrationId: context.registrationId} : {})
+    ...(context.expectedRegistration ? {registrationId: context.expectedRegistration} : {})
   }
 }
 
