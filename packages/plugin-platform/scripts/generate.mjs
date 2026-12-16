@@ -118,34 +118,48 @@ function requireJsDoc(filePath, sourceFile, node, description) {
   if (!hasJsDocComment(sourceFile, node)) throw new Error(`${filePath}: generated public ${description} must preserve its source JSDoc comment`)
 }
 
-export function validateGeneratedDocumentation({sources, outputs}) {
-  const outputDocs = new Set()
-  for (const [filePath, text] of Object.entries(outputs)) {
-    if (!/\.d\.[cm]?ts$/.test(filePath)) continue
-    for (const comment of collectJsDocComments(text)) outputDocs.add(normalizeJsDocComment(comment))
-    const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-    for (const statement of sourceFile.statements) {
-      if (!ts.isModuleDeclaration(statement) || !(statement.flags & ts.NodeFlags.GlobalAugmentation) || !statement.body || !ts.isModuleBlock(statement.body)) continue
-      for (const declaration of statement.body.statements) {
-        if (ts.isClassDeclaration(declaration)) {
-          requireJsDoc(filePath, sourceFile, declaration, `class ${declaration.name?.text ?? '<anonymous>'}`)
-          for (const member of declaration.members) {
-            if (member.name && ts.isPrivateIdentifier(member.name)) continue
-            if (ts.isConstructorDeclaration(member) && member.parameters.length === 0) continue
-            if (!ts.isConstructorDeclaration(member) && !ts.isPropertyDeclaration(member) && !ts.isMethodDeclaration(member) && !ts.isGetAccessorDeclaration(member) && !ts.isSetAccessorDeclaration(member)) continue
-            const memberName = member.name ? member.name.getText(sourceFile) : 'constructor'
-            requireJsDoc(filePath, sourceFile, member, `class member ${declaration.name?.text ?? '<anonymous>'}.${memberName}`)
-          }
-        } else if (ts.isFunctionDeclaration(declaration)) {
-          requireJsDoc(filePath, sourceFile, declaration, `function ${declaration.name?.text ?? '<anonymous>'}`)
-        } else if (ts.isInterfaceDeclaration(declaration)) {
-          requireJsDoc(filePath, sourceFile, declaration, `interface ${declaration.name.text}`)
-        } else if (ts.isTypeAliasDeclaration(declaration)) {
-          requireJsDoc(filePath, sourceFile, declaration, `type ${declaration.name.text}`)
-        }
-      }
-    }
+function isGlobalAugmentation(statement) {
+  return ts.isModuleDeclaration(statement) && ts.isIdentifier(statement.name) && statement.name.text === 'global'
+}
+
+function globalAugmentationStatements(sourceFile) {
+  const statements = []
+  for (const statement of sourceFile.statements) {
+    if (!isGlobalAugmentation(statement) || !statement.body || !ts.isModuleBlock(statement.body)) continue
+    statements.push(...statement.body.statements)
   }
+  return statements
+}
+
+function isPublicClassMember(member) {
+  if (member.name && ts.isPrivateIdentifier(member.name)) return false
+  if (ts.isConstructorDeclaration(member)) return member.parameters.length > 0
+  return ts.isPropertyDeclaration(member) || ts.isMethodDeclaration(member) || ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)
+}
+
+function validateClassDocumentation(filePath, sourceFile, declaration) {
+  const className = declaration.name?.text ?? '<anonymous>'
+  requireJsDoc(filePath, sourceFile, declaration, `class ${className}`)
+  for (const member of declaration.members) {
+    if (!isPublicClassMember(member)) continue
+    const memberName = member.name ? member.name.getText(sourceFile) : 'constructor'
+    requireJsDoc(filePath, sourceFile, member, `class member ${className}.${memberName}`)
+  }
+}
+
+function validatePublicDeclaration(filePath, sourceFile, declaration) {
+  if (ts.isClassDeclaration(declaration)) {
+    validateClassDocumentation(filePath, sourceFile, declaration)
+  } else if (ts.isFunctionDeclaration(declaration)) {
+    requireJsDoc(filePath, sourceFile, declaration, `function ${declaration.name?.text ?? '<anonymous>'}`)
+  } else if (ts.isInterfaceDeclaration(declaration)) {
+    requireJsDoc(filePath, sourceFile, declaration, `interface ${declaration.name.text}`)
+  } else if (ts.isTypeAliasDeclaration(declaration)) {
+    requireJsDoc(filePath, sourceFile, declaration, `type ${declaration.name.text}`)
+  }
+}
+
+function validateSourceDocumentation(sources, outputDocs) {
   for (const source of sources) {
     for (const comment of collectJsDocComments(source.text)) {
       if (/@internal\b/.test(comment)) continue
@@ -155,6 +169,17 @@ export function validateGeneratedDocumentation({sources, outputs}) {
       }
     }
   }
+}
+
+export function validateGeneratedDocumentation({sources, outputs}) {
+  const outputDocs = new Set()
+  for (const [filePath, text] of Object.entries(outputs)) {
+    if (!/\.d\.[cm]?ts$/.test(filePath)) continue
+    for (const comment of collectJsDocComments(text)) outputDocs.add(normalizeJsDocComment(comment))
+    const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+    for (const declaration of globalAugmentationStatements(sourceFile)) validatePublicDeclaration(filePath, sourceFile, declaration)
+  }
+  validateSourceDocumentation(sources, outputDocs)
 }
 
 function declarationText(sourceFile, statement, {stripExport}) {

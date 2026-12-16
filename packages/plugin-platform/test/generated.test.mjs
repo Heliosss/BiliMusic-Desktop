@@ -10,9 +10,7 @@ function declareGlobalStatements(filePath, text) {
   const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const statements = []
   for (const statement of sourceFile.statements) {
-    // TypeScript exposes GlobalAugmentation only as a flag bit.
-    // eslint-disable-next-line sonarjs/bitwise-operators -- bitmask check on a TypeScript NodeFlags value
-    if (!ts.isModuleDeclaration(statement) || !(statement.flags & ts.NodeFlags.GlobalAugmentation)) continue
+    if (!ts.isModuleDeclaration(statement) || !ts.isIdentifier(statement.name) || statement.name.text !== 'global') continue
     if (!statement.body || !ts.isModuleBlock(statement.body)) assert.fail(`${filePath}: declare global must have a block`)
     statements.push(...statement.body.statements)
   }
