@@ -28,6 +28,25 @@ const EXPECTED_EXPORTS = {
   '@bilimusic/plugin-tools': ['.', './core']
 }
 const TARGET_PLATFORMS = ['macos', 'windows', 'linux', 'android', 'ios', 'harmony']
+// Real build/release targets declared by release-all.yml, release-publish.yml,
+// android.yml, ios.yml and scripts/release_build.py. Keep one entry per triple;
+// platform names alone cannot distinguish Windows x64/ARM64 or Android ABIs.
+export const PLATFORM_TARGET_TRIPLES = Object.freeze({
+  macos: Object.freeze(['aarch64-apple-darwin', 'x86_64-apple-darwin']),
+  windows: Object.freeze(['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc']),
+  linux: Object.freeze(['x86_64-unknown-linux-gnu']),
+  android: Object.freeze(['aarch64-linux-android', 'armv7-linux-androideabi']),
+  ios: Object.freeze(['aarch64-apple-ios']),
+  harmony: Object.freeze(['aarch64-unknown-linux-ohos'])
+})
+export const SUPPORTED_TARGETS = Object.freeze(TARGET_PLATFORMS.flatMap(platform => PLATFORM_TARGET_TRIPLES[platform].map(triple => Object.freeze({platform, triple}))))
+export const TARGET_MATRIX_NOTES = Object.freeze({
+  sources: Object.freeze(['.github/workflows/release-all.yml', '.github/workflows/release-publish.yml', '.github/workflows/android.yml', '.github/workflows/ios.yml', '.github/workflows/build.yml', 'scripts/release_build.py', 'scripts/android-target.mjs']),
+  discrepancies: Object.freeze([
+    'scripts/tauri.mjs generates bindgen bindings for x86_64-linux-android, i686-linux-android, aarch64-apple-ios-sim and x86_64-apple-ios, but release workflows and scripts/release_build.py build only the listed supported triples.',
+    'src-tauri/build.rs emits no custom cargo:rustc-cfg; desktop/mobile aliases from tauri-build are not present in rustc --print cfg, so target cfg blocks using them are reported uncovered.'
+  ])
+})
 export const TARGET_PROFILES = Object.freeze({
   macos: Object.freeze({target_os: 'macos', target_env: '', target_family: 'unix', unix: true, windows: false, desktop: true, mobile: false}),
   windows: Object.freeze({target_os: 'windows', target_env: 'msvc', target_family: 'windows', unix: false, windows: true, desktop: true, mobile: false}),
@@ -37,6 +56,26 @@ export const TARGET_PROFILES = Object.freeze({
   // Harmony desktop builds use the Linux target OS with the OHOS environment.
   harmony: Object.freeze({target_os: 'linux', target_env: 'ohos', target_family: 'unix', unix: true, windows: false, desktop: false, mobile: true})
 })
+const STANDARD_CFG_FLAGS = new Set(['unix', 'windows', 'debug_assertions'])
+const STANDARD_CFG_KEYS = new Set([
+  'panic',
+  'target_abi',
+  'target_arch',
+  'target_endian',
+  'target_env',
+  'target_family',
+  'target_feature',
+  'target_has_atomic',
+  'target_has_atomic_equal_alignment',
+  'target_has_atomic_load_store',
+  'target_has_atomic_primitive_alignment',
+  'target_os',
+  'target_pointer_width',
+  'target_vendor'
+])
+const CFG_TRUE = 'true'
+const CFG_FALSE = 'false'
+const CFG_UNKNOWN = 'unknown'
 const PLATFORM_DEPENDENCY_RULES = [
   {crates: ['cocoa', 'core-foundation', 'core-foundation-sys', 'mac-notification-sys'], platforms: ['macos']},
   {pattern: /^objc2(?:-|$)/, platforms: ['macos', 'ios']},
@@ -133,13 +172,136 @@ function readBaselineSha(rootDir, provided) {
   }
 }
 
-function parseTargetSection(section) {
-  if (!section.startsWith('target.') || !section.endsWith('.dependencies')) return null
-  let inner = section.slice('target.'.length, -'.dependencies'.length)
-  if ((inner.startsWith("'") && inner.endsWith("'")) || (inner.startsWith('"') && inner.endsWith('"'))) inner = inner.slice(1, -1)
+function isIdentifierStart(character) {
+  return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || character === '_'
+}
+
+function isIdentifierPart(character) {
+  return isIdentifierStart(character) || (character >= '0' && character <= '9')
+}
+
+function isIdentifier(text) {
+  if (!text || !isIdentifierStart(text[0])) return false
+  for (let index = 1; index < text.length; index++) {
+    if (!isIdentifierPart(text[index])) return false
+  }
+  return true
+}
+
+function stripTargetQuotes(spec) {
+  if ((spec.startsWith("'") && spec.endsWith("'")) || (spec.startsWith('"') && spec.endsWith('"'))) return spec.slice(1, -1)
+  return spec
+}
+
+function targetFromSpec(spec) {
+  const inner = stripTargetQuotes(spec)
   if (!inner) return null
   if (inner.startsWith('cfg(') && inner.endsWith(')')) return {kind: 'cfg', cfg: inner.slice(4, -1)}
   return {kind: 'triple', cfg: inner}
+}
+
+function parseTargetSection(section) {
+  if (!section.startsWith('target.') || !section.endsWith('.dependencies')) return null
+  return targetFromSpec(section.slice('target.'.length, -'.dependencies'.length))
+}
+
+function parseTargetTable(section) {
+  if (!section.startsWith('target.')) return null
+  if (section.endsWith('.dependencies')) return parseTargetSection(section)
+  if (section.endsWith('.dev-dependencies') || section.endsWith('.build-dependencies')) return null
+  return targetFromSpec(section.slice('target.'.length))
+}
+
+function updateInlineQuote(state, character) {
+  state.current += character
+  if (state.escaped) {
+    state.escaped = false
+    return
+  }
+  if (character === '\\' && state.quote === '"') {
+    state.escaped = true
+    return
+  }
+  if (character === state.quote) state.quote = ''
+}
+
+function inlineDepthDelta(character) {
+  if (character === '{' || character === '[') return 1
+  if (character === '}' || character === ']') return -1
+  return 0
+}
+
+function splitInlineTable(source) {
+  const state = {entries: [], depth: 0, quote: '', escaped: false, current: ''}
+  for (const character of source) {
+    if (state.quote) {
+      updateInlineQuote(state, character)
+      continue
+    }
+    if (character === '"' || character === "'") {
+      state.quote = character
+      state.current += character
+      continue
+    }
+    state.depth += inlineDepthDelta(character)
+    if (character === ',' && state.depth === 0) {
+      if (state.current.trim()) state.entries.push(state.current.trim())
+      state.current = ''
+      continue
+    }
+    state.current += character
+  }
+  if (state.current.trim()) state.entries.push(state.current.trim())
+  return state.entries
+}
+
+function topLevelEqualsIndex(entry) {
+  let quote = ''
+  let depth = 0
+  let escaped = false
+  for (let index = 0; index < entry.length; index++) {
+    const character = entry[index]
+    if (quote) {
+      if (escaped) escaped = false
+      else if (character === '\\' && quote === '"') escaped = true
+      else if (character === quote) quote = ''
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      continue
+    }
+    depth += inlineDepthDelta(character)
+    if (character === '=' && depth === 0) return index
+  }
+  return -1
+}
+
+function inlineDependencyNames(value) {
+  const text = value.trim()
+  if (!text.startsWith('{') || !text.endsWith('}')) return []
+  const names = []
+  for (const entry of splitInlineTable(text.slice(1, -1))) {
+    const equals = topLevelEqualsIndex(entry)
+    if (equals < 0) continue
+    const name = stripTargetQuotes(entry.slice(0, equals).trim())
+    if (/^[A-Za-z0-9_.-]+$/.test(name)) names.push(name)
+  }
+  return names
+}
+
+function parseInlineDependenciesValue(line) {
+  let rest
+  if (line.startsWith('"dependencies"')) rest = line.slice('"dependencies"'.length)
+  else if (line.startsWith('dependencies')) rest = line.slice('dependencies'.length)
+  else return null
+  if (rest && isIdentifierPart(rest[0])) return null
+  rest = rest.trimStart()
+  if (!rest.startsWith('=')) return null
+  rest = rest.slice(1).trimStart()
+  const end = rest.lastIndexOf('}')
+  if (!rest.startsWith('{') || end < 0) return null
+  return rest.slice(0, end + 1)
 }
 
 function addCargoDependency(state, section, name) {
@@ -154,25 +316,34 @@ function addCargoDependency(state, section, name) {
   state.blocks.get(key).dependencies.add(name)
 }
 
+function applyManifestLine(state, rawLine) {
+  const line = rawLine.trim()
+  if (!line || line.startsWith('#')) return
+  const header = /^\[([^\]]+)\]$/.exec(line)
+  if (header) {
+    state.section = header[1]
+    return
+  }
+  if (state.section === 'package') {
+    const version = /^version\s*=\s*"([^"]+)"/.exec(line)
+    if (version) state.packageVersion = version[1]
+    return
+  }
+  const inlineValue = parseInlineDependenciesValue(line)
+  if (inlineValue !== null) {
+    if (parseTargetTable(state.section)) {
+      for (const name of inlineDependencyNames(inlineValue)) addCargoDependency(state, `${state.section}.dependencies`, name)
+    }
+    return
+  }
+  const dependency = /^(?:"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_-]+))\s*=/.exec(line)
+  if (!dependency) return
+  addCargoDependency(state, state.section, dependency[1] ?? dependency[2])
+}
+
 function parseCargoManifest(source) {
   const state = {section: '', packageVersion: '', global: new Set(), blocks: new Map()}
-  for (const rawLine of source.split('\n')) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) continue
-    const header = /^\[([^\]]+)\]$/.exec(line)
-    if (header) {
-      state.section = header[1]
-      continue
-    }
-    if (state.section === 'package') {
-      const version = /^version\s*=\s*"([^"]+)"/.exec(line)
-      if (version) state.packageVersion = version[1]
-      continue
-    }
-    const dependency = /^([A-Za-z0-9_-]+)\s*=/.exec(line)
-    if (!dependency) continue
-    addCargoDependency(state, state.section, dependency[1])
-  }
+  for (const rawLine of source.split('\n')) applyManifestLine(state, rawLine)
   return {
     packageVersion: state.packageVersion,
     globalDependencies: [...state.global].sort(compareText),
@@ -299,55 +470,222 @@ function parseCfgExpression(source) {
   return new CfgParser(source).parse()
 }
 
-function evaluateCfgNode(node, profile) {
+function evaluateLegacyCfgNode(node, profile) {
   switch (node.type) {
     case 'kv':
       return Object.hasOwn(profile, node.key) ? profile[node.key] === node.value : false
     case 'ident':
       return Boolean(profile[node.name])
     case 'not':
-      return !evaluateCfgNode(node.items[0], profile)
+      return !evaluateLegacyCfgNode(node.items[0], profile)
     case 'all':
-      return node.items.every(item => evaluateCfgNode(item, profile))
+      return node.items.every(item => evaluateLegacyCfgNode(item, profile))
     case 'any':
-      return node.items.some(item => evaluateCfgNode(item, profile))
+      return node.items.some(item => evaluateLegacyCfgNode(item, profile))
     default:
       throw new Error(`Unsupported cfg node: ${node.type}`)
   }
 }
 
+// Kept for callers of the original profile helper. Production dependency
+// isolation uses evaluateCfgNodeResult against real rustc cfg facts below.
 export function evaluateCfgExpression(source, platform) {
   const profile = TARGET_PROFILES[platform]
   if (!profile) throw new Error(`Unknown target platform: ${platform}`)
-  return evaluateCfgNode(parseCfgExpression(source), profile)
+  return evaluateLegacyCfgNode(parseCfgExpression(source), profile)
 }
 
-function tripleMatchesPlatform(triple, platform) {
-  const normalized = String(triple).toLowerCase()
-  if (normalized.includes('android')) return platform === 'android'
-  if (normalized.includes('ohos') || normalized.includes('harmony')) return platform === 'harmony'
-  if (normalized.includes('windows')) return platform === 'windows'
-  if (normalized.includes('apple-ios') || /(?:^|-)ios(?:-|$)/.test(normalized)) return platform === 'ios'
-  if (normalized.includes('darwin') || normalized.includes('macos')) return platform === 'macos'
-  if (normalized.includes('linux')) return platform === 'linux'
-  return false
-}
-
-function activePlatformsForBlock(block) {
-  if (block.kind === 'triple') {
-    return TARGET_PLATFORMS.filter(platform => tripleMatchesPlatform(block.cfg, platform))
+function decodeCfgFactString(value) {
+  try {
+    return JSON.parse(`"${value}"`)
+  } catch {
+    return value
   }
-  const ast = parseCfgExpression(block.cfg)
-  return TARGET_PLATFORMS.filter(platform => evaluateCfgNode(ast, TARGET_PROFILES[platform]))
 }
 
-function matchingRule(crate) {
-  return PLATFORM_DEPENDENCY_RULES.find(rule => (rule.crates ? rule.crates.includes(crate) : rule.pattern.test(crate)))
+function parseRustcCfgFactLine(line) {
+  const equals = line.indexOf('=')
+  if (equals < 0) {
+    if (!isIdentifier(line)) throw new Error(`unrecognized rustc cfg fact: ${line}`)
+    return {key: line}
+  }
+  const key = line.slice(0, equals).trim()
+  if (!isIdentifier(key)) throw new Error(`unrecognized rustc cfg fact: ${line}`)
+  const raw = line.slice(equals + 1).trim()
+  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) throw new Error(`unrecognized rustc cfg fact: ${line}`)
+  const inner = raw.slice(1, -1)
+  for (let index = 0; index < inner.length; index++) {
+    if (inner[index] === '\\') index++
+    else if (inner[index] === '"') throw new Error(`unrecognized rustc cfg fact: ${line}`)
+  }
+  return {key, value: decodeCfgFactString(inner)}
+}
+
+export function parseRustcCfgOutput(output) {
+  const flags = new Set()
+  const values = new Map()
+  for (const rawLine of String(output).split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line) continue
+    const fact = parseRustcCfgFactLine(line)
+    if (fact.value === undefined) {
+      flags.add(fact.key)
+      continue
+    }
+    if (!values.has(fact.key)) values.set(fact.key, new Set())
+    values.get(fact.key).add(fact.value)
+  }
+  if (flags.size === 0 && values.size === 0) throw new Error('rustc cfg facts are empty')
+  return {
+    flags: [...flags].sort(compareText),
+    values: sortRecord(Object.fromEntries([...values.entries()].map(([key, set]) => [key, [...set].sort(compareText)])))
+  }
+}
+
+function canonicalFacts(facts) {
+  if (!facts || typeof facts !== 'object') throw new Error('cfg facts must be an object')
+  const flags = Array.isArray(facts.flags) ? facts.flags.map(String).sort(compareText) : []
+  const valuesSource = facts.values && typeof facts.values === 'object' && !Array.isArray(facts.values) ? facts.values : {}
+  const values = {}
+  for (const key of Object.keys(valuesSource).sort(compareText)) {
+    const entry = valuesSource[key]
+    const list = Array.isArray(entry) ? entry : [entry]
+    values[key] = [...new Set(list.map(String))].sort(compareText)
+  }
+  if (flags.length === 0 && Object.keys(values).length === 0) throw new Error('cfg facts are empty')
+  return {flags, values}
+}
+
+function factSetsFromCanonical(facts) {
+  return {
+    flags: new Set(facts.flags),
+    values: new Map(Object.entries(facts.values).map(([key, list]) => [key, new Set(list)]))
+  }
+}
+
+function cfgErrorDetail(error) {
+  if (!error) return 'unknown rustc failure'
+  const stderr = error.stderr === undefined ? '' : String(error.stderr).trim()
+  const message = error.message ? String(error.message).trim() : String(error)
+  const detail = stderr || message
+  return detail.replace(/\s+/g, ' ').slice(0, 300)
+}
+
+function normalizeInjectedTargetFacts(value, triple) {
+  if (value === undefined || value === null) return {available: false, error: `target cfg facts unavailable for ${triple}`}
+  if (typeof value === 'string' || Buffer.isBuffer(value)) {
+    try {
+      return {available: true, facts: parseRustcCfgOutput(String(value))}
+    } catch (error) {
+      return {available: false, error: cfgErrorDetail(error)}
+    }
+  }
+  if (typeof value !== 'object') return {available: false, error: `invalid target cfg facts for ${triple}`}
+  if (value.available === false) return {available: false, error: String(value.error ?? `target cfg facts unavailable for ${triple}`)}
+  if (Array.isArray(value.raw)) {
+    try {
+      return {available: true, facts: parseRustcCfgOutput(value.raw.join('\n'))}
+    } catch (error) {
+      return {available: false, error: cfgErrorDetail(error)}
+    }
+  }
+  if (typeof value.output === 'string') {
+    try {
+      return {available: true, facts: parseRustcCfgOutput(value.output)}
+    } catch (error) {
+      return {available: false, error: cfgErrorDetail(error)}
+    }
+  }
+  if (value.facts && typeof value.facts === 'object') return normalizeInjectedTargetFacts(value.facts, triple)
+  try {
+    return {available: true, facts: canonicalFacts(value)}
+  } catch (error) {
+    return {available: false, error: cfgErrorDetail(error)}
+  }
+}
+
+export function loadRustcCfgFacts(triple, runner) {
+  try {
+    const output = typeof runner === 'function' ? runner(triple) : execFileSync('rustc', ['--print', 'cfg', '--target', triple], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
+    return normalizeInjectedTargetFacts(output, triple)
+  } catch (error) {
+    return {available: false, error: `rustc --print cfg --target ${triple} failed: ${cfgErrorDetail(error)}`}
+  }
+}
+
+function cfgResult(value, reasons = []) {
+  return {value, reasons}
+}
+
+function negateCfgValue(value) {
+  if (value === CFG_TRUE) return CFG_FALSE
+  if (value === CFG_FALSE) return CFG_TRUE
+  return CFG_UNKNOWN
+}
+
+function evaluateCfgKeyValue(node, facts) {
+  if (STANDARD_CFG_KEYS.has(node.key)) {
+    const values = facts.values.get(node.key)
+    return cfgResult(values?.has(node.value) ? CFG_TRUE : CFG_FALSE)
+  }
+  if (STANDARD_CFG_FLAGS.has(node.key)) return cfgResult(CFG_FALSE)
+  return cfgResult(CFG_UNKNOWN, [`unknown cfg key ${node.key} = ${JSON.stringify(node.value)}`])
+}
+
+function evaluateCfgIdentifier(node, facts) {
+  if (facts.flags.has(node.name)) return cfgResult(CFG_TRUE)
+  if (STANDARD_CFG_FLAGS.has(node.name) || STANDARD_CFG_KEYS.has(node.name)) return cfgResult(CFG_FALSE)
+  return cfgResult(CFG_UNKNOWN, [`unknown cfg predicate ${node.name}`])
+}
+
+function evaluateCfgNegation(node, facts) {
+  const inner = evaluateCfgNodeResult(node.items[0], facts)
+  return cfgResult(negateCfgValue(inner.value), inner.value === CFG_UNKNOWN ? inner.reasons : [])
+}
+
+function evaluateCfgListResults(operator, results) {
+  const decisive = operator === 'all' ? CFG_FALSE : CFG_TRUE
+  if (results.some(result => result.value === decisive)) return cfgResult(decisive)
+  const unknown = results.filter(result => result.value === CFG_UNKNOWN)
+  if (unknown.length > 0)
+    return cfgResult(
+      CFG_UNKNOWN,
+      unknown.flatMap(result => result.reasons)
+    )
+  return cfgResult(operator === 'all' ? CFG_TRUE : CFG_FALSE)
+}
+
+function evaluateCfgNodeResult(node, facts) {
+  switch (node.type) {
+    case 'kv':
+      return evaluateCfgKeyValue(node, facts)
+    case 'ident':
+      return evaluateCfgIdentifier(node, facts)
+    case 'not':
+      return evaluateCfgNegation(node, facts)
+    case 'all':
+    case 'any':
+      return evaluateCfgListResults(
+        node.type,
+        node.items.map(item => evaluateCfgNodeResult(item, facts))
+      )
+    default:
+      throw new Error(`Unsupported cfg node: ${node.type}`)
+  }
+}
+
+export function evaluateCfgWithFacts(source, facts) {
+  const canonical = typeof facts === 'string' ? parseRustcCfgOutput(facts) : canonicalFacts(facts)
+  return evaluateCfgNodeResult(parseCfgExpression(source), factSetsFromCanonical(canonical)).value
 }
 
 function blockLabel(block) {
   if (block.kind === 'triple') return `target ${block.cfg}`
   return `cfg(${block.cfg})`
+}
+
+function matchingRule(crate) {
+  return PLATFORM_DEPENDENCY_RULES.find(rule => (rule.crates ? rule.crates.includes(crate) : rule.pattern.test(crate)))
 }
 
 function globalDependencyViolations(globalDependencies) {
@@ -367,73 +705,252 @@ function blockParseErrors(block, dependencies, error) {
   return dependencies.map(crate => `${crate} in ${label} cannot be parsed: ${error.message}`)
 }
 
-function targetBlockViolations(block) {
-  const dependencies = Array.isArray(block.dependencies) ? block.dependencies : []
-  let activePlatforms
-  try {
-    activePlatforms = activePlatformsForBlock(block)
-  } catch (error) {
-    return blockParseErrors(block, dependencies, error)
+function uncoveredMessage(item) {
+  return `uncovered target ${item.target} (${item.platform}) condition ${item.condition} dependencies [${item.dependencies.join(', ')}]: ${item.reason}`
+}
+
+function injectTargetFacts(injected, triple, platform) {
+  if (typeof injected === 'function') {
+    try {
+      return normalizeInjectedTargetFacts(injected(triple, platform), triple)
+    } catch (error) {
+      return {available: false, error: `target cfg facts failed for ${triple}: ${cfgErrorDetail(error)}`}
+    }
   }
+  if (injected instanceof Map) return normalizeInjectedTargetFacts(injected.get(triple), triple)
+  if (typeof injected === 'object') return normalizeInjectedTargetFacts(Object.hasOwn(injected, triple) ? injected[triple] : undefined, triple)
+  return {available: false, error: `invalid target cfg facts source for ${triple}`}
+}
+
+function createTargetState(target, resolved) {
+  return {
+    triple: target.triple,
+    platform: target.platform,
+    available: resolved.available,
+    error: resolved.available ? undefined : resolved.error,
+    facts: resolved.available ? resolved.facts : null,
+    factSets: resolved.available ? factSetsFromCanonical(resolved.facts) : null
+  }
+}
+
+function resolveTargetStates(options = {}) {
+  const injected = options.targetFacts
+  const states = new Map()
+  for (const target of SUPPORTED_TARGETS) {
+    const resolved = injected ? injectTargetFacts(injected, target.triple, target.platform) : loadRustcCfgFacts(target.triple)
+    states.set(target.triple, createTargetState(target, resolved))
+  }
+  return states
+}
+
+function evaluateBlockOnTarget(block, ast, state) {
+  if (!state.available) return cfgResult(CFG_UNKNOWN, [`target cfg unavailable for ${state.triple}: ${state.error}`])
+  if (block.kind === 'triple') return cfgResult(block.cfg === state.triple ? CFG_TRUE : CFG_FALSE)
+  return evaluateCfgNodeResult(ast, state.factSets)
+}
+
+function extractStoredTargetFacts(platformDependencies) {
+  const stored = platformDependencies?.tripleEvaluations
+  if (!isPlainObject(stored)) return undefined
+  const facts = {}
+  for (const {triple} of SUPPORTED_TARGETS) {
+    const entry = stored[triple]
+    if (!isPlainObject(entry)) {
+      facts[triple] = {available: false, error: 'stored target cfg facts are missing'}
+      continue
+    }
+    if (entry.available === false) {
+      facts[triple] = {available: false, error: String(entry.error ?? 'stored target cfg facts are unavailable')}
+      continue
+    }
+    if (!entry.facts || typeof entry.facts !== 'object') {
+      facts[triple] = {available: false, error: 'stored target cfg facts are incomplete'}
+      continue
+    }
+    facts[triple] = {available: true, facts: entry.facts}
+  }
+  return facts
+}
+
+function parseCfgBlocks(targetBlocks) {
+  return targetBlocks.map(block => {
+    if (block.kind !== 'cfg') return {block, ast: null, error: null}
+    try {
+      return {block, ast: parseCfgExpression(block.cfg), error: null}
+    } catch (error) {
+      return {block, ast: null, error}
+    }
+  })
+}
+
+function blockDependencies(block) {
+  return Array.isArray(block.dependencies) ? block.dependencies : []
+}
+
+function recordBlockEvaluation(blockEvaluationByKey, block, triple, result) {
+  const key = `${block.kind}:${block.cfg}`
+  if (!blockEvaluationByKey.has(key)) blockEvaluationByKey.set(key, new Map())
+  blockEvaluationByKey.get(key).set(triple, result)
+}
+
+function unknownCfgReason(result) {
+  return [...new Set(result.reasons)].join('; ') || 'cfg condition could not be evaluated'
+}
+
+function evaluateBlockForTriple(blockParse, state, active, blockResults, blockEvaluationByKey, uncovered) {
+  const {block, ast, error} = blockParse
+  const {triple, platform} = state
   const label = blockLabel(block)
-  const violations = []
-  for (const crate of dependencies) {
-    const rule = matchingRule(crate)
-    if (!rule) continue
-    const outOfScope = activePlatforms.filter(platform => !rule.platforms.includes(platform))
-    if (outOfScope.length > 0) {
-      violations.push(`${crate} in ${label} leaks to ${outOfScope.join(', ')}; allowed ${rule.platforms.join('/')}`)
+  const dependencies = blockDependencies(block)
+  let result
+  if (error) {
+    const reason = `cannot parse ${label}: ${error.message}`
+    result = cfgResult(CFG_UNKNOWN, [reason])
+    uncovered.push({target: triple, platform, condition: label, dependencies: [...dependencies], reason})
+  } else {
+    result = evaluateBlockOnTarget(block, ast, state)
+    if (result.value === CFG_TRUE) dependencies.forEach(crate => active.add(crate))
+    else if (result.value === CFG_UNKNOWN) {
+      uncovered.push({target: triple, platform, condition: label, dependencies: [...dependencies], reason: unknownCfgReason(result)})
     }
   }
-  return violations
+  blockResults[label] = {value: result.value, reasons: [...new Set(result.reasons)]}
+  recordBlockEvaluation(blockEvaluationByKey, block, triple, result)
 }
 
-function checkPlatformDependencyPlacement(globalDependencies, targetBlocks) {
-  return [...globalDependencyViolations(globalDependencies), ...targetBlocks.flatMap(targetBlockViolations)]
-}
-
-function blockActiveForPlatform(block, platform) {
-  try {
-    if (block.kind === 'triple') return tripleMatchesPlatform(block.cfg, platform)
-    return evaluateCfgExpression(block.cfg, platform)
-  } catch {
-    return false
+function evaluateTripleDependencies(state, globalDependencies, blockParses, blockEvaluationByKey, uncovered) {
+  const active = new Set(globalDependencies)
+  const blockResults = {}
+  for (const blockParse of blockParses) {
+    evaluateBlockForTriple(blockParse, state, active, blockResults, blockEvaluationByKey, uncovered)
+  }
+  const effectiveDependencies = state.available ? [...active].sort(compareText) : null
+  return {
+    evaluation: {
+      triple: state.triple,
+      platform: state.platform,
+      available: state.available,
+      ...(state.available ? {} : {error: state.error}),
+      facts: state.facts,
+      effectiveDependencies,
+      blocks: blockResults
+    },
+    effectiveDependencies
   }
 }
 
-function computeEffectiveDependencies(globalDependencies, targetBlocks) {
-  const effective = {}
+function outOfScopeTargets(rule, evaluations) {
+  return SUPPORTED_TARGETS.filter(({platform, triple}) => !rule.platforms.includes(platform) && evaluations.get(triple)?.value === CFG_TRUE)
+}
+
+function collectBlockViolations(blockParses, blockEvaluationByKey, violations) {
+  for (const {block, error} of blockParses) {
+    const label = blockLabel(block)
+    const dependencies = blockDependencies(block)
+    if (error) {
+      violations.push(...blockParseErrors(block, dependencies, error))
+      continue
+    }
+    const evaluations = blockEvaluationByKey.get(`${block.kind}:${block.cfg}`)
+    for (const crate of dependencies) {
+      const rule = matchingRule(crate)
+      if (!rule) continue
+      const outOfScope = outOfScopeTargets(rule, evaluations)
+      if (outOfScope.length === 0) continue
+      const outOfScopeText = outOfScope.map(entry => `${entry.platform} (${entry.triple})`).join(', ')
+      violations.push(`${crate} in ${label} leaks to ${outOfScopeText}; allowed ${rule.platforms.join('/')}`)
+    }
+  }
+}
+
+function effectivePlatformDependencies(globalDependencies, triples, effectiveByTriple) {
+  const dependencies = new Set(globalDependencies)
+  for (const triple of triples) {
+    for (const crate of effectiveByTriple[triple] ?? []) dependencies.add(crate)
+  }
+  return [...dependencies].sort(compareText)
+}
+
+function buildPlatformSummaries(globalDependencies, tripleEvaluations, effectiveByTriple) {
+  const effectiveDependenciesByTarget = {}
+  const platformEvaluations = {}
   for (const platform of TARGET_PLATFORMS) {
-    const dependencies = new Set(globalDependencies)
-    for (const block of targetBlocks) {
-      if (!blockActiveForPlatform(block, platform)) continue
-      for (const crate of block.dependencies) dependencies.add(crate)
+    const triples = PLATFORM_TARGET_TRIPLES[platform]
+    effectiveDependenciesByTarget[platform] = effectivePlatformDependencies(globalDependencies, triples, effectiveByTriple)
+    platformEvaluations[platform] = {
+      triples: [...triples],
+      available: triples.every(triple => tripleEvaluations[triple]?.available === true),
+      effectiveDependencies: [...effectiveDependenciesByTarget[platform]]
     }
-    effective[platform] = [...dependencies].sort(compareText)
   }
-  return effective
+  return {effectiveDependenciesByTarget, platformEvaluations}
 }
 
-function collectPlatformDependencies(rootDir, packageVersion) {
-  const parsed = parseCargoManifest(readText(rootDir, 'src-tauri/Cargo.toml'))
-  const violations = checkPlatformDependencyPlacement(parsed.globalDependencies, parsed.targetBlocks)
-  const effectiveDependenciesByTarget = computeEffectiveDependencies(parsed.globalDependencies, parsed.targetBlocks)
+function collectUnavailableTargetUncovered(targetBlocks, targetStates, uncovered) {
+  if (targetBlocks.length > 0) return
+  for (const {triple, platform} of SUPPORTED_TARGETS) {
+    const state = targetStates.get(triple)
+    if (state.available) continue
+    uncovered.push({target: triple, platform, condition: 'target cfg facts', dependencies: [], reason: `target cfg unavailable for ${triple}: ${state.error}`})
+  }
+}
+
+function collectRejectedByRule(globalDependencies, targetBlocks, effectiveDependenciesByTarget) {
   const rejectedByRule = {}
-  for (const crate of new Set([...parsed.globalDependencies, ...parsed.targetBlocks.flatMap(block => block.dependencies)])) {
+  const crates = new Set([...globalDependencies, ...targetBlocks.flatMap(block => blockDependencies(block))])
+  for (const crate of crates) {
     const rule = matchingRule(crate)
     if (!rule) continue
     const leaked = TARGET_PLATFORMS.filter(platform => !rule.platforms.includes(platform) && effectiveDependenciesByTarget[platform].includes(crate))
     if (leaked.length > 0) rejectedByRule[crate] = leaked
   }
+  return sortRecord(rejectedByRule)
+}
+
+function evaluatePlatformDependencyIsolation(globalDependencies, targetBlocks, options = {}) {
+  const targetStates = resolveTargetStates(options)
+  const blockParses = parseCfgBlocks(targetBlocks)
+  const tripleEvaluations = {}
+  const effectiveDependenciesByTriple = {}
+  const uncovered = []
+  const violations = globalDependencyViolations(globalDependencies)
+  const blockEvaluationByKey = new Map()
+
+  for (const {triple} of SUPPORTED_TARGETS) {
+    const result = evaluateTripleDependencies(targetStates.get(triple), globalDependencies, blockParses, blockEvaluationByKey, uncovered)
+    tripleEvaluations[triple] = result.evaluation
+    effectiveDependenciesByTriple[triple] = result.effectiveDependencies
+  }
+  collectBlockViolations(blockParses, blockEvaluationByKey, violations)
+  const {effectiveDependenciesByTarget, platformEvaluations} = buildPlatformSummaries(globalDependencies, tripleEvaluations, effectiveDependenciesByTriple)
+  collectUnavailableTargetUncovered(targetBlocks, targetStates, uncovered)
+
+  return {
+    globalDependencies,
+    targetBlocks,
+    targetMatrix: {
+      supported: SUPPORTED_TARGETS.map(({platform, triple}) => ({platform, triple})),
+      sources: [...TARGET_MATRIX_NOTES.sources],
+      discrepancies: [...TARGET_MATRIX_NOTES.discrepancies]
+    },
+    platformEvaluations,
+    tripleEvaluations,
+    effectiveDependenciesByTarget,
+    effectiveDependenciesByTriple,
+    rejectedByRule: collectRejectedByRule(globalDependencies, targetBlocks, effectiveDependenciesByTarget),
+    uncovered,
+    violations,
+    isolated: violations.length === 0 && uncovered.length === 0
+  }
+}
+
+function collectPlatformDependencies(rootDir, packageVersion, options = {}) {
+  const parsed = parseCargoManifest(readText(rootDir, 'src-tauri/Cargo.toml'))
+  const isolation = evaluatePlatformDependencyIsolation(parsed.globalDependencies, parsed.targetBlocks, options)
   return {
     cargoPackageVersion: parsed.packageVersion,
     matchesPackageJson: parsed.packageVersion === packageVersion,
-    globalDependencies: parsed.globalDependencies,
-    targetBlocks: parsed.targetBlocks,
-    effectiveDependenciesByTarget,
-    rejectedByRule: sortRecord(rejectedByRule),
-    violations,
-    isolated: violations.length === 0
+    ...isolation
   }
 }
 
@@ -479,7 +996,7 @@ export function collectCompatMatrix(rootDir = ROOT, options = {}) {
   const root = resolve(rootDir)
   const hostManifest = readJson(root, 'package.json')
   const packages = collectPackages(root)
-  const platformDependencies = collectPlatformDependencies(root, hostManifest.version)
+  const platformDependencies = collectPlatformDependencies(root, hostManifest.version, options)
   return {
     schemaVersion: 1,
     task: 'R17',
@@ -673,14 +1190,30 @@ function validatePlatformDependencies(matrix, problems) {
     problems.push('platformDependencies must include parsed global dependencies and target blocks')
     return
   }
-  const violations = checkPlatformDependencyPlacement(isolation.globalDependencies, isolation.targetBlocks)
-  if (violations.length) problems.push(...violations)
+  const storedFacts = extractStoredTargetFacts(isolation)
+  if (!storedFacts) {
+    problems.push('platformDependencies.tripleEvaluations must include every supported target triple')
+    return
+  }
+  const expected = evaluatePlatformDependencyIsolation(isolation.globalDependencies, isolation.targetBlocks, {targetFacts: storedFacts})
+  if (expected.violations.length > 0) problems.push(...expected.violations)
+  if (expected.uncovered.length > 0) problems.push(...expected.uncovered.map(uncoveredMessage))
   if (!isolation.isolated || isolation.violations?.length) problems.push('platform dependency isolation check must be clean')
-  const expectedEffective = computeEffectiveDependencies(isolation.globalDependencies, isolation.targetBlocks)
+  if (isolation.isolated !== expected.isolated) problems.push('platformDependencies.isolated must match target cfg evaluation')
+  if (!Array.isArray(isolation.uncovered)) {
+    problems.push('platformDependencies.uncovered is required')
+  } else if (!isDeepStrictEqual(isolation.uncovered, expected.uncovered)) {
+    problems.push('platformDependencies.uncovered must match target cfg evaluation')
+  }
   if (!isPlainObject(isolation.effectiveDependenciesByTarget)) {
     problems.push('platformDependencies.effectiveDependenciesByTarget is required')
-  } else if (!isDeepStrictEqual(sortRecord(isolation.effectiveDependenciesByTarget), expectedEffective)) {
+  } else if (!isDeepStrictEqual(sortRecord(isolation.effectiveDependenciesByTarget), sortRecord(expected.effectiveDependenciesByTarget))) {
     problems.push('platformDependencies.effectiveDependenciesByTarget must match evaluated target dependencies')
+  }
+  if (!isPlainObject(isolation.effectiveDependenciesByTriple)) {
+    problems.push('platformDependencies.effectiveDependenciesByTriple is required')
+  } else if (!isDeepStrictEqual(sortRecord(isolation.effectiveDependenciesByTriple), sortRecord(expected.effectiveDependenciesByTriple))) {
+    problems.push('platformDependencies.effectiveDependenciesByTriple must match evaluated target dependencies')
   }
 }
 
@@ -1312,6 +1845,7 @@ function printCheckSummary(matrix, values, lockComparison) {
     `M5 compatibility matrix OK: host ${matrix.host.packageVersion} API v${matrix.host.hostApiVersion}, ` +
       `${digests} contract digests, ${matrix.scenarios.length} scenarios, ` +
       `${matrix.platformDependencies.targetBlocks.length} target dependency blocks, ` +
+      `${Object.keys(matrix.platformDependencies.effectiveDependenciesByTriple).length} target triples, ` +
       `${Object.keys(matrix.platformDependencies.effectiveDependenciesByTarget).length} target profiles${lockSummary}.`
   )
 }

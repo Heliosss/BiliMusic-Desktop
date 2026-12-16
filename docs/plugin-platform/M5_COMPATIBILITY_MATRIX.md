@@ -42,20 +42,22 @@
 
 ## 平台依赖隔离
 
-`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块内，不得泄漏到全局 `[dependencies]`。脚本内置 Rust `cfg(...)` 递归下降解析器与布尔求值器，支持 `all(...)`、`any(...)`、`not(...)`、键值对 `target_os` / `target_env` / `target_family` 以及 `unix`、`windows`、`desktop`、`mobile` 标识符，也解析裸目标三元组条件块（例如 `x86_64-pc-windows-msvc`）。
+`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块或裸目标三元组块内，不得泄漏到全局 `[dependencies]`。脚本按 `.github/workflows/release-all.yml`、`release-publish.yml`、`android.yml`、`ios.yml`、`build.yml`、`scripts/release_build.py` 与 `scripts/android-target.mjs` 核对实际构建目标，先读取每个真实目标三元组的 `rustc --print cfg --target <triple>` 事实集合，再按平台汇总：
 
-对每个目标环境画像逐一求值并生成 `platformDependencies.effectiveDependenciesByTarget`：
+| 平台 | 目标三元组 |
+| --- | --- |
+| `macos` | `aarch64-apple-darwin`、`x86_64-apple-darwin` |
+| `windows` | `x86_64-pc-windows-msvc`、`aarch64-pc-windows-msvc` |
+| `linux` | `x86_64-unknown-linux-gnu` |
+| `android` | `aarch64-linux-android`、`armv7-linux-androideabi` |
+| `ios` | `aarch64-apple-ios` |
+| `harmony` | `aarch64-unknown-linux-ohos` |
 
-| 画像 | `target_os` | `target_env` | `target_family` | 说明 |
-| --- | --- | --- | --- | --- |
-| `macos` | `macos` | 空 | `unix` | 桌面端 |
-| `windows` | `windows` | `msvc` | `windows` | 桌面端 |
-| `linux` | `linux` | `gnu` | `unix` | 桌面端 |
-| `android` | `android` | 空 | `unix` | 移动端 |
-| `ios` | `ios` | 空 | `unix` | 移动端 |
-| `harmony` | `linux` | `ohos` | `unix` | 鸿蒙（Linux 目标 OS + OHOS 环境） |
+目标差异说明：`scripts/tauri.mjs` 为 `x86_64-linux-android`、`i686-linux-android`、`aarch64-apple-ios-sim` 与 `x86_64-apple-ios` 生成绑定，但发布工作流与 `scripts/release_build.py` 只构建上表三元组；因此 Android 发布 ABI 为 `aarch64` 与 `armv7` 两项。`src-tauri/build.rs` 没有自定义 `cargo:rustc-cfg`，`tauri-build` 的 `desktop` / `mobile` 别名也不在 `rustc --print cfg` 事实内，目标依赖中使用这类无法确认的谓词会报 `uncovered` 并失败。校验只核对生产 `[target.<spec>.dependencies]` 依赖块，`dev-dependencies` / `build-dependencies` 不进入平台隔离规则。
 
-平台专有依赖规则在全部非允许目标上求值结果必须严格为 `false`，任一越界或 `cfg` 无法解析都会输出「依赖名 + 条件表达式 + 越界平台列表」违规：
+脚本内置 Rust `cfg(...)` 递归下降解析器与三值求值器（`true` / `false` / `unknown`），支持 `all(...)`、`any(...)`、`not(...)`、键值对（含 `target_feature`、`target_has_atomic` 等同名多值键）、裸谓词（`unix`、`windows` 等）以及裸目标三元组块。求值先固定每个目标三元组的事实集合，再汇总到平台；`platformDependencies.tripleEvaluations` 记录每个三元组的 `available`、`facts`、各块求值结果与有效依赖，`platformDependencies.platformEvaluations` 与 `effectiveDependenciesByTarget` 给出平台汇总。
+
+平台专有依赖规则在全部非允许目标上求值结果必须严格为 `false`，任一越界输出「依赖名 + 原始条件表达式 + `平台 (目标三元组)`」。若目标 cfg 无法读取（`rustc` 失败、三元组事实缺失）、`cfg` 解析失败，或条件含无法确认的键/谓词，脚本必须输出带目标、平台、条件、依赖和原因的 `uncovered` 项并失败，`isolated` 与退出码不能为通过：
 
 - macOS / Apple：`objc2*` 仅允许 macOS 与 iOS；`mac-notification-sys`、`cocoa`、`core-foundation*` 仅允许 macOS。
 - Windows：`windows`、`windows-*`、`winreg`、`webview2-com*` 仅允许 Windows。
@@ -63,7 +65,7 @@
 - iOS：`tauri-plugin-ios-player` 仅允许 iOS。
 - Linux：`gtk*`、`webkit2gtk*` 仅允许 Linux 且不得泄漏到鸿蒙；例如 `cfg(all(target_os = "linux", not(target_env = "ohos")))` 在 `linux` 为 `true`、在 `harmony` 为 `false`。去掉 `not(target_env = "ohos")` 或写成 `any(target_os = "linux", target_env = "ohos")` 会被判定越界。
 
-负向回归用例覆盖 `any(target_os = "windows", target_os = "linux")` 携带 `winreg`、`not(target_os = "macos")` 携带 `winreg`、`gtk` 条件泄漏到鸿蒙以及不可解析的 `cfg(...)`，均要求 `collectCompatMatrix` / `validateCompatMatrix` 与 CLI `--check` 失败并指出越界平台。
+负向回归用例覆盖 `any(target_os = "windows", target_os = "linux")` 携带 `winreg`、`not(target_os = "macos")` 携带 `winreg`、`gtk` 条件泄漏到鸿蒙、`any(target_os = "windows", all(target_os = "linux", target_arch = "x86_64"))` 在 Linux x86_64 越界、合法 Windows x86_64 限定、Windows ARM64/x86_64 的 `target_arch` 与裸三元组分歧、未知谓词/未知键与缺失目标事实的 `uncovered` 失败、不可解析的 `cfg(...)`，以及 `--check` 不重写锁文件，均要求 `collectCompatMatrix` / `validateCompatMatrix` 与 CLI `--check` 给出对应结论。
 
 ## 冻结清单与版本锁定
 

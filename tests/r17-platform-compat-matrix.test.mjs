@@ -8,7 +8,7 @@ import {dirname, join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
-import {collectCompatMatrix, compareCompatLock, createCompatLock, evaluateCfgExpression, validateCompatMatrix, verifyCatalogAndInstallerMatrix} from '../scripts/plugins/m5-compat-matrix.mjs'
+import {collectCompatMatrix, compareCompatLock, createCompatLock, evaluateCfgExpression, evaluateCfgWithFacts, loadRustcCfgFacts, SUPPORTED_TARGETS, validateCompatMatrix, verifyCatalogAndInstallerMatrix} from '../scripts/plugins/m5-compat-matrix.mjs'
 import {buildCatalog} from '../scripts/plugins/catalog.mjs'
 import {HOST_API_VERSION, PLUGIN_PLATFORMS, PluginError, validateManifest} from '../packages/plugin-sdk/contract.mjs'
 import {buildPluginArchive} from '../packages/plugin-tools/dist/archive.js'
@@ -275,6 +275,173 @@ test('Cargo cfg expressions are fully evaluated and reject non-target dependency
   cases.push(brokenValidation)
 
   assert.equal(cases.length, 5)
+})
+
+function rewriteTargetHeader(directory, fromHeader, toHeader) {
+  const cargoPath = join(directory, 'src-tauri/Cargo.toml')
+  const source = readFileSync(cargoPath, 'utf8')
+  assert.ok(source.includes(fromHeader), `expected to find ${fromHeader}`)
+  writeFileSync(cargoPath, source.replace(fromHeader, toHeader))
+}
+
+function blockFor(matrix, conditionFragment) {
+  return matrix.platformDependencies.targetBlocks.find(block => block.cfg.includes(conditionFragment))
+}
+
+function blockEvaluation(matrix, block, triple) {
+  return matrix.platformDependencies.tripleEvaluations[triple].blocks[block.kind === 'triple' ? `target ${block.cfg}` : `cfg(${block.cfg})`]
+}
+
+test('tri-state cfg evaluation reads real rustc facts and never treats unknown predicates as false', () => {
+  const linux = loadRustcCfgFacts('x86_64-unknown-linux-gnu')
+  assert.equal(linux.available, true, linux.error)
+  const facts = linux.facts
+  assert.equal(evaluateCfgWithFacts('target_feature = "sse2"', facts), 'true')
+  assert.equal(evaluateCfgWithFacts('target_feature = "neon"', facts), 'false')
+  assert.equal(evaluateCfgWithFacts('target_has_atomic = "64"', facts), 'true')
+  assert.equal(evaluateCfgWithFacts('all(target_os = "linux", not(target_env = "ohos"))', facts), 'true')
+  assert.equal(evaluateCfgWithFacts('desktop', facts), 'unknown')
+  assert.equal(evaluateCfgWithFacts('mobile', facts), 'unknown')
+  assert.equal(evaluateCfgWithFacts('not(custom_unknown_flag)', facts), 'unknown')
+  assert.equal(evaluateCfgWithFacts('all(target_os = "windows", custom_unknown_flag)', facts), 'false')
+  assert.equal(evaluateCfgWithFacts('any(target_os = "linux", custom_unknown_flag)', facts), 'true')
+  assert.equal(evaluateCfgWithFacts('all(custom_unknown_flag, unknown_key = "foo")', facts), 'unknown')
+})
+
+test('Linux x86_64 target triple rejects Windows dependencies widened through target_arch', t => {
+  const repo = makeTempRepo(t)
+  const originalLock = readFileSync(repo.lockPath, 'utf8')
+  const condition = 'any(target_os = "windows", all(target_os = "linux", target_arch = "x86_64"))'
+  rewriteTargetHeader(repo.directory, `[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(${condition})'.dependencies]`)
+  const matrix = collectCompatMatrix(repo.directory, {baselineSha})
+  const validation = validateCompatMatrix(matrix)
+  assert.equal(validation.ok, false)
+  assert.equal(matrix.platformDependencies.isolated, false)
+  assert.equal(matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-unknown-linux-gnu'].includes('winreg'), true)
+  assert.equal(matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-unknown-linux-gnu'].includes('webview2-com'), true)
+  assert.equal(matrix.platformDependencies.effectiveDependenciesByTriple['armv7-linux-androideabi'].includes('winreg'), false)
+  const block = blockFor(matrix, 'target_arch = "x86_64"')
+  assert.ok(block)
+  assert.equal(blockEvaluation(matrix, block, 'x86_64-unknown-linux-gnu').value, 'true')
+  assert.equal(blockEvaluation(matrix, block, 'aarch64-linux-android').value, 'false')
+  const problem = validation.problems.find(entry => entry.includes('winreg'))
+  assert.ok(problem)
+  assert.ok(problem.includes(`cfg(${condition})`))
+  assert.ok(problem.includes('x86_64-unknown-linux-gnu'))
+  assert.match(problem, /linux/)
+  const cli = runCompatCli(['--check', '--root', repo.directory, '--lock', repo.lockPath, '--baseline', baselineSha])
+  assert.notEqual(cli.status, 0)
+  assert.match(cli.stderr, /winreg/)
+  assert.match(cli.stderr, /webview2-com/)
+  assert.match(cli.stderr, /x86_64-unknown-linux-gnu/)
+  assert.match(cli.stderr, /linux/)
+  assert.ok(cli.stderr.includes(`cfg(${condition})`))
+  assert.equal(readFileSync(repo.lockPath, 'utf8'), originalLock)
+})
+
+test('Windows x86_64-only dependency block is isolated and does not leak to Linux or Windows ARM64', t => {
+  const repo = makeTempRepo(t)
+  const condition = 'all(target_os = "windows", target_arch = "x86_64")'
+  rewriteTargetHeader(repo.directory, `[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(${condition})'.dependencies]`)
+  const matrix = collectCompatMatrix(repo.directory, {baselineSha})
+  assert.deepEqual(validateCompatMatrix(matrix), {ok: true, problems: []})
+  assert.equal(matrix.platformDependencies.isolated, true)
+  assert.deepEqual(matrix.platformDependencies.violations, [])
+  assert.deepEqual(matrix.platformDependencies.uncovered, [])
+  assert.ok(matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-pc-windows-msvc'].includes('winreg'))
+  assert.ok(matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-pc-windows-msvc'].includes('webview2-com'))
+  assert.ok(!matrix.platformDependencies.effectiveDependenciesByTriple['aarch64-pc-windows-msvc'].includes('winreg'))
+  assert.ok(!matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-unknown-linux-gnu'].includes('winreg'))
+  const block = blockFor(matrix, 'target_arch = "x86_64"')
+  assert.equal(blockEvaluation(matrix, block, 'x86_64-pc-windows-msvc').value, 'true')
+  assert.equal(blockEvaluation(matrix, block, 'aarch64-pc-windows-msvc').value, 'false')
+  assert.equal(blockEvaluation(matrix, block, 'x86_64-unknown-linux-gnu').value, 'false')
+  const cli = runCompatCli(['--check', '--root', repo.directory, '--lock', repo.lockPath, '--baseline', baselineSha])
+  assert.equal(cli.status, 0, cli.stderr)
+})
+
+test('Windows ARM64 and x86_64 activate target_arch cfg and bare triple blocks differently', t => {
+  const armCfgRepo = makeTempRepo(t)
+  const armCondition = 'all(target_os = "windows", target_arch = "aarch64")'
+  rewriteTargetHeader(armCfgRepo.directory, `[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(${armCondition})'.dependencies]`)
+  const armCfgMatrix = collectCompatMatrix(armCfgRepo.directory, {baselineSha})
+  assert.deepEqual(validateCompatMatrix(armCfgMatrix), {ok: true, problems: []})
+  const armBlock = blockFor(armCfgMatrix, 'target_arch = "aarch64"')
+  assert.equal(blockEvaluation(armCfgMatrix, armBlock, 'aarch64-pc-windows-msvc').value, 'true')
+  assert.equal(blockEvaluation(armCfgMatrix, armBlock, 'x86_64-pc-windows-msvc').value, 'false')
+  assert.ok(armCfgMatrix.platformDependencies.effectiveDependenciesByTriple['aarch64-pc-windows-msvc'].includes('winreg'))
+  assert.ok(!armCfgMatrix.platformDependencies.effectiveDependenciesByTriple['x86_64-pc-windows-msvc'].includes('winreg'))
+
+  const tripleCases = [
+    {triple: 'x86_64-pc-windows-msvc', active: 'x86_64-pc-windows-msvc', inactive: 'aarch64-pc-windows-msvc'},
+    {triple: 'aarch64-pc-windows-msvc', active: 'aarch64-pc-windows-msvc', inactive: 'x86_64-pc-windows-msvc'}
+  ]
+  for (const {triple, active, inactive} of tripleCases) {
+    const repo = makeTempRepo(t)
+    rewriteTargetHeader(repo.directory, `[target.'cfg(target_os = "windows")'.dependencies]`, `[target.${triple}.dependencies]`)
+    const matrix = collectCompatMatrix(repo.directory, {baselineSha})
+    assert.deepEqual(validateCompatMatrix(matrix), {ok: true, problems: []})
+    const block = blockFor(matrix, triple)
+    assert.equal(block.kind, 'triple')
+    assert.equal(blockEvaluation(matrix, block, active).value, 'true')
+    assert.equal(blockEvaluation(matrix, block, inactive).value, 'false')
+    assert.ok(matrix.platformDependencies.effectiveDependenciesByTriple[active].includes('winreg'))
+    assert.ok(!matrix.platformDependencies.effectiveDependenciesByTriple[inactive].includes('winreg'))
+    assert.ok(!matrix.platformDependencies.effectiveDependenciesByTriple['x86_64-unknown-linux-gnu'].includes('winreg'))
+  }
+})
+
+test('unknown cfg predicates and unavailable target facts are reported as uncovered failures', t => {
+  for (const condition of ['custom_unknown_flag', 'unknown_key = "foo"']) {
+    const repo = makeTempRepo(t)
+    const originalLock = readFileSync(repo.lockPath, 'utf8')
+    rewriteTargetHeader(repo.directory, `[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(${condition})'.dependencies]`)
+    const matrix = collectCompatMatrix(repo.directory, {baselineSha})
+    const validation = validateCompatMatrix(matrix)
+    assert.equal(validation.ok, false)
+    assert.equal(matrix.platformDependencies.isolated, false)
+    assert.ok(matrix.platformDependencies.uncovered.length > 0)
+    const entry = matrix.platformDependencies.uncovered.find(item => item.target === 'x86_64-unknown-linux-gnu' && item.condition === `cfg(${condition})`)
+    assert.ok(entry)
+    assert.equal(entry.platform, 'linux')
+    assert.ok(entry.dependencies.includes('winreg'))
+    assert.match(entry.reason, /unknown/)
+    assert.ok(validation.problems.some(problem => problem.includes('uncovered') && problem.includes('winreg') && problem.includes(condition)))
+    const cli = runCompatCli(['--check', '--root', repo.directory, '--lock', repo.lockPath, '--baseline', baselineSha])
+    assert.notEqual(cli.status, 0)
+    assert.match(cli.stderr, /uncovered/)
+    assert.ok(cli.stderr.includes(condition))
+    assert.match(cli.stderr, /winreg/)
+    assert.equal(readFileSync(repo.lockPath, 'utf8'), originalLock)
+  }
+
+  const facts = {}
+  for (const {triple} of SUPPORTED_TARGETS) {
+    const loaded = loadRustcCfgFacts(triple)
+    assert.equal(loaded.available, true, `${triple}: ${loaded.error}`)
+    facts[triple] = loaded.facts
+  }
+  const missingTriple = 'aarch64-pc-windows-msvc'
+  const missingFacts = {...facts}
+  delete missingFacts[missingTriple]
+  const missingRepo = makeTempRepo(t)
+  const missingMatrix = collectCompatMatrix(missingRepo.directory, {baselineSha, targetFacts: missingFacts})
+  assert.equal(missingMatrix.platformDependencies.isolated, false)
+  assert.equal(missingMatrix.platformDependencies.tripleEvaluations[missingTriple].available, false)
+  assert.ok(missingMatrix.platformDependencies.uncovered.some(item => item.target === missingTriple && item.platform === 'windows' && item.dependencies.length > 0 && item.reason.includes('unavailable')))
+  assert.equal(validateCompatMatrix(missingMatrix).ok, false)
+
+  const unknownTriple = 'x86_64-unknown-linux-gnu'
+  const brokenFacts = {...facts, [unknownTriple]: {available: false, error: 'error: unknown target triple'}}
+  const brokenRepo = makeTempRepo(t)
+  const brokenMatrix = collectCompatMatrix(brokenRepo.directory, {baselineSha, targetFacts: brokenFacts})
+  assert.equal(brokenMatrix.platformDependencies.isolated, false)
+  assert.ok(brokenMatrix.platformDependencies.uncovered.some(item => item.target === unknownTriple && item.reason.includes('unknown target triple') && item.dependencies.includes('winreg')))
+  assert.equal(validateCompatMatrix(brokenMatrix).ok, false)
+
+  const missingRustc = loadRustcCfgFacts('definitely-not-a-real-rust-target')
+  assert.equal(missingRustc.available, false)
+  assert.match(missingRustc.error, /failed/)
 })
 
 test('frozen compatibility lock detects any contract or version change with exact expected/actual fields', t => {
