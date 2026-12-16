@@ -48,11 +48,14 @@ export function useLyricPlaybackSnapshot(options?: {readonly trackProgress?: boo
   const trackProgress = options?.trackProgress ?? true
   const current = usePlayerReadonly(state => state.current)
   const status = usePlayerReadonly(state => state.status)
-  const progressSeconds = usePlayerReadonly(state => (trackProgress ? state.progressSeconds : 0))
+  const subscribedProgress = usePlayerReadonly(state => (trackProgress ? state.progressSeconds : 0))
   const durationSeconds = usePlayerReadonly(state => state.durationSeconds)
   const rate = usePlayerReadonly(state => state.rate)
   const playbackIdentity = usePlayerReadonly(() => logicalPlaybackIdentity())
-  return useMemo(() => createLyricPlaybackSnapshot({current, status, progressSeconds, durationSeconds, rate}, playbackIdentity, playbackClock), [current, status, progressSeconds, durationSeconds, rate, playbackIdentity])
+  return useMemo(() => {
+    const progressSeconds = trackProgress ? subscribedProgress : getPlayerReadonlyState().progressSeconds
+    return createLyricPlaybackSnapshot({current, status, progressSeconds, durationSeconds, rate}, playbackIdentity, playbackClock)
+  }, [current, status, trackProgress, subscribedProgress, durationSeconds, rate, playbackIdentity])
 }
 
 export type LyricTimelineSource = 'subtitles' | 'chapter' | 'lyrics'
@@ -120,8 +123,9 @@ export function resolveLyricTimeline(input: ResolveLyricTimelineInput): Resolved
     biasMs = storedBiasMs
     timed = syncedLyrics
   }
-  const holdUntilNext = input.holdUntilNext ?? true
-  const timeMsAt = (positionSeconds?: number) => (positionSeconds ?? playback.progressSeconds) * 1000 - biasMs
+  const holdUntilNext = input.holdUntilNext ?? source !== 'subtitles'
+  const sampleSeconds = (positionSeconds?: number) => positionSeconds ?? (playback.playing ? playback.clockSeconds() : playback.progressSeconds)
+  const timeMsAt = (positionSeconds?: number) => sampleSeconds(positionSeconds) * 1000 - biasMs
   const lineIndexAt = (positionSeconds?: number) => (timed ? lyricAt(lines, timeMsAt(positionSeconds), holdUntilNext) : -1)
   return {
     source,

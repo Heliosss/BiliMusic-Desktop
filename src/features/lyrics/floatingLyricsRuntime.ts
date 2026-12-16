@@ -99,15 +99,13 @@ export function startFloatingLyrics() {
     const chapter = playingChapter()
     const playback = createLyricPlaybackSnapshot(state, logicalPlaybackIdentity(), playbackClock)
     const expectedScope = subtitleScope(current?.source)
-    const subtitlesActive = Boolean(expectedScope && captions.active && captions.scope === expectedScope && captions.lines !== undefined)
     const sourceTimeline = resolveLyricTimeline({
       playback,
       storedLines: lines,
       storedBiasMs: stored?.biasMs || 0,
       syncedLyrics: lines.length > 0,
       chapter: chapter ? {index: chapter.index, title: chapter.title, artist: chapter.artist, lines: chapter.lines, timed: chapter.timed, biasDeltaMs: 0} : undefined,
-      subtitles: {active: captions.active && Boolean(expectedScope), scope: captions.scope, expectedScope, lines: captions.lines},
-      holdUntilNext: !subtitlesActive
+      subtitles: {active: captions.active && Boolean(expectedScope), scope: captions.scope, expectedScope, lines: captions.lines}
     })
     const windowed = isMobile && sourceTimeline.lines.length > NATIVE_WINDOW_THRESHOLD
     if (sourceTimeline.lines !== displaySource) {

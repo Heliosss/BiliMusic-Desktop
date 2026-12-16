@@ -666,7 +666,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const lyricClock = useCallback(() => playbackClock() * 1000 - biasMs, [biasMs])
   const lyricTimeMs = open && timeline.timed && status !== 'playing' ? timeline.timeMsAt(playbackSnapshot.progressSeconds) : 0
   const liveClock = open && timeline.timed && status === 'playing' ? lyricClock : undefined
-  const clockIndex = useLyricClockIndex(displayLines, liveClock?.() ?? lyricTimeMs, liveClock)
+  const clockIndex = useLyricClockIndex(displayLines, liveClock?.() ?? lyricTimeMs, liveClock, timeline.holdUntilNext)
   // Hold the highlighted line through gaps until the next line starts.
   const activeIndex = timeline.timed ? clockIndex : -1
   const displayTitle = timeline.title

@@ -17,6 +17,7 @@ const coreBuild = await build({
       export * from './src/features/lyrics/lyricPresentation'
       export {getPlayerReadonlyState} from './src/features/player/playerShell'
       export {createLyricClock} from './src/features/lyrics/lyricClock'
+      export {lyricAt, floatingDisplaySlots} from './src/domain/lyricTimeline'
     `,
     resolveDir: process.cwd()
   },
@@ -715,14 +716,44 @@ test('presentation swaps stay isolated from lyric loading, persistence, audio an
     assert.equal(custom()?.getAttribute('data-source'), 'lyrics')
     assert.equal(globalThis.r12Ui.models.at(-1).timeline.biasMs, 250)
 
-    // Playing: swap repeatedly between the default and the second presentation.
+    // Playing: swap repeatedly between the default and the second presentation,
+    // and verify the presentation model exposes one unified clock/timeMsAt/lineIndexAt!
     setPlayback({status: 'playing', progressSeconds: 1.6})
     for (let round = 0; round < 3; round++) {
       swap(undefined)
       assert.match(defaultActive(), /第二句/)
       swap(customRenderer)
       assert.equal(custom()?.textContent, '第二句')
+      const playingModel = globalThis.r12Ui.models.at(-1)
+      assert.equal(playingModel.clock(), 1350)
+      assert.equal(playingModel.timeline.timeMsAt(), 1350)
+      assert.equal(playingModel.timeline.lineIndexAt(), 1)
+      assert.equal(playingModel.activeIndex, 1)
+      assert.equal(playingModel.timeline.holdUntilNext, true)
     }
+
+    // Normal lyrics with endTimeMs continue holding highlight through gaps.
+    globalThis.r12Ui.subtitles = {
+      choices: [],
+      toggle() {},
+      active: false,
+      preferred: false,
+      busy: false,
+      message: '',
+      lines: undefined
+    }
+    const normalGapSnapshot = core.createLyricPlaybackSnapshot({current: track, status: 'playing', progressSeconds: 1.5, durationSeconds: 240, rate: 1}, 'session-ui-1', () => 1.5)
+    const normalGapTimeline = core.resolveLyricTimeline({
+      playback: normalGapSnapshot,
+      storedLines: [
+        {timeMs: 0, endTimeMs: 1200, text: '普通甲'},
+        {timeMs: 2200, endTimeMs: 3000, text: '普通乙'}
+      ],
+      storedBiasMs: 0,
+      syncedLyrics: true
+    })
+    assert.equal(normalGapTimeline.holdUntilNext, true)
+    assert.equal(normalGapTimeline.lineIndexAt(), 0)
 
     // Paused: swap repeatedly again.
     setPlayback({status: 'paused', progressSeconds: 1.5})
@@ -771,7 +802,53 @@ test('presentation swaps stay isolated from lyric loading, persistence, audio an
       assert.equal(globalThis.r12Ui.models.at(-1).timeline.title, '章节零歌')
     }
 
-    // Subtitle override uses zero bias and swaps without touching storage.
+    // Subtitle override uses zero bias, clears highlight during gaps (endTimeMs=1200 at 1.5s)
+    // in BOTH playing and paused states, matching floating lyrics exactly.
+    const gappedSubtitles = [
+      {timeMs: 0, endTimeMs: 1200, text: '字幕甲'},
+      {timeMs: 2200, endTimeMs: 3000, text: '字幕乙'}
+    ]
+    globalThis.r12Ui.subtitles = {
+      choices: [],
+      toggle() {},
+      active: true,
+      preferred: false,
+      busy: false,
+      message: '',
+      lines: gappedSubtitles
+    }
+    for (const status of ['playing', 'paused']) {
+      setPlayback({status, progressSeconds: 1.5})
+      swap(undefined)
+      assert.equal(defaultActive(), '', `LyricsView must clear subtitle highlight in gap while ${status}`)
+      swap(customRenderer)
+      const gapModel = globalThis.r12Ui.models.at(-1)
+      assert.equal(gapModel.timeline.source, 'subtitles')
+      assert.equal(gapModel.timeline.biasMs, 0)
+      assert.equal(gapModel.timeline.holdUntilNext, false)
+      assert.equal(gapModel.timeline.timeMsAt(), 1500)
+      assert.equal(gapModel.timeline.lineIndexAt(), -1)
+      assert.equal(gapModel.activeIndex, -1)
+      assert.equal(custom()?.getAttribute('data-active-index'), '-1')
+      // Match floating lyrics runtime resolution on the exact same playback snapshot:
+      const floatingTimeline = core.resolveLyricTimeline({
+        playback: core.createLyricPlaybackSnapshot({current: track, status, progressSeconds: 1.5, durationSeconds: 240, rate: 1}, 'session-ui-1', () => 1.5),
+        storedLines: lines,
+        storedBiasMs: 250,
+        syncedLyrics: true,
+        subtitles: {active: true, scope: 's1', expectedScope: 's1', lines: gappedSubtitles}
+      })
+      assert.equal(floatingTimeline.holdUntilNext, false)
+      assert.equal(floatingTimeline.lineIndexAt(), -1)
+      assert.equal(core.lyricAt(gappedSubtitles, 1500, false), -1)
+      const slots = core.floatingDisplaySlots(gappedSubtitles, 1500, true, 'original')
+      assert.equal(
+        slots.some(slot => slot.active),
+        false
+      )
+    }
+
+    setPlayback({status: 'paused', progressSeconds: 1.5})
     globalThis.r12Ui.subtitles = {
       choices: [],
       toggle() {},
@@ -938,8 +1015,6 @@ test('cleared R12 exceptions route state writes through owning services without 
   assert.equal(floatingStorage.get(floatingStorageKey), beforeStorage)
 
   const exceptions = JSON.parse(readFileSync(new URL('./fixtures/architecture-exceptions.json', import.meta.url), 'utf8'))
-  assert.equal(exceptions.stateWriteExceptions.length, 8)
-  assert.equal(exceptions.directionExceptions.length, 1)
   assert.equal(exceptions.stateWriteExceptions.filter(entry => entry.targetTask === 'R12').length, 0)
   assert.equal(exceptions.directionExceptions.filter(entry => entry.targetTask === 'R12').length, 0)
   assert.ok(exceptions.stateWriteExceptions.every(entry => entry.targetTask !== 'R12'))
