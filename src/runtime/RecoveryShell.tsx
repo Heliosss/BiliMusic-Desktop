@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {copyText} from '../shared/copyText'
-import {buildRecoverySummary, enablePluginSafeMode, resetExtensionThemeStorage, resolveDatabaseStatus, retryStartupDatabaseOpen, type BootFault, type StartupBootStatus} from './recovery'
+import {buildRecoverySummary, enablePluginSafeMode, fetchStartupBootStatus, isRecoveredPendingRestart, resetExtensionThemeStorage, resolveDatabaseStatus, retryStartupDatabaseOpen, type BootFault, type StartupBootStatus} from './recovery'
 import './recovery.css'
 
 function reloadWithoutRecovery() {
@@ -20,8 +20,11 @@ function databaseStatusLabel(status: StartupBootStatus): string {
   return '状态读取失败（' + reason + '）'
 }
 
-function recoveryDescription(state: ReturnType<typeof resolveDatabaseStatus>): string {
-  if (state === 'ok') return '当前处于最小恢复入口，未加载外部主题、插件与可选后台服务。'
+function recoveryDescription(state: ReturnType<typeof resolveDatabaseStatus>, status: StartupBootStatus): string {
+  if (state === 'ok') {
+    if (isRecoveredPendingRestart(status)) return '数据库已恢复，请完全退出后重新打开 BiliMusic 以加载完整功能。当前进程仍处于最小恢复入口，未加载外部主题、插件与可选后台服务。'
+    return '当前处于最小恢复入口，未加载外部主题、插件与可选后台服务。'
+  }
   if (state === 'failed') return '本机数据库未能正常打开，已进入最小恢复入口。原有数据库文件已原样保留，绝不会自动清理。'
   return '未能读取客户端启动状态，无法确认本机数据库是否正常，已进入最小恢复入口。'
 }
@@ -69,8 +72,28 @@ export function RecoveryShell({status, faults = [], onRetry}: {readonly status: 
       return
     }
     setBusy(true)
-    setNotice('正在重新尝试打开本机数据库…')
+    setNotice('正在重新检查启动状态…')
     try {
+      if (resolveDatabaseStatus(currentStatus) === 'unknown') {
+        const refreshed = await fetchStartupBootStatus()
+        setCurrentStatus(refreshed)
+        const refreshedState = resolveDatabaseStatus(refreshed)
+        if (refreshedState === 'unknown') {
+          const reason = refreshed.statusReadError ?? refreshed.detail
+          setNotice('仍未读取到启动状态，未打开数据库。' + (reason ? '原因：' + reason : ''))
+          return
+        }
+        if (refreshedState === 'ok') {
+          if (isRecoveredPendingRestart(refreshed)) {
+            setNotice('数据库已恢复，请完全退出后重新打开 BiliMusic 以加载完整功能。')
+            return
+          }
+          setNotice('启动状态正常，正在返回正常入口…')
+          reloadWithoutRecovery()
+          return
+        }
+      }
+      setNotice('正在重新尝试打开本机数据库…')
       const result = await retryStartupDatabaseOpen()
       if (!result) {
         reloadWithoutRecovery()
@@ -82,8 +105,8 @@ export function RecoveryShell({status, faults = [], onRetry}: {readonly status: 
         setNotice('数据库仍无法打开，原文件已保留未修改。' + detail)
         return
       }
-      if (result.restartRequired) {
-        setNotice('数据库已恢复正常。本次启动已跳过后台服务，请完全退出并重新打开 BiliMusic 以加载完整功能。')
+      if (result.restartRequired || isRecoveredPendingRestart(result.status)) {
+        setNotice('数据库已恢复，请完全退出后重新打开 BiliMusic 以加载完整功能。')
         return
       }
       setNotice('数据库已恢复正常，正在重新启动界面…')
@@ -95,7 +118,7 @@ export function RecoveryShell({status, faults = [], onRetry}: {readonly status: 
     }
   }
 
-  const description = recoveryDescription(databaseState)
+  const description = recoveryDescription(databaseState, currentStatus)
 
   return (
     <main className="recovery-shell" aria-label="启动恢复模式">
