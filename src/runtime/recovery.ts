@@ -11,6 +11,7 @@ export type BootFault = {
 export type StartupBootStatus = {
   recoveryRequired: boolean
   databaseOk: boolean
+  restartRequired: boolean
   databaseDeleted: boolean
   safeMode: boolean
   stage?: string | null
@@ -54,6 +55,7 @@ export function defaultStartupBootStatus(): StartupBootStatus {
   return {
     recoveryRequired: false,
     databaseOk: true,
+    restartRequired: false,
     databaseDeleted: false,
     safeMode: false,
     stage: null,
@@ -69,6 +71,7 @@ function startupStatusUnavailable(detail: string): StartupBootStatus {
   return {
     recoveryRequired: true,
     databaseOk: false,
+    restartRequired: false,
     databaseDeleted: false,
     safeMode: false,
     stage: 'boot-status',
@@ -89,6 +92,7 @@ function parseStartupBootStatus(raw: unknown): StartupBootStatus | null {
   return {
     recoveryRequired: record.recoveryRequired,
     databaseOk: record.databaseOk,
+    restartRequired: optionalBoolean(record.restartRequired),
     databaseDeleted: optionalBoolean(record.databaseDeleted),
     safeMode: optionalBoolean(record.safeMode),
     stage: optionalText(record.stage),
@@ -106,13 +110,17 @@ export function resolveDatabaseStatus(status: StartupBootStatus): DatabaseStatus
   return status.databaseOk ? 'ok' : 'failed'
 }
 
+export function isRecoveredPendingRestart(status: StartupBootStatus): boolean {
+  return resolveDatabaseStatus(status) === 'ok' && (status.restartRequired || status.recoveryRequired)
+}
+
 export function isRecoveryRequested(search: string): boolean {
   const params = new URLSearchParams(search)
   return params.get('recovery') === '1' || params.get('mode') === 'recovery'
 }
 
 export function resolveBootMode(options: {search: string; largeScreen?: boolean; auxiliaryWindow?: boolean; status?: StartupBootStatus | null}): BootMode {
-  if (isRecoveryRequested(options.search) || options.status?.recoveryRequired) return 'recovery'
+  if (isRecoveryRequested(options.search) || options.status?.recoveryRequired || options.status?.restartRequired) return 'recovery'
   if (options.auxiliaryWindow) return 'background'
   if (options.largeScreen) return 'large-screen'
   return 'normal'
@@ -169,6 +177,7 @@ export function buildRecoverySummary(status: StartupBootStatus, faults: readonly
     databaseLine = '数据库状态：状态读取失败' + (readError ? '（' + readError + '）' : '')
   }
   const lines = ['BiliMusic 启动恢复摘要', databaseLine, `插件安全模式：${status.safeMode ? '已开启' : '未开启'}`]
+  if (isRecoveredPendingRestart(status)) lines.push('启动状态：数据库已恢复，需完全退出后重新打开')
   if (status.stage || status.code) lines.push(`阶段 / 错误码：${status.stage ?? '-'} / ${status.code ?? '-'}`)
   if (status.preservedDatabasePath) lines.push(`已保留数据库路径：${status.preservedDatabasePath}`)
   if (status.detail && databaseState !== 'unknown') lines.push(`错误摘要：${status.detail}`)

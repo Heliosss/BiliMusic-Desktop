@@ -10,7 +10,7 @@ import {dispatchBack} from '../../shared/overlayStack'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {createCallContext, type PluginCallContext} from './callContext'
 import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, sortCapabilityProviders} from './capabilitySelection'
-import {declaredProviderRecords, dynamicProviderRecords, invalidateDeclaredPlugin, liveProviderRecord, providerScope, providesContract, registerDynamicProvider, removeDynamicProvider, removeDynamicSession} from './providerGenerations'
+import {declaredProviderRecords, dynamicProviderRecords, invalidateDeclaredPlugin, liveProviderRecord, providerBinding, providerScope, providesContract, registerDynamicProvider, removeDynamicProvider, removeDynamicSession} from './providerGenerations'
 import {MUSIC_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import {artworkScope, checkCall, failure, confirm, integer, list, page, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest, type PluginSession} from './context'
 import {musicHandlers, queueNextFromWorkspace, type Handler} from './music'
@@ -199,11 +199,13 @@ function providerChanged(ports: Ports, provider: string, contract: string) {
 function unregisterExtension(session: PluginSession, call: Call, ports: Ports) {
   const raw = call.args[0] === 'extension' ? call.args[1] : call.args[0]
   const id = string(raw, 120)
+  const tokenArg = call.args[0] === 'extension' ? call.args[2] : call.args[1]
+  const token = typeof tokenArg === 'string' && tokenArg.length > 0 && tokenArg.length <= 256 ? tokenArg : undefined
   const state = providerScope(ports)
-  let removed = removeDynamicProvider(state, session, id)
+  let removed = removeDynamicProvider(state, session, id, token)
   if (!removed) {
-    const match = [...(state.dynamic.get(session)?.entries() ?? [])].find(([, record]) => record.id === id)
-    if (match) removed = removeDynamicProvider(state, session, match[0])
+    const match = [...(state.dynamic.get(session)?.entries() ?? [])].find(([, record]) => record.id === id && (token === undefined || record.callbackToken === token))
+    if (match) removed = removeDynamicProvider(state, session, match[0], token)
   }
   if (removed) providerChanged(ports, session.manifest.id, removed.contract)
 }
@@ -572,6 +574,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const contract = string(input.contract, 128)
       const version = integer(input.version, 1, 65535)
       const id = input.id === undefined ? undefined : string(input.id, 64)
+      const method = string(input.method, 128)
       if (hostContent(contract)) failure('permission_denied', '此内容接口仅供宿主使用')
       accessList(session, 'extensions.call', 'contracts', contract)
       accessList(session, 'extensions.call', 'providers', provider)
@@ -583,7 +586,10 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       if (selection.status !== 'selected') failure('not_found', '扩展接口不兼容或已退出')
       const selected = selection.provider
       if (selected.source === 'declared') declaredProviderRecords(state, ports.installed())
-      const expectedInstance = selected.providerInstance ?? ports.sessionInstance?.(provider)
+      const sessionInstance = ports.sessionInstance?.(provider)
+      const expectedBinding = providerBinding(state, selected, selected.providerInstance ?? sessionInstance)
+      const expectedInstance = selected.providerInstance ?? (expectedBinding.kind === 'bound' ? expectedBinding.providerInstance : undefined) ?? sessionInstance
+      const expectedRegistration = expectedBinding.kind === 'bound' ? expectedBinding.callbackToken : expectedBinding.kind === 'initial' ? '$initial' : undefined
       const callerAllowed = () => {
         try {
           accessList(session, 'extensions.call', 'contracts', contract)
@@ -595,14 +601,22 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       }
       const assessment = () => {
         if (selected.source === 'declared') declaredProviderRecords(state, ports.installed())
-        const live = liveProviderRecord(state, selected)
-        const registrationCurrent = Boolean(live && live.registrationId === selected.registrationId && live.authVersion === selected.authVersion)
+        const live = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
+        const registrationCurrent = Boolean(live && live.registrationId === selected.registrationId && live.authVersion === selected.authVersion && live.callbackToken === selected.callbackToken)
         return assessCapabilityAccess({
           available: Boolean(live),
           authorized: callerAllowed(),
           executionValid: registrationCurrent,
           cancelled: call.signal.aborted || session.signal.aborted
         })
+      }
+      const payload: Data = {
+        contract,
+        version,
+        ...(id !== undefined && {id}),
+        method,
+        input: input.input === undefined ? null : input.input,
+        ...(expectedRegistration !== undefined && {$registration: expectedRegistration})
       }
       let result: unknown
       const outcome = await executeWithCapabilityGuard({
@@ -612,7 +626,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
           ports.run(
             provider,
             'extension',
-            input,
+            payload,
             call.request,
             createCallContext({
               signal: call.signal,
@@ -620,6 +634,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
               authScope: 'foreground',
               authVersion: selected.authVersion,
               registrationId: selected.registrationId,
+              ...(expectedRegistration !== undefined && {expectedRegistration}),
               ...(expectedInstance !== undefined && {expectedInstance}),
               owner: 'host'
             })
@@ -630,8 +645,8 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       })
       if (call.signal.aborted || session.signal.aborted) failure('cancelled', '插件调用已取消')
       if (!outcome.committed) failure('stale_context', '目标扩展已升级、撤权或重新注册')
-      const current = liveProviderRecord(state, selected)
-      if (!current || current.registrationId !== selected.registrationId || current.authVersion !== selected.authVersion || !callerAllowed()) {
+      const current = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
+      if (!current || current.registrationId !== selected.registrationId || current.authVersion !== selected.authVersion || current.callbackToken !== selected.callbackToken || !callerAllowed()) {
         failure('stale_context', '目标扩展已升级、撤权或重新注册')
       }
       return result
@@ -649,8 +664,9 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const digest = rawDigest ?? installed?.manifest.version ?? session.manifest.version
       const id = typeof descriptor.id === 'string' && descriptor.id.length > 0 && descriptor.id.length <= 64 ? descriptor.id : undefined
       const title = typeof descriptor.title === 'string' ? descriptor.title : undefined
-      registerDynamicProvider(state, session, key, {contract, version, ...(id !== undefined && {id}), ...(title !== undefined && {title})}, digest, session.grants)
-      providerChanged(ports, session.manifest.id, contract)
+      const callbackToken = typeof descriptor.callbackToken === 'string' && descriptor.callbackToken.length > 0 && descriptor.callbackToken.length <= 256 ? descriptor.callbackToken : undefined
+      const registered = registerDynamicProvider(state, session, key, {contract, version, ...(id !== undefined && {id}), ...(title !== undefined && {title})}, digest, session.grants, callbackToken)
+      if (registered) providerChanged(ports, session.manifest.id, contract)
     },
     '$unregisterExtension'(session, call) {
       unregisterExtension(session, call, ports)

@@ -29,26 +29,10 @@ pub fn startup_boot_status(
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub fn startup_retry_database_open(
-    app: tauri::AppHandle,
     status: tauri::State<'_, crate::infrastructure::startup_recovery::StartupRecoveryState>,
     database: tauri::State<'_, Database>,
 ) -> Result<crate::infrastructure::startup_recovery::StartupRetryResult, String> {
-    use tauri::Manager;
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "无法确定应用数据目录".to_owned())?;
-    let outcome = crate::infrastructure::startup_recovery::retry_database_open(
-        &data_dir,
-        status.optional_services_skipped(),
-    )
-    .map_err(|error| error.to_string())?;
-    let mut result = outcome.result;
-    if let Some(opened) = outcome.database {
-        crate::infrastructure::startup_recovery::install_opened_database(database.inner(), opened)?;
-    }
-    result.status = status.update_status(result.status);
-    Ok(result)
+    status.retry_database_open(database.inner())
 }
 
 #[tauri::command]

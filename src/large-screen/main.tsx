@@ -10,20 +10,18 @@ import 'core-js/es/string/match-all'
 import 'core-js/web/queue-microtask'
 import '../styles/components/content-visibility.css'
 import {installTextScale} from '../services/textScale'
-import {installLargeScreenRuntime} from '../runtime/bootAssembly'
 import {RecoveryShell} from '../runtime/RecoveryShell'
 import {fetchStartupBootStatus, isRecoveryRequested, resetExtensionThemeStorage, resolveBootMode} from '../runtime/recovery'
 import {StrictMode, useEffect} from 'react'
 import {installStartupDiagnostics} from '../services/diagnostics'
 import {createRoot} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
-import {SubtitleController} from '../features/lyrics/useBiliSubtitles'
 import {isAndroid} from '../services/platform'
 import {installOverlayBack} from '../shared/overlayStack'
 import {installMobileKeyboard} from '../shared/mobileKeyboard'
 import {controlMobileAudio} from '../features/player/mobileAudio'
-import {LargeScreenApp} from './LargeScreenApp'
 import {dismissLargeKeyboard} from './keyboard'
+import {ViewportProvider} from '../shared/ViewportProvider'
 import '../styles/global.css'
 import '../styles/theme.css'
 import '../styles/collections.css'
@@ -73,6 +71,7 @@ async function bootLargeScreen() {
     )
     return
   }
+  const [{SubtitleController}, {LargeScreenApp}, {installLargeScreenRuntime}] = await Promise.all([import('../features/lyrics/useBiliSubtitles'), import('./LargeScreenApp'), import('../runtime/bootAssembly')])
   stopRuntime = installLargeScreenRuntime(client)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
@@ -89,5 +88,4 @@ async function bootLargeScreen() {
 
 void bootLargeScreen()
 
-import {ViewportProvider} from '../shared/ViewportProvider'
 import '../shared/viewport.css'
