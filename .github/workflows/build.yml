@@ -86,6 +86,8 @@ jobs:
       - run: npm run check:rust:lint
       - run: npm run test:rust
       - run: npm run bindings:check
+      - name: Run full M5 acceptance with desktop Rust rollback host tests
+        run: node scripts/plugins/m5-acceptance.mjs
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny

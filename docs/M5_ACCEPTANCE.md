@@ -47,6 +47,14 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 
 自动化脚本不会把 `pendingExternalChecks` 标记为通过，也不会用构造样本或 Node 微基准代替真机、整机性能或外部官方原包验证。R18 验收只替换音频设备输出、网络媒体回复、系统桥接和内容可见性空回复，已打开标准页的 session、内容注册表、事件上下文、`usePlayerStore`、`EntryPlayer` 与 `entryHandlers` 位于同一个打包模块；结果中的 `substitutionBoundary` 明列这些替身边界。`engine.advance` 只证明队列前后切换，不冒充真实锁屏或系统媒体键验收。
 
+### 1.2 普通 Node 测试与完整原生验收的分工
+
+`runM5Acceptance(rootDir, options)` 通过显式选项 `includeRustHostTests` 区分两种模式，CLI `node scripts/plugins/m5-acceptance.mjs` 与 `--json` 默认 `includeRustHostTests: true`：
+
+- **普通 Node 测试模式**：`npm test` 中的 `tests/r18-independent-replacement.test.mjs` 调用 `runM5Acceptance(root, {includeRustHostTests: false})`，不调用 `cargo test --lib`。此模式报告仍明确区分结果层级：`nodeChecksPassed` 表示所有 Node 层检查是否通过；`nativeHostVerified` 严格为 `false`（仅当全部 3 条 Rust 回退宿主测试实际执行并全部通过时才为 `true`）；`fullAcceptance` 仅在 `nodeChecksPassed && nativeHostVerified` 时为 `true`；`ok` 仅在 `fullAcceptance === true` 时为 `true`；`rollbackDrill.rustHostVerification` 为 `'not_executed'`，并在 `rollbackDrill.rustHostVerificationReason` 写明跳过原因。因此普通 Node 测试绝不冒充完整验收通过，且 Android/iOS/`checks-windows` CI 不再承担桌面 Rust 依赖或冷编译。
+- **完整桌面原生验收模式**：`node scripts/plugins/m5-acceptance.mjs`（含 `--json`）执行完整验收，实际运行全部 3 条真实 Rust `PluginRegistry` 回退宿主测试且每条必须匹配并运行通过 `>= 1` 条用例；通过时 `nativeHostVerified === true`、`fullAcceptance === true`、`ok === true`、`rollbackDrill.rustHostVerification === 'passed'`，失败时为 `'failed'` 且 `ok === false`。桌面 CI 的 `checks` job 在 `npm run test:rust` 与 `npm run bindings:check` 之后执行该完整命令，复用本地已编译的桌面 Rust 缓存并保持 100% 验收强度。
+- **失败诊断**：`formatAcceptanceFailureDiagnostics(report)` 汇总所有失败检查项名、失败断言 label 与详情，以及每条失败 Rust 测试的 `filter`、`status`、`signal`、`error`、`runningCount`、`passedCount`、`matchedTests` 与 stderr/stdout 摘要。CLI 失败时也会将该诊断输出到 stderr；`tests/r18-independent-replacement.test.mjs` 在总断言前输出诊断，使日志直接定位具体失败项而非只剩 `false !== true`。
+
 ## 2. 保留兼容适配层清单与移除条件
 
 对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 8 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。

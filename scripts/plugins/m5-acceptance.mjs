@@ -1954,10 +1954,35 @@ async function cleanupRollbackDrill(cleanups, directory, previous) {
   await rm(directory, {recursive: true, force: true})
 }
 
-function runRustRollbackHostTests(rootDir) {
-  const filters = ['legacy_storage_import_restarts_and_uninstall_can_retain_or_remove_private_data', 'signed_desktop_activation_grants_update_and_rollback_are_local', 'signed_theme_install_enable_and_reset_preserve_other_plugins_and_restart_state']
-  return filters.map(filter => {
-    const result = spawnSync('cargo', rustTestArgs([filter]), {cwd: rootDir, encoding: 'utf8', env: rustTestEnv(), timeout: 180_000})
+const RUST_HOST_ASSERTION_LABEL = 'real Rust PluginRegistry uninstall/private storage/set_enabled/rollback tests pass'
+const RUST_ROLLBACK_FILTERS = ['legacy_storage_import_restarts_and_uninstall_can_retain_or_remove_private_data', 'signed_desktop_activation_grants_update_and_rollback_are_local', 'signed_theme_install_enable_and_reset_preserve_other_plugins_and_restart_state']
+const RUST_TEST_TIMEOUT_MS = 180_000
+const RUST_NOT_EXECUTED_REASON = 'includeRustHostTests=false; desktop Rust host tests were skipped in Node-only mode'
+
+function summarizeCommandOutput(value, maxLines = 12, maxLength = 1600) {
+  const normalized = String(value ?? '').trimEnd()
+  if (!normalized) return ''
+  const tail = normalized.split('\n').slice(-maxLines).join('\n')
+  return tail.length > maxLength ? tail.slice(tail.length - maxLength) : tail
+}
+
+function normalizeRunnerError(error) {
+  if (!error) return null
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+function runRustRollbackHostTests(rootDir, options = {}) {
+  const runner = typeof options.rustTestRunner === 'function' ? options.rustTestRunner : (args, spawnOptions) => spawnSync('cargo', args, spawnOptions)
+  return RUST_ROLLBACK_FILTERS.map(filter => {
+    const args = rustTestArgs([filter])
+    const spawnOptions = {cwd: rootDir, encoding: 'utf8', env: rustTestEnv(), timeout: RUST_TEST_TIMEOUT_MS}
+    let result
+    try {
+      result = runner(args, spawnOptions) ?? {}
+    } catch (error) {
+      result = {error}
+    }
     const stdout = String(result.stdout ?? '')
     const stderr = String(result.stderr ?? '')
     const runningMatch = /running (\d+) tests?/.exec(stdout)
@@ -1966,29 +1991,40 @@ function runRustRollbackHostTests(rootDir) {
     const passedCount = Number(summaryMatch?.[1] ?? 0)
     const failedCount = Number(summaryMatch?.[2] ?? 0)
     const matchedTargets = stdout.split('\n').filter(line => line.startsWith('test ') && line.endsWith(' ... ok') && line.includes(filter))
-    const ran = !result.error && result.status === 0 && runningCount >= 1 && passedCount >= 1 && failedCount === 0 && matchedTargets.length >= 1
+    const error = normalizeRunnerError(result.error)
+    const status = typeof result.status === 'number' ? result.status : null
+    const signal = result.signal ? String(result.signal) : null
+    const ran = !error && status === 0 && runningCount >= 1 && passedCount >= 1 && failedCount === 0 && matchedTargets.length >= 1
     return {
       filter,
-      status: result.status,
-      passed: !result.error && result.status === 0 && ran,
+      command: ['cargo', ...args].join(' '),
+      status,
+      signal,
+      passed: !error && status === 0 && ran,
       ran,
       runningCount,
       passedCount,
       failedCount,
       matchedTests: matchedTargets.length,
       targetTests: matchedTargets.map(line => line.replace(/^test /, '').replace(/ \.\.\. ok$/, '')),
-      error: result.error ? result.error.message : null,
+      error,
+      stderrSummary: summarizeCommandOutput(stderr),
+      stdoutSummary: summarizeCommandOutput(stdout),
       stdoutTail: stdout.split('\n').slice(-8).join('\n'),
       stderrTail: stderr.split('\n').slice(-4).join('\n')
     }
   })
 }
 
-async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules) {
+async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules, options = {}) {
   const recorder = createRecorder()
   const directory = await mkdtemp(join(tmpdir(), 'bilimusic-m5-rollback-'))
   const previousGlobals = {drill: globalThis.__m5Drill, localStorage: globalThis.localStorage, window: globalThis.window, document: globalThis.document}
   const cleanups = []
+  const includeRustHostTests = options.includeRustHostTests !== false
+  let rustTests = []
+  let rustHostVerification = 'not_executed'
+  let rustHostVerificationReason = includeRustHostTests ? 'rollback drill ended before desktop Rust host tests completed' : RUST_NOT_EXECUTED_REASON
   try {
     const trackOne = {
       id: 'bilibili:BV1r18samp01:1',
@@ -2092,12 +2128,17 @@ async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules
       queueCurrent: trackOne.id
     }
 
-    const rustTests = runRustRollbackHostTests(rootDir)
-    const rustPassed = allOf(
-      rustTests.length === 3,
-      rustTests.every(test => test.passed)
-    )
-    recorder.assert('real Rust PluginRegistry uninstall/private storage/set_enabled/rollback tests pass', rustPassed, {tests: rustTests})
+    if (includeRustHostTests) {
+      rustTests = runRustRollbackHostTests(rootDir, {rustTestRunner: options.rustTestRunner})
+      rustHostVerification = allOf(
+        rustTests.length === 3,
+        rustTests.every(test => test.passed === true && test.ran === true && test.matchedTests >= 1)
+      )
+        ? 'passed'
+        : 'failed'
+      rustHostVerificationReason = rustHostVerification === 'passed' ? null : 'one or more desktop Rust rollback host tests failed or matched zero cases'
+      recorder.assert(RUST_HOST_ASSERTION_LABEL, rustHostVerification === 'passed', {tests: rustTests, verification: rustHostVerification})
+    }
 
     const localStorageData = new Map([['resonance-player-v1', JSON.stringify(legacySnapshot)]])
     globalThis.localStorage = {
@@ -2313,7 +2354,9 @@ async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules
     recorder.assert('built-in selection and recovery entry remain available after unloading plugin A', allOf(builtinAvailable, recoveryAvailable), {builtinSelection: builtinSelection.status, recoveryMode, builtinPlayed: builtIn.played.length, recoveryFaults: recoveryProfile.faults.length})
     recorder.assert('negative: destroying protected queue snapshot is detected', queueTamperViolations.includes('protected_local_queue_changed'), {queueTamperViolations})
     recorder.assert('negative: deleting or overwriting plugin B config is detected', pluginBTamperViolations.includes('plugin_b_private_config_changed'), {pluginBTamperViolations})
+    const nodePassed = recorder.assertions.filter(assertion => assertion.label !== RUST_HOST_ASSERTION_LABEL).every(assertion => assertion.passed === true)
     return finishCheck(recorder, {
+      nodePassed,
       confirmedUserDataLoss,
       pluginBIntact: after.pluginBHash === baseline.pluginBHash,
       queueRecoverable,
@@ -2326,6 +2369,9 @@ async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules
       builtinAvailable,
       recoveryAvailable,
       rustHostTests: rustTests,
+      rustHostVerification,
+      rustHostVerificationReason,
+      nativeHostVerified: rustHostVerification === 'passed',
       tamperDetection: {
         queueTamperDetected: queueTamperViolations.includes('protected_local_queue_changed'),
         pluginBTamperDetected: pluginBTamperViolations.includes('plugin_b_private_config_changed'),
@@ -2334,7 +2380,17 @@ async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules
     })
   } catch (error) {
     recorder.assert('rollback drill completed', false, {error: error instanceof Error ? error.message : String(error)})
-    return finishCheck(recorder, {confirmedUserDataLoss: null, pluginBIntact: false, queueRecoverable: false, builtinDefaultsRecoverable: false})
+    return finishCheck(recorder, {
+      nodePassed: false,
+      confirmedUserDataLoss: null,
+      pluginBIntact: false,
+      queueRecoverable: false,
+      builtinDefaultsRecoverable: false,
+      rustHostTests: rustTests,
+      rustHostVerification,
+      rustHostVerificationReason,
+      nativeHostVerified: rustHostVerification === 'passed'
+    })
   } finally {
     await cleanupRollbackDrill(cleanups, directory, previousGlobals)
   }
@@ -3432,6 +3488,123 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
   return finishCheck(recorder, extra)
 }
 
+function stringifyDiagnosticDetails(details) {
+  if (details === undefined) return ''
+  try {
+    const text = JSON.stringify(details)
+    return text.length > 6000 ? `${text.slice(0, 6000)}...(${text.length} chars)` : text
+  } catch {
+    return String(details)
+  }
+}
+
+function canVisitCheckFailure(value, collector, depth) {
+  if (!value || typeof value !== 'object') return false
+  if (depth > 8) return false
+  return !collector.seen.has(value)
+}
+
+function recordFailedAssertions(rootPath, assertions, collector) {
+  for (const assertion of assertions) {
+    if (!assertion || assertion.passed !== false || collector.seenAssertions.has(assertion)) continue
+    collector.seenAssertions.add(assertion)
+    collector.failedAssertions.push({path: rootPath, label: assertion.label, details: assertion.details})
+  }
+}
+
+function recordFailedCheck(rootPath, value, collector) {
+  if (value.passed !== false || collector.seenChecks.has(rootPath)) return
+  collector.seenChecks.add(rootPath)
+  collector.failedChecks.push({path: rootPath, status: value.status ?? 'failed'})
+}
+
+function collectCheckChildren(rootPath, value, collector, depth) {
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'assertions' || key === 'rustHostTests') continue
+    if (child && typeof child === 'object') collectCheckFailures(`${rootPath}.${key}`, child, collector, depth + 1)
+  }
+}
+
+function collectCheckFailures(rootPath, rootValue, collector, depth = 0) {
+  if (!canVisitCheckFailure(rootValue, collector, depth)) return
+  collector.seen.add(rootValue)
+  if (Array.isArray(rootValue)) {
+    rootValue.forEach((item, index) => collectCheckFailures(`${rootPath}[${index}]`, item, collector, depth + 1))
+    return
+  }
+  if (Array.isArray(rootValue.assertions)) recordFailedAssertions(rootPath, rootValue.assertions, collector)
+  recordFailedCheck(rootPath, rootValue, collector)
+  collectCheckChildren(rootPath, rootValue, collector, depth)
+}
+
+function rollbackDrillOf(report) {
+  if (report?.checks?.rollbackDrill) return report.checks.rollbackDrill
+  if (report?.rollbackDrill) return report.rollbackDrill
+  return report?.realHostChecks?.checks?.rollbackDrill ?? null
+}
+
+function collectAcceptanceFailures(report) {
+  const collector = {seen: new WeakSet(), seenAssertions: new WeakSet(), seenChecks: new Set(), failedChecks: [], failedAssertions: []}
+  const roots = [
+    ['checks', report.checks],
+    ['realHostChecks.checks', report.realHostChecks?.checks],
+    ['ruleAndMicroBenchChecks.checks', report.ruleAndMicroBenchChecks?.checks]
+  ]
+  for (const [name, value] of roots) {
+    if (!value || typeof value !== 'object') continue
+    for (const [key, check] of Object.entries(value)) collectCheckFailures(`${name}.${key}`, check, collector)
+  }
+  return collector
+}
+
+function appendCheckDiagnostics(lines, collector) {
+  if (collector.failedChecks.length) {
+    lines.push(`Failed checks (${collector.failedChecks.length}):`)
+    for (const failedCheck of collector.failedChecks) lines.push(`- ${failedCheck.path} (status=${failedCheck.status})`)
+  }
+  if (!collector.failedAssertions.length) return
+  lines.push(`Failed assertions (${collector.failedAssertions.length}):`)
+  for (const failedAssertion of collector.failedAssertions) {
+    lines.push(`- [${failedAssertion.path}] ${failedAssertion.label}`)
+    const details = stringifyDiagnosticDetails(failedAssertion.details)
+    if (details) lines.push(`  details: ${details}`)
+  }
+}
+
+function appendRustTestFailureLines(lines, rustTests, failedRustTests) {
+  if (failedRustTests.length) {
+    lines.push(`Failed Rust host tests (${failedRustTests.length}/${rustTests.length}):`)
+    for (const test of failedRustTests) {
+      lines.push(`- filter=${test?.filter ?? 'unknown'} status=${test?.status ?? 'null'} signal=${test?.signal ?? 'null'} error=${test?.error ?? 'null'} runningCount=${test?.runningCount ?? 0} passedCount=${test?.passedCount ?? 0} matchedTests=${test?.matchedTests ?? 0}`)
+      lines.push(`  stderr: ${test?.stderrSummary ?? test?.stderrTail ?? '(empty)'}`)
+      lines.push(`  stdout: ${test?.stdoutSummary ?? test?.stdoutTail ?? '(empty)'}`)
+    }
+  }
+}
+
+function appendRustHostDiagnostics(lines, rollbackDrill) {
+  const rustHostVerification = rollbackDrill?.rustHostVerification ?? 'unknown'
+  lines.push(`rollbackDrill.rustHostVerification: ${rustHostVerification}`)
+  if (rollbackDrill?.rustHostVerificationReason) lines.push(`rollbackDrill.rustHostVerificationReason: ${rollbackDrill.rustHostVerificationReason}`)
+  const rustTests = Array.isArray(rollbackDrill?.rustHostTests) ? rollbackDrill.rustHostTests : []
+  const failedRustTests = rustTests.filter(test => !test || test.passed !== true)
+  appendRustTestFailureLines(lines, rustTests, failedRustTests)
+  if (!failedRustTests.length && rustHostVerification !== 'passed') lines.push('Failed Rust host tests: no per-test results were recorded')
+  return failedRustTests.length
+}
+
+export function formatAcceptanceFailureDiagnostics(report) {
+  const safeReport = report ?? {}
+  const lines = [`M5 acceptance failure diagnostics: ok=${String(safeReport.ok)} nodeChecksPassed=${String(safeReport.nodeChecksPassed)} nativeHostVerified=${String(safeReport.nativeHostVerified)} fullAcceptance=${String(safeReport.fullAcceptance)}`]
+  const collector = collectAcceptanceFailures(safeReport)
+  const rollbackDrill = rollbackDrillOf(safeReport)
+  appendCheckDiagnostics(lines, collector)
+  const failedRustTests = appendRustHostDiagnostics(lines, rollbackDrill)
+  const noRecordedFailures = collector.failedChecks.length === 0 && collector.failedAssertions.length === 0 && failedRustTests === 0 && rollbackDrill?.rustHostVerification === 'passed' && safeReport.ok === true
+  if (noRecordedFailures) lines.push('No failed checks, assertions or Rust host tests were recorded.')
+  return lines.join('\n')
+}
+
 export async function runR18SampleAcceptance(rootDir = ROOT, options = {}) {
   const root = resolve(rootDir)
   const epochState = {value: 0}
@@ -3457,6 +3630,7 @@ export async function runR18SampleAcceptance(rootDir = ROOT, options = {}) {
 
 export async function runM5Acceptance(rootDir = ROOT, options = {}) {
   const root = resolve(rootDir)
+  const includeRustHostTests = options.includeRustHostTests !== false
   const epochState = {value: 0}
   const hostState = {
     accountEpoch: () => epochState.value,
@@ -3477,7 +3651,7 @@ export async function runM5Acceptance(rootDir = ROOT, options = {}) {
     const lifecycleFiftyCycles = await evaluateLifecycleFiftyCycles(host)
     const zeroLateCommits = await evaluateZeroLateCommits(host, hostState)
     const idlePluginsStartupPerf = await evaluateIdlePluginsStartupPerf(host)
-    const rollbackDrill = await evaluateRollbackDrill(root, host, runtimeModule, playerModules)
+    const rollbackDrill = await evaluateRollbackDrill(root, host, runtimeModule, playerModules, {includeRustHostTests, rustTestRunner: options.rustTestRunner})
     const endToEndM1ToM5 = await evaluateEndToEnd(root, host, playerModules, runtimeModule, hostState, options)
 
     const automated = {
@@ -3562,11 +3736,19 @@ export async function runM5Acceptance(rootDir = ROOT, options = {}) {
       {id: 'officialSignedReleaseComparison', status: 'pending', package: 'licpp.music-charts@0.2.4', expectedSha256: '5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff'},
       {id: 'upstreamPrIntegration', status: 'pending', owner: 'Sunsy30', prs: ['#220', '#222']}
     ]
-    const ok = Object.values(automated).every(check => check.passed === true) && realHostChecks.passed && ruleAndMicroBenchChecks.passed
+    const nodeChecksPassed = Object.values({architectureZeroExceptions, compatibilityMatrix, lifecycleFiftyCycles, zeroLateCommits, idlePluginsStartupPerf, endToEndM1ToM5}).every(check => check?.passed === true) && rollbackDrill.nodePassed === true && ruleAndMicroBenchChecks.passed === true
+    const rustHostTests = Array.isArray(rollbackDrill.rustHostTests) ? rollbackDrill.rustHostTests : []
+    const nativeHostVerified = includeRustHostTests && rollbackDrill.rustHostVerification === 'passed' && rustHostTests.length === 3 && rustHostTests.every(test => test?.ran === true && test?.passed === true && test?.matchedTests >= 1 && test?.passedCount >= 1)
+    const fullAcceptance = nodeChecksPassed && nativeHostVerified
+    const ok = fullAcceptance === true
     return {
       schemaVersion: 1,
       task: 'R18',
       ok,
+      nodeChecksPassed,
+      nativeHostVerified,
+      fullAcceptance,
+      includeRustHostTests,
       rootDir: root,
       checks: automated,
       ...automated,
@@ -3607,8 +3789,15 @@ async function runCli() {
     console.log(`pendingExternalChecks: ${report.pendingExternalChecks.status}`)
     console.log(`independentDeveloperDrill: ${report.independentDeveloperDrill.status}`)
     console.log(`realDeviceVerification: ${report.realDeviceVerification.status}`)
+    console.log(`nodeChecksPassed: ${report.nodeChecksPassed}`)
+    console.log(`nativeHostVerified: ${report.nativeHostVerified}`)
+    console.log(`fullAcceptance: ${report.fullAcceptance}`)
+    console.log(`ok: ${report.ok}`)
   }
-  if (!report.ok) process.exitCode = 1
+  if (!report.ok) {
+    console.error(formatAcceptanceFailureDiagnostics(report))
+    process.exitCode = 1
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {buildPluginArchive, readPluginArchive, validateManifestObject} from '@bilimusic/plugin-tools/core'
-import {runM5Acceptance, runR18SampleAcceptance} from '../scripts/plugins/m5-acceptance.mjs'
+import {formatAcceptanceFailureDiagnostics, runM5Acceptance, runR18SampleAcceptance} from '../scripts/plugins/m5-acceptance.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sampleDirectory = join(root, 'packages/plugin-tools/examples/r18-independent-sample')
@@ -86,16 +86,23 @@ test('R18 independent sample validates, builds and round-trips through core and 
   }
 })
 
-test('M5 acceptance script passes all seven automated checks and keeps external checks pending', async () => {
-  const report = await runM5Acceptance(root)
-  assert.equal(report.ok, true)
-  assert.deepEqual(Object.keys(report.checks), checkNames)
+test('M5 acceptance Node layer passes all seven automated checks and never claims full acceptance when Rust host tests are skipped', async () => {
+  const report = await runM5Acceptance(root, {includeRustHostTests: false})
+  const diagnostics = formatAcceptanceFailureDiagnostics(report)
+  assert.deepEqual(Object.keys(report.checks), checkNames, diagnostics)
   for (const name of checkNames) {
     const check = report[name]
     const failures = (check?.assertions ?? []).filter(assertion => !assertion.passed)
-    assert.equal(check?.passed, true, `${name} failed assertions: ${JSON.stringify(failures)}`)
-    assert.equal(report.checks[name].passed, true, name)
+    assert.equal(check?.passed, true, `${name} failed assertions: ${JSON.stringify(failures)}\n${diagnostics}`)
+    assert.equal(report.checks[name].passed, true, `${name}\n${diagnostics}`)
   }
+  assert.equal(report.nodeChecksPassed, true, diagnostics)
+  assert.equal(report.nativeHostVerified, false, diagnostics)
+  assert.equal(report.fullAcceptance, false, diagnostics)
+  assert.equal(report.ok, false, diagnostics)
+  assert.equal(report.includeRustHostTests, false, diagnostics)
+  assert.equal(report.rollbackDrill.rustHostVerification, 'not_executed', diagnostics)
+  assert.match(report.rollbackDrill.rustHostVerificationReason ?? '', /includeRustHostTests=false|Node-only/)
 
   assert.equal(report.realHostChecks.status, 'passed')
   assert.equal(report.realHostChecks.passed, true)
@@ -155,10 +162,8 @@ test('M5 acceptance script passes all seven automated checks and keeps external 
   assert.equal(report.rollbackDrill.recoveryAvailable, true)
   assert.equal(report.rollbackDrill.tamperDetection.queueTamperDetected, true)
   assert.equal(report.rollbackDrill.tamperDetection.pluginBTamperDetected, true)
-  assert.deepEqual(
-    report.rollbackDrill.rustHostTests.map(test => test.passed),
-    [true, true, true]
-  )
+  assert.equal(report.rollbackDrill.nativeHostVerified, false)
+  assert.deepEqual(report.rollbackDrill.rustHostTests, [])
   assert.equal(report.idlePluginsStartupPerf.extraPersistentWorkers, 0)
   assert.ok(report.idlePluginsStartupPerf.maxP95DeltaMs <= 50)
   assert.deepEqual(
@@ -191,6 +196,76 @@ test('M5 acceptance script passes all seven automated checks and keeps external 
   })
   assert.equal(report.realDeviceVerification.status, 'pending')
   assert.deepEqual(report.realDeviceVerification.targets, ['macOS', 'Windows', 'Linux', 'Android', 'iOS', 'Car/LargeScreen'])
+})
+
+test('M5 acceptance Cargo failures report exit code 101 and zero matched tests with diagnostics', async () => {
+  const filters = ['legacy_storage_import_restarts_and_uninstall_can_retain_or_remove_private_data', 'signed_desktop_activation_grants_update_and_rollback_are_local', 'signed_theme_install_enable_and_reset_preserve_other_plugins_and_restart_state']
+  const threePassingAssertions = []
+  const exit101Runner = args => {
+    assert.ok(args.includes('--lib'), 'Cargo runner must request the desktop lib tests')
+    assert.ok(args.includes('--locked'), 'Cargo runner must keep lockfile validation')
+    threePassingAssertions.push(args.filter(arg => filters.includes(arg)))
+    return {
+      status: 101,
+      signal: null,
+      stdout: 'running 1 test\ntest infrastructure::plugins::tests::legacy_storage_import_restarts_and_uninstall_can_retain_or_remove_private_data ... FAILED\n',
+      stderr: "thread 'main' panicked at src-tauri/src/infrastructure/plugins/mod.rs:42: review cargo exit 101\n"
+    }
+  }
+  const exit101Report = await runM5Acceptance(root, {rustTestRunner: exit101Runner})
+  assert.equal(threePassingAssertions.length, 3)
+  assert.equal(exit101Report.ok, false)
+  assert.equal(exit101Report.nodeChecksPassed, true)
+  assert.equal(exit101Report.nativeHostVerified, false)
+  assert.equal(exit101Report.fullAcceptance, false)
+  assert.equal(exit101Report.rollbackDrill.passed, false)
+  assert.equal(exit101Report.rollbackDrill.rustHostVerification, 'failed')
+  assert.equal(exit101Report.rollbackDrill.rustHostTests.length, 3)
+  assert.ok(exit101Report.rollbackDrill.rustHostTests.every(test => test.status === 101 && test.signal === null && test.passed === false && test.stderrSummary.includes('review cargo exit 101')))
+  const exit101Diagnostics = formatAcceptanceFailureDiagnostics(exit101Report)
+  assert.match(exit101Diagnostics, /rollbackDrill/)
+  for (const filter of filters) assert.ok(exit101Diagnostics.includes(filter), `diagnostics must include failing filter ${filter}`)
+  assert.match(exit101Diagnostics, /status=101/)
+  assert.match(exit101Diagnostics, /review cargo exit 101/)
+
+  const zeroMatchedRunner = () => ({
+    status: 0,
+    signal: null,
+    stdout: 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n',
+    stderr: ''
+  })
+  const zeroMatchedReport = await runM5Acceptance(root, {rustTestRunner: zeroMatchedRunner})
+  assert.equal(zeroMatchedReport.ok, false)
+  assert.equal(zeroMatchedReport.nodeChecksPassed, true)
+  assert.equal(zeroMatchedReport.nativeHostVerified, false)
+  assert.equal(zeroMatchedReport.fullAcceptance, false)
+  assert.equal(zeroMatchedReport.rollbackDrill.passed, false)
+  assert.equal(zeroMatchedReport.rollbackDrill.rustHostVerification, 'failed')
+  assert.ok(zeroMatchedReport.rollbackDrill.rustHostTests.every(test => test.status === 0 && test.passed === false && test.runningCount === 0 && test.passedCount === 0 && test.matchedTests === 0))
+  const zeroMatchedDiagnostics = formatAcceptanceFailureDiagnostics(zeroMatchedReport)
+  assert.match(zeroMatchedDiagnostics, /rollbackDrill/)
+  for (const filter of filters) assert.ok(zeroMatchedDiagnostics.includes(filter), `diagnostics must include zero-match filter ${filter}`)
+  assert.match(zeroMatchedDiagnostics, /matchedTests=0/)
+  assert.match(zeroMatchedDiagnostics, /running 0 tests/)
+
+  const timeoutRunner = () => ({
+    status: null,
+    signal: 'SIGTERM',
+    error: Object.assign(new Error('spawnSync cargo ETIMEDOUT'), {code: 'ETIMEDOUT'}),
+    stdout: 'running 1 test\n',
+    stderr: ''
+  })
+  const timeoutReport = await runM5Acceptance(root, {rustTestRunner: timeoutRunner})
+  assert.equal(timeoutReport.ok, false)
+  assert.equal(timeoutReport.nodeChecksPassed, true)
+  assert.equal(timeoutReport.nativeHostVerified, false)
+  assert.equal(timeoutReport.fullAcceptance, false)
+  assert.equal(timeoutReport.rollbackDrill.passed, false)
+  assert.equal(timeoutReport.rollbackDrill.rustHostVerification, 'failed')
+  assert.ok(timeoutReport.rollbackDrill.rustHostTests.every(test => test.status === null && test.signal === 'SIGTERM' && test.error === 'spawnSync cargo ETIMEDOUT' && test.passed === false))
+  const timeoutDiagnostics = formatAcceptanceFailureDiagnostics(timeoutReport)
+  assert.match(timeoutDiagnostics, /signal=SIGTERM/)
+  assert.match(timeoutDiagnostics, /error=spawnSync cargo ETIMEDOUT/)
 })
 
 test('R18 deliberate activate(sdk) failure still packages but fails real runtime acceptance', async () => {
