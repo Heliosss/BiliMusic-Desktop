@@ -101,6 +101,7 @@ test('compatibility matrix reads aligned real versions, digests and is determini
   assert.equal(matrix.upstream.pluginPlatformCodec.owner, 'Sunsy30')
   assert.equal(matrix.upstream.pluginPlatform.status, 'pending_upstream_pr')
   assert.equal(matrix.upstream.pluginPlatform.pr, '#220')
+  assert.equal(matrix.upstream.runtimeFix.status, 'present')
   assert.equal(matrix.upstream.runtimeFix.pr, '#222')
   assert.equal(matrix.upstream.runtimeFix.owner, 'Sunsy30')
 

@@ -1,0 +1,9 @@
+{
+  "pr": 222,
+  "kind": "fixed",
+  "platforms": [
+    "all"
+  ],
+  "summary": "修复 1 MiB Blob 读取误报超时，区分插件 worker 异常归因并分块校验字节载荷。",
+  "detail": "decodeBytes 改为 4096 字符分块校验并改用查表解码，保留 24 MiB 上限、错误码与 JSON/字节语义，同步生成的 sdk.mjs；worker finish 区分预算超时、异步任务异常和未结算 Promise，保留真实等待超时与原错误码；补充真实 worker+SDK 的 1 MiB 读取、真实 BlobStorage 分块读写及 SDK 边界回归。开发/测试 profile 为 rquickjs-sys 启用 C 优化以保证调试测试可在 1500 ms 解释器预算内运行，不改变生产预算。"
+}

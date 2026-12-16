@@ -1020,11 +1020,11 @@ export function collectCompatMatrix(rootDir = ROOT, options = {}) {
       pluginPlatform: upstreamComponent(root, 'packages/plugin-platform', '#220', '环境类型包；合入后由 plugin-sdk 与 plugin-tools 声明同版本依赖'),
       runtimeFix: {
         issue: '#207',
-        status: 'pending_upstream_pr',
-        marker: pendingMarker('#222'),
+        status: 'present',
+        marker: 'pr_222',
         pr: '#222',
         owner: UPSTREAM_OWNER,
-        integration: 'P0 blob/timeout 修复；合入后在 R17 矩阵中转为 present 并核对契约摘要'
+        integration: 'P0 blob/timeout 修复；1 MiB Blob 分块校验与 worker 错误归因'
       }
     },
     packages,
@@ -1148,7 +1148,8 @@ function validateUpstream(matrix, problems) {
     }
     if (!['present', 'pending_upstream_pr'].includes(entry.status)) problems.push(`upstream.${key}.status is unsupported`)
     if (entry.pr !== pr) problems.push(`upstream.${key}.pr must reference ${pr}`)
-    if (entry.marker !== pendingMarker(pr)) problems.push(`upstream.${key}.marker must be ${pendingMarker(pr)}`)
+    const marker = entry.status === 'present' ? `pr_${pr.slice(1)}` : pendingMarker(pr)
+    if (entry.marker !== marker) problems.push(`upstream.${key}.marker must be ${marker}`)
     if (entry.owner !== UPSTREAM_OWNER) problems.push(`upstream.${key}.owner must be ${UPSTREAM_OWNER}`)
   }
 }

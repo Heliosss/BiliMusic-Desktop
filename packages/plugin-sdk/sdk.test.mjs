@@ -1,4 +1,5 @@
 import {deepStrictEqual, doesNotThrow, equal, rejects, throws} from 'node:assert/strict'
+import {randomBytes} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
 import {FILE_CHUNK_BYTES, METHODS, PERMISSIONS, validateArgs, validateManifest, validateRequest} from './contract.mjs'
@@ -298,6 +299,36 @@ test('supports binary payloads and a narrow page-only bridge', async () => {
     ['artworkRelease', ['/__bilimusic-artwork/token.png']],
     ['request', ['load', [{$bytes: 'ARH/QA=='}]]]
   ])
+})
+
+test('decodes byte payloads under bounded validation with exact padding rules', () => {
+  const decode = value => decodeSdkValue({$bytes: value})
+  deepStrictEqual(decode(''), new Uint8Array())
+  deepStrictEqual(decode('TQ=='), Uint8Array.of(0x4d))
+  deepStrictEqual(decode('TWE='), Uint8Array.of(0x4d, 0x61))
+  deepStrictEqual(decode('TWFu'), Uint8Array.of(0x4d, 0x61, 0x6e))
+  for (const length of [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 255, 1023, 1024, 4096, 4097]) {
+    const bytes = randomBytes(length)
+    const wire = encodeSdkValue(bytes).$bytes
+    deepStrictEqual(decode(wire), new Uint8Array(bytes))
+  }
+  const largeBytes = randomBytes(1024 * 1024)
+  deepStrictEqual(decode(encodeSdkValue(largeBytes).$bytes), new Uint8Array(largeBytes))
+  const backing = Uint8Array.of(0, 1, 2, 3, 4)
+  const view = backing.subarray(1, 4)
+  deepStrictEqual(decodeSdkValue(encodeSdkValue(view)), Uint8Array.of(1, 2, 3))
+  deepStrictEqual(decodeSdkValue(encodeSdkValue({bytes: view})), {bytes: Uint8Array.of(1, 2, 3)})
+  for (const invalid of ['TQ=', 'TQ===', 'TQ==TQ==', 'TQ=A', '=TQ=', '====', 'A===', 'ab!c', ' abc', null, 1, {}, []]) {
+    throws(() => decode(invalid), {code: 'invalid_argument'})
+  }
+  const atLimit = 'A'.repeat(24 * 1024 * 1024)
+  const decodedLimit = decode(atLimit)
+  equal(decodedLimit.byteLength, (atLimit.length / 4) * 3)
+  equal(decodedLimit[0], 0)
+  equal(decodedLimit[decodedLimit.length - 1], 0)
+  throws(() => decode('A'.repeat(24 * 1024 * 1024 + 4)), {code: 'invalid_argument'})
+  // A rejected payload must not poison later calls.
+  deepStrictEqual(decode('TWFu'), Uint8Array.of(0x4d, 0x61, 0x6e))
 })
 
 test('rejects unsupported SDK payload shapes at the documented limits', () => {

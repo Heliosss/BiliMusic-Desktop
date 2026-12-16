@@ -172,38 +172,41 @@ impl Budget {
         if self.interrupted() {
             return PluginFailure::new("timeout", "插件 JavaScript 执行超时");
         }
-        let exception = ctx.catch();
-        let code = exception
-            .as_object()
-            .and_then(|object| object.get::<_, String>("code").ok());
-        let known = code.filter(|value| {
-            matches!(
-                value.as_str(),
-                "invalid_argument"
-                    | "unsupported"
-                    | "not_found"
-                    | "permission_denied"
-                    | "user_cancelled"
-                    | "cancelled"
-                    | "stale_context"
-                    | "conflict"
-                    | "read_only"
-                    | "auth_required"
-                    | "verification_required"
-                    | "offline"
-                    | "upstream_error"
-                    | "rate_limited"
-                    | "busy"
-                    | "limit_exceeded"
-                    | "timeout"
-                    | "internal"
-            )
-        });
-        PluginFailure::new(
-            known.unwrap_or_else(|| "internal".into()),
-            "插件无法完成操作",
-        )
+        failure_from_exception(ctx.catch())
     }
+}
+
+fn failure_from_exception(exception: JsValue<'_>) -> PluginFailure {
+    let code = exception
+        .as_object()
+        .and_then(|object| object.get::<_, String>("code").ok());
+    let known = code.filter(|value| {
+        matches!(
+            value.as_str(),
+            "invalid_argument"
+                | "unsupported"
+                | "not_found"
+                | "permission_denied"
+                | "user_cancelled"
+                | "cancelled"
+                | "stale_context"
+                | "conflict"
+                | "read_only"
+                | "auth_required"
+                | "verification_required"
+                | "offline"
+                | "upstream_error"
+                | "rate_limited"
+                | "busy"
+                | "limit_exceeded"
+                | "timeout"
+                | "internal"
+        )
+    });
+    PluginFailure::new(
+        known.unwrap_or_else(|| "internal".into()),
+        "插件无法完成操作",
+    )
 }
 
 struct Bridge<'js> {
@@ -224,14 +227,23 @@ fn finish<'js>(
     input: &mut impl Read,
     output: &mut impl Write,
 ) -> Result<Value, PluginFailure> {
+    let mut job_failure: Option<PluginFailure> = None;
     loop {
         loop {
             match ctx.drain_jobs() {
                 Ok(()) => break,
                 Err(_) if budget.interrupted() => return Err(budget.failure(ctx)),
                 // 失败任务的异常由 rquickjs 保留；被 await 的 Promise 仍会
-                // 通过 result 上报，所以继续 drain。
-                Err(_) => {}
+                // 通过 result 上报，所以继续 drain。若当前结果没有结算，
+                // 最终要报告第一个异步任务异常，而不是归成超时。
+                Err(job) => {
+                    if job_failure.is_none() {
+                        job_failure = Some(match job.into_value(ctx) {
+                            Ok(exception) => failure_from_exception(exception),
+                            Err(_) => PluginFailure::new("internal", "插件无法完成操作"),
+                        });
+                    }
+                }
             }
         }
         outbox
@@ -243,10 +255,11 @@ fn finish<'js>(
             .call::<_, usize>(())
             .map_err(|_| budget.failure(ctx))?;
         if pending == 0 {
-            let value = result
-                .result::<JsValue>()
-                .ok_or_else(|| PluginFailure::new("timeout", "插件没有完成当前操作"))?
-                .map_err(|_| budget.failure(ctx))?;
+            let Some(settled) = result.result::<JsValue>() else {
+                return Err(job_failure
+                    .unwrap_or_else(|| PluginFailure::new("internal", "插件没有完成当前操作")));
+            };
+            let value = settled.map_err(|_| budget.failure(ctx))?;
             let data = bridge
                 .serialize
                 .call::<_, String>((value,))
@@ -744,6 +757,63 @@ mod tests {
             &no_migration[..],
             [WorkerFrame::Ready { outcome: Ok(value), .. }] if value.is_null()
         ));
+    }
+
+    #[test]
+    fn unsettled_activation_is_reported_as_unfinished_not_timeout() {
+        let frames = execute(
+            "export function activate() { return new Promise(() => {}) }",
+            &[],
+        );
+        assert!(
+            matches!(
+                &frames[..],
+                [WorkerFrame::Ready { outcome: Err(error), .. }]
+                    if error.code == "internal" && error.message == "插件没有完成当前操作"
+            ),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn asynchronous_task_exceptions_keep_known_error_codes() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            let thrown = ctx
+                .eval::<(), _>("(() => { const error = new Error('async failure'); error.code = 'invalid_argument'; throw error })()")
+                .unwrap_err();
+            assert!(matches!(thrown, Error::Exception));
+            assert_eq!(failure_from_exception(ctx.catch()).code, "invalid_argument");
+            let unknown = ctx
+                .eval::<(), _>("(() => { throw new Error('plain failure') })()")
+                .unwrap_err();
+            assert!(matches!(unknown, Error::Exception));
+            assert_eq!(failure_from_exception(ctx.catch()).code, "internal");
+        });
+    }
+
+    #[test]
+    fn rejected_activation_preserves_its_error_code() {
+        let frames = execute(
+            r#"
+                export async function activate() {
+                    await Promise.resolve();
+                    const error = new Error('activation failed');
+                    error.code = 'permission_denied';
+                    throw error;
+                }
+            "#,
+            &[],
+        );
+        assert!(
+            matches!(
+                &frames[..],
+                [WorkerFrame::Ready { outcome: Err(error), .. }]
+                    if error.code == "permission_denied"
+            ),
+            "{frames:?}"
+        );
     }
 
     #[test]

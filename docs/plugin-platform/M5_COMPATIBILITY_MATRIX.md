@@ -20,7 +20,7 @@
 | 宿主 API 版本 | `packages/plugin-sdk/contract.mjs` | `HOST_API_VERSION = 2` | 清单 `hostApiVersion` 仅接受 `1` 或当前宿主版本；新增字段依赖最低应用版本与能力探测。 |
 | Rust 共享编解码 crate | `crates/plugin-platform-codec` | `pending_upstream_pr`（`pending_pr_220`），PR `#220`，维护者 Sunsy30 | 尚未合入，R17 不重复创建。合入后由宿主、安装器和 CLI 共同引用，并在此矩阵补充摘要与版本。 |
 | 环境类型包 | `packages/plugin-platform` | `pending_upstream_pr`（`pending_pr_220`），PR `#220`，维护者 Sunsy30 | 尚未合入，R17 不重复创建。合入后由 `@bilimusic/plugin-sdk` 与 `@bilimusic/plugin-tools` 声明同版本依赖。 |
-| `#207` 运行时修复 | `#222`（`fix/207-p0-blob-timeout`） | `pending_upstream_pr`（`pending_pr_222`），PR `#222`，维护者 Sunsy30 | 尚未合入，R17 不重复实现 blob/timeout 修复。合入后核对契约摘要并把状态更新为 `present`。 |
+| #207 运行时修复 | #222 | `present`（`pr_222`） | SDK 分块解码与 worker 错误归因，真实 worker 和存储分别验证 1 MiB。 |
 | `@bilimusic/plugin-sdk` | `packages/plugin-sdk/package.json` | `1.7.0` | 导出 `.`、`./view`、`./contract`、`./theme`、`./permissions`、`./limits`。 |
 | `@bilimusic/plugin-ui` | `packages/plugin-ui/package.json` | `1.2.0` | 导出 `.`、`./preact`；与 SDK 和宿主渲染协议保持同一发布波次。 |
 | `@bilimusic/plugin-tools` | `packages/plugin-tools/package.json` | `1.4.0` | 依赖的 `@bilimusic/plugin-sdk` 必须与 SDK 包版本完全一致；导出 `.`、`./core`。 |
