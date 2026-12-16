@@ -1,5 +1,6 @@
 import type {NativeAudioState} from './contracts'
 import type {ContentEntry} from '../../../packages/plugin-sdk/sdk.mjs'
+import {PluginError} from '../../../packages/plugin-sdk/contract.mjs'
 import {editEntries, queueToken, replaceOccurrence, trackOccurrence, type EntryQueue, type Occurrence, type QueueOrigin} from '../../domain/playbackQueue'
 import type {Track} from '../../domain/track'
 import type {ShuffleState} from '../../domain/shuffle'
@@ -33,6 +34,11 @@ type Ports = {
 }
 type Edit = Parameters<typeof editEntries>[2]
 export const rowLabel = (row: Occurrence, index: number) => row.content?.title ?? row.track?.displayTitle ?? row.track?.title ?? '第 ' + (index + 1) + ' 首'
+const recoverableCodes = new Set(['permission_denied', 'stale_context', 'offline', 'timeout', 'network_error', 'rate_limited', 'cancelled', 'busy'])
+function isRecoverableResolutionError(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? String((error as {code?: unknown}).code) : undefined
+  return code !== undefined && recoverableCodes.has(code)
+}
 function readDirectTrack(content: ContentEntry | undefined, source: QueueSourceAdapter | undefined): Resolved | undefined {
   if (!content || content.playback?.kind !== 'track' || !source?.read) return undefined
   return {track: source.read(content.playback.track), content}
@@ -206,7 +212,15 @@ export class EntryPlayer {
   private async match(q: EntryQueue, row: Occurrence, signal: AbortSignal, prefetch = false): Promise<Resolved | undefined> {
     if (row.track) return {track: row.track, content: row.content}
     const source = this.sources.get(row.sourceId ?? '')
-    if (signal.aborted || source?.signal.aborted || this.ports.offline()) return
+    if (signal.aborted) return
+    if (this.ports.offline()) {
+      if (prefetch) return undefined
+      throw new PluginError('offline', '当前歌曲没有离线资源')
+    }
+    if (source?.signal.aborted) {
+      if (prefetch) return undefined
+      throw new PluginError('permission_denied', '内容来源授权已暂停或撤销')
+    }
     const cancel = () => {
       if (this.queue?.current === row.queueEntryId && this.resolving) this.pause()
       else this.matches.cancel(row.queueEntryId)
@@ -221,7 +235,12 @@ export class EntryPlayer {
         if (answer?.ref && source?.read) return {track: source.read(answer.ref)}
         return answer
       }
-      if (!source) return
+      if (!source) {
+        if (!builtIn && !this.ports.resolve && !prefetch && row.sourceId && q.sources[row.sourceId]) {
+          throw new PluginError('permission_denied', '内容来源授权已暂停或撤销')
+        }
+        return
+      }
       const content = row.content ?? (await source.details([row.sourceEntryId], signal))[0]
       if (!content || content.sourceEntryId !== row.sourceEntryId || signal.aborted || source.signal.aborted) return
       const directContent = readDirectTrack(content, source)
@@ -307,12 +326,88 @@ export class EntryPlayer {
     } catch (error) {
       const active = this.queue
       if (action.signal.aborted || active?.queueId !== q.queueId || active.current !== id) return false
-      if (!row.track) this.commit(replaceOccurrence(active, id, row.bindingVersion, {status: 'unavailable'}))
+      if (!row.track) {
+        const recoverable = isRecoverableResolutionError(error) || this.ports.offline() || Boolean(row.sourceId && this.sources.get(row.sourceId)?.signal.aborted)
+        if (recoverable) {
+          this.commit({
+            ...active,
+            entries: active.entries.map(r => (r.queueEntryId === id && r.status === 'resolving' ? {...r, status: 'pending' as const} : r))
+          })
+        } else {
+          this.commit(replaceOccurrence(active, id, row.bindingVersion, {status: 'unavailable'}))
+        }
+      }
       if (!automatic) this.ports.stopped(error)
       return false
     } finally {
       if (this.action === action) this.action = undefined
     }
+  }
+  hydrate(queueId: string, sourceId: string, nextQueue: EntryQueue, adapter: QueueSourceAdapter, selectedSourceEntryId: string): string | undefined {
+    const active = this.queue
+    if (!active || active.queueId !== queueId) return undefined
+    const activeCurrent = active.current ? active.entries.find(row => row.queueEntryId === active.current) : undefined
+    const remaining = new Map<string, Occurrence[]>()
+    for (const row of active.entries) {
+      const list = remaining.get(row.sourceEntryId) ?? []
+      list.push(row)
+      remaining.set(row.sourceEntryId, list)
+    }
+    const entries = nextQueue.entries.map(row => {
+      const prior = remaining.get(row.sourceEntryId)?.shift()
+      let merged: Occurrence = {...row, sourceId}
+      if (prior) {
+        merged = {...merged, queueEntryId: prior.queueEntryId}
+        if (prior.track) merged = {...merged, track: prior.track, status: 'ready', bindingVersion: prior.bindingVersion}
+        if (prior.manual) merged = {...merged, manual: true}
+        if (prior.hidden) merged = {...merged, hidden: true}
+        if (prior.sourceHidden) merged = {...merged, sourceHidden: true}
+        if (merged.content === undefined && prior.content) merged = {...merged, content: prior.content}
+      }
+      return merged
+    })
+    let preservedCurrent: string | undefined
+    const hydratedCurrent = activeCurrent && entries.find(row => row.queueEntryId === activeCurrent.queueEntryId)
+    if (hydratedCurrent) preservedCurrent = hydratedCurrent.queueEntryId
+    else {
+      const selected = entries.find(row => row.sourceEntryId === selectedSourceEntryId)
+      if (selected) {
+        if (activeCurrent && activeCurrent.sourceEntryId === selectedSourceEntryId) selected.queueEntryId = activeCurrent.queueEntryId
+        preservedCurrent = selected.queueEntryId
+      }
+    }
+    const entryIds = new Set(entries.map(row => row.queueEntryId))
+    const requested = active.requested?.filter(id => entryIds.has(id))
+    this.sources.set(sourceId, adapter)
+    this.order.reset()
+    this.commit({
+      ...active,
+      entries,
+      sources: {...active.sources, [sourceId]: adapter.origin},
+      current: preservedCurrent,
+      ...(requested === undefined ? {} : {requested}),
+      revision: active.revision + 1
+    })
+    return preservedCurrent
+  }
+  failHydration(queueId: string, error: unknown): void {
+    if (this.queue?.queueId !== queueId) return
+    this.stop()
+    const active = this.queue
+    if (!active || active.queueId !== queueId) return
+    const entries = active.entries.map(row => (row.status === 'resolving' ? {...row, status: 'pending' as const} : row))
+    if (entries.some((row, i) => row !== active.entries[i])) this.commit({...active, entries, revision: active.revision + 1})
+    this.ports.stopped(error)
+  }
+  reattach(sourceId: string, adapter: QueueSourceAdapter): boolean {
+    const q = this.queue
+    const origin = q?.sources[sourceId]
+    if (!q || !origin || origin.plugin !== adapter.origin.plugin || origin.digest !== adapter.origin.digest) return false
+    const prior = this.sources.get(sourceId)
+    if (prior && !prior.signal.aborted) return false
+    this.sources.set(sourceId, adapter)
+    this.schedule()
+    return true
   }
   private async extend(q: EntryQueue) {
     const id = q.entries.at(-1)?.sourceId

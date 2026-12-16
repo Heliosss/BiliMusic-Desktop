@@ -1,10 +1,10 @@
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {configureQueueIdGenerator, readyTracks, type EntryQueue} from '../../domain/playbackQueue'
-import {EntryPlayer} from './entryPlayer'
+import {EntryPlayer, type QueueSourceAdapter} from './entryPlayer'
 import type {CreatorVideoOrder} from '../../domain/bilibili'
 import {nextRequestedId, type PlayNextEntry} from '../../domain/playNext'
 import {audioDiagnosticEngine, startDiagnosticTrace, type DiagnosticDetails} from '../../services/diagnostics'
-import {listVisibilityOrigins, entryAllowed, orderedQueueTarget, visibleCheckpoint, unpackQueueBase, type VisibilityOrigin} from '../../domain/contentVisibility'
+import {listVisibilityOrigins, entryAllowed, orderedQueueTarget, unpackQueueBase, type VisibilityOrigin} from '../../domain/contentVisibility'
 import {ensureVisibility, useContentVisibility} from '../../services/contentVisibility'
 import {ShuffleDeck, type ShuffleState} from '../../domain/shuffle'
 import {indexOfflineTracks, isOfflineVideoRow, isPlaybackOffline, offlineEntries, useOfflinePlayback, waitForOfflineLibrary} from './offlinePlayback'
@@ -38,7 +38,7 @@ import {automaticResumePolicy, automaticResumePosition, isCollectionPlayback, no
 import {preparePlaybackStart} from './playbackStart'
 import {moveQueueTracks, reorderQueueTracks, type QueueReorderScope} from './queueGroups'
 import {replaceSeasonEntry} from './seasonQueue'
-import {buildListPlayback, type BuiltListPlayback, type ListPlaybackInput} from './listPlayback'
+import {buildListPlayback, trackListEntry, type BuiltListPlayback, type ListPlaybackInput, type ListPlaybackMode} from './listPlayback'
 import {admitCatalogSnapshot, type CatalogSnapshotInput} from './catalogResolution'
 import {isExpiredPlaybackSource, isConnectionError} from '../../services/userErrors'
 import {playbackDiagnosticStep, playbackIssue, type PlaybackIssue} from './playbackIssue'
@@ -69,6 +69,16 @@ export type QueueSource = {
   title: string
   collectionRef?: string
   playlistKey?: string
+}
+export type AdmitEntryQueueInput = {
+  queue: EntryQueue
+  title?: string
+  queueSource?: QueueSource
+  sourceId: string
+  adapter: QueueSourceAdapter
+  mode?: ListPlaybackMode
+  selectNow?: boolean
+  start?: {startAt?: number; resumeCheckpoint?: boolean}
 }
 export type PlayerState = {
   queueId: string
@@ -104,6 +114,7 @@ export type PlayerState = {
   playFromList: (tracks: Track[], trackId: string, source?: QueueSource, startAt?: number, resumeCheckpoint?: boolean) => Promise<void>
   applyListPlayback: (input: ListPlaybackInput) => Promise<BuiltListPlayback | null>
   admitCatalogPlayback: (input: CatalogSnapshotInput) => Promise<BuiltListPlayback | null>
+  admitEntryQueue: (input: AdmitEntryQueueInput) => boolean
   replaceQueue: (input: Omit<ListPlaybackInput, 'mode'>) => Promise<BuiltListPlayback | null>
   enqueue: (tracks: Track[]) => void
   playNext: (tracks: Track[]) => void
@@ -1104,58 +1115,14 @@ export const usePlayerStore = create<PlayerState>()(
         }
       },
       playFromList: async (tracks, trackId, queueSource, startAt, resumeCheckpoint = false) => {
-        if (accountResetting) return
-        if (!isMobile && desktopSleep.check()) return
-        const initial = beginPlaybackSelection()
-        if (!useContentVisibility.getState().session) await ensureVisibility()
-        if (!playbackIntentStillValid(initial, true)) return
-        if (useOfflinePlayback.getState().offline) {
-          await waitForOfflineLibrary()
-          if (!playbackIntentStillValid(initial, true)) return
-        }
-        const queueBase = uniqueTracks(tracks)
-        const origins = (track: Track) => listVisibilityOrigins(track, queueSource)
-        const queueOrigins = Object.fromEntries(queueBase.map(track => [track.id, origins(track)]))
-        const rules = useContentVisibility.getState().rules
-        const queue = projectQueue(queueBase, queueOrigins, rules)
-        const allowed = (track: Track) => offlineEntries(track).filter(part => canQueueTrack(part) && entryAllowed(part, origins(track), rules))
-        const exactLocal = useOfflinePlayback.getState().offline ? queue.find(track => track.id === trackId) : undefined
-        const entry = queueBase.find(track => track.id === trackId)
-        if (!entry && !exactLocal) return
-        const choice = entry && visibleCheckpoint(queueBase, trackId, track => allowed(track).length > 0).track
-        const selected = exactLocal ?? (choice && allowed(choice)[0])
-        if (!selected) return
-        // A rule can arrive between preparing a resume command and replacing the queue.
-        // The replacement song must never inherit the hidden checkpoint's timestamp.
-        if (selected.id !== trackId) {
-          startAt = 0
-          resumeCheckpoint = false
-        }
-        ++queueIntent
-        entryPlayer.reset()
-        const {current, status, queue: oldQueue, queueSource: oldSource} = get()
-        const keepPlaying = selected.id === current?.id && status !== 'error' && (loadedTrackId === current.id || status === 'resolving')
-        const changed = oldSource?.collectionRef !== queueSource?.collectionRef || oldSource?.playlistKey !== queueSource?.playlistKey || oldSource?.kind !== queueSource?.kind || oldSource?.title !== queueSource?.title || oldQueue.length !== queue.length || oldQueue.some((track, index) => track.id !== queue[index].id)
-        set({
-          playNextEntries: undefined,
-          queueId: requireRandomUuid(),
-          occurrences: undefined,
-          queue: current ? queue.map(item => (item.id === current.id ? {...item, ...current, resolveParts: item.resolveParts} : item)) : queue,
-          queueReversed: false,
-          queueSource: queueSource && {...queueSource},
-          queueBase,
-          queueOrigins,
-          ...(keepPlaying && changed ? {queueFeedback: {serial: ++queueFeedbackSerial, title: queueSource?.title}} : {})
+        await get().applyListPlayback({
+          entries: uniqueTracks(tracks).map(track => trackListEntry(track)),
+          selection: {kind: 'track', trackId},
+          source: queueSource,
+          startAt,
+          resumeCheckpoint,
+          mode: 'play'
         })
-        if (!keepPlaying || resumeCheckpoint) await get().play(selected, resumeCheckpoint ? undefined : startAt, false, resumeCheckpoint ? startAt : undefined, true)
-        else {
-          switchCollectionContext(queueSource?.collectionRef)
-          if (startAt !== undefined && loadedTrackId === selected.id) {
-            if (startAt === 0 || oldSource?.collectionRef !== queueSource?.collectionRef) get().seek(startAt)
-          }
-          if (status === 'paused') await ensurePlaying(startAt === undefined)
-          if (selected.resolveParts) void prepareSeasonQueueEntry(selected).catch(() => undefined)
-        }
       },
       applyListPlayback: async input => {
         const mode = input.mode ?? 'play'
@@ -1205,6 +1172,33 @@ export const usePlayerStore = create<PlayerState>()(
         }
         await entryPlayer.select(selected.queueEntryId, {start: {startAt: built.startAt, resumeCheckpoint: built.resumeCheckpoint}})
         return built
+      },
+      admitEntryQueue: input => {
+        if (accountResetting) return false
+        const mode = input.mode ?? 'play'
+        if (mode === 'play' && !isMobile && desktopSleep.check()) return false
+        beginPlaybackSelection()
+        const rules = useContentVisibility.getState().rules
+        const origins = (track: Track) => listVisibilityOrigins(track, input.queueSource)
+        const entries = input.queue.entries.map(row => {
+          if (!row.track) return row
+          const hidden = Boolean(row.hidden) || Boolean(row.sourceHidden) || !entryAllowed(row.track, origins(row.track), rules)
+          return Boolean(row.hidden) === hidden ? row : {...row, hidden}
+        })
+        const filteredQueue = entries.some((row, i) => row !== input.queue.entries[i]) ? {...input.queue, entries} : input.queue
+        const installedQueue = installCatalogQueue(filteredQueue, mode, get())
+        entryPlayer.admit(installedQueue, {
+          title: input.title,
+          queueSource: input.queueSource,
+          sourceId: input.sourceId,
+          source: input.adapter
+        })
+        const readyAll = installedQueue.entries.flatMap(row => (row.track ? [row.track] : []))
+        set({queueOrigins: Object.fromEntries(readyAll.map(track => [track.id, origins(track)]))})
+        if (input.selectNow !== false && mode !== 'replace-queue' && installedQueue.current) {
+          void entryPlayer.select(installedQueue.current, input.start ? {start: {startAt: input.start.startAt, resumeCheckpoint: Boolean(input.start.resumeCheckpoint)}} : {})
+        }
+        return true
       },
       replaceQueue: input => get().applyListPlayback({...input, mode: 'replace-queue'}),
       playAll: async (tracks, source) => {
