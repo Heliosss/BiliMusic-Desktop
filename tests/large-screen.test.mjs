@@ -501,5 +501,7 @@ test('the isolated car build carries and builds the same plugin packages as the 
   const buildSteps = command => command.split(' && ').filter(step => step.startsWith('npm run build:plugin-'))
   const required = buildSteps(commands.build.join(' && '))
   assert.deepEqual(buildSteps(commands['build-large-screen'].join(' && ').split('tsc --noEmit')[0]), required)
-  for (const step of required) assert.ok(snapshot.includes(`'packages/${step.split(':')[1]}'`))
+  assert.ok(snapshot.includes("'packages'"), 'copy the workspace, including Rust-only plugin dependencies')
+  assert.ok(required.includes('npm run build:plugin-sdk'))
+  assert.ok(required.includes('npm run build:plugin-ui'))
 })

@@ -1,5 +1,5 @@
 name: Publish BiliMusic release
-run-name: BiliMusic ${{ inputs.targets }} · ${{ inputs.build_number }} · ${{ inputs.targets == 'preview-no-linux' && 'build only' || inputs.dry_run && 'dry run' || 'publish' }}
+run-name: BiliMusic ${{ inputs.targets }} · ${{ inputs.build_number }} · ${{ (inputs.build_only || inputs.targets == 'preview-no-linux') && 'build only' || inputs.dry_run && 'dry run' || 'publish' }}
 
 on:
   workflow_dispatch:
@@ -25,6 +25,10 @@ on:
         description: Optional feedback UUID
         type: string
         default: ''
+      build_only:
+        description: Only upload installer artifacts, skip publication entirely
+        type: boolean
+        default: false
       dry_run:
         description: Validate installers and check capacity without publishing
         type: boolean
@@ -34,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bilimusic-release-publication
+  group: ${{ inputs.build_only && format('bilimusic-preview-{0}', github.run_id) || 'bilimusic-release-publication' }}
   cancel-in-progress: false
 
 env:
@@ -383,7 +387,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' &&
-      inputs.targets != 'preview-no-linux' && needs.plan.result == 'success' &&
+      !inputs.build_only && inputs.targets != 'preview-no-linux' && needs.plan.result == 'success' &&
       (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
       (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped') &&
       (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped') &&

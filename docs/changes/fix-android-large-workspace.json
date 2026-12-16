@@ -1,0 +1,8 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "android-large", "android-large-armv7"
+  ],
+  "summary": "修复 Android 车机与 TV 构建缺少插件运行时脚本。",
+  "detail": "大屏快照复制完整 packages 目录，预检提前核对 Rust 嵌入资源。支持单独补构体验包并跳过发布任务。关联 #220。"
+}

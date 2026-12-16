@@ -20,8 +20,18 @@ function run(command, args) {
 }
 await rm(workspace, {recursive: true, force: true})
 await mkdir(workspace, {recursive: true})
-for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'large-screen.html', 'src', 'src-tauri', 'native', 'public', 'assets', 'scripts', 'packages/plugin-sdk', 'packages/plugin-ui']) {
+for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'large-screen.html', 'src', 'src-tauri', 'native', 'public', 'assets', 'scripts', 'packages']) {
   await cp(join(root, name), join(workspace, name), {recursive: true, filter: path => !excluded.has(basename(path)) && !basename(path).startsWith('.env.')})
+}
+// Rust embeds workspace files directly. Check the isolated tree before Gradle
+// starts, including on the frontend-only release preflight.
+const runtime = join(workspace, 'src-tauri/src/plugin_runtime')
+for (const file of await readdir(runtime, {recursive: true})) {
+  if (!file.endsWith('.rs')) continue
+  const source = await readFile(join(runtime, file), 'utf8')
+  for (const [, input] of source.matchAll(/include_(?:str|bytes)!\(\s*"((?:\.\.\/)+packages\/[^"]+)"/g)) {
+    await readFile(resolve(runtime, file, '..', input))
+  }
 }
 await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), 'dir')
 if (frontendOnly) {
