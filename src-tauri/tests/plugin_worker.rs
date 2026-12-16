@@ -297,87 +297,197 @@ async fn real_desktop_worker_single_timeout_keeps_runtime_alive_for_queued_and_l
 async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension_browse_and_resolve()
  {
     use bilimusic_lib::plugin_runtime::{HostCallback, PluginCall, PluginFailure, PluginRuntime};
-    use std::{path::Path, sync::Arc, time::Duration};
+    use std::{
+        path::Path,
+        sync::{Arc, Mutex, OnceLock},
+        time::Duration,
+    };
 
     const SOURCE: &str = r#"
         export function activate(sdk) {
+            let browseCalls = 0;
+            let resolveCalls = 0;
             sdk.extensions.provide({ contract: 'bilimusic.content.browse', version: 1 }, async ({ method, input }) => {
                 if (method !== 'browse') throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
-                return { directory: input.directory, listRevision: 'r1', reread: true, total: 0, items: [] };
+                browseCalls++;
+                return {
+                    directory: input.directory,
+                    listRevision: 'r1',
+                    reread: true,
+                    total: 1,
+                    items: [{ sourceEntryId: 'entry-37', title: 'Entry 37', artists: ['Artist'], playback: { kind: 'resolve', resolver: 'find' } }]
+                };
             });
             sdk.extensions.provide({ contract: 'bilimusic.content.resolve', version: 1 }, async ({ method, input }) => {
                 if (method !== 'resolve') throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
-                return { kind: 'source', source: { provider: 'bilibili', videoId: input.sourceEntryId, partId: '1' } };
+                resolveCalls++;
+                return { kind: 'source', source: { provider: 'bilibili', videoId: 'BV1SELF00001', partId: '1' } };
             });
             sdk.commands.bind('play-self', async () => {
-                const info = await sdk.host.getInfo();
-                return info.queueId;
+                const request = { snapshot: 'rank', sourceEntryId: 'entry-37' };
+                const [first, second] = await Promise.all([
+                    sdk.player.playList(request),
+                    sdk.player.playList(request)
+                ]);
+                return { first, second };
             });
+            sdk.commands.bind('counts', async () => ({ browseCalls, resolveCalls }));
         }
     "#;
 
-    let (host_called_tx, mut host_called_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let host: HostCallback = Arc::new(move |call: PluginCall| {
-        let host_called_tx = host_called_tx.clone();
-        Box::pin(async move {
-            match call.method.as_str() {
-                "host.getInfo" => {
-                    let _ = host_called_tx.send(());
-                    Ok(json!({"queueId": "q-1"}))
-                }
-                "$register" | "$unregister" | "$subscribe" | "$unsubscribe" => Ok(Value::Null),
-                _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
-            }
-        })
-    });
-
-    let runtime = PluginRuntime::start_with_executable(
-        Path::new(env!("CARGO_BIN_EXE_bilimusic-desktop")),
-        SOURCE.into(),
-        json!({"reason": "command"}),
-        host,
-    )
-    .await
-    .unwrap();
-
-    let mut command = Box::pin(runtime.invoke(
-        "command",
-        json!({"id": "play-self", "args": null, "context": {"trigger": "menu"}}),
-    ));
-    tokio::select! {
-        result = &mut command => panic!("command finished before host call: {result:?}"),
-        called = host_called_rx.recv() => assert!(called.is_some()),
+    #[derive(Default)]
+    struct PlayState {
+        admitted: Option<Value>,
+        admitted_count: usize,
+        received: usize,
     }
 
-    let browse = runtime.invoke(
-        "extension",
-        json!({
-            "contract": "bilimusic.content.browse",
-            "version": 1,
-            "method": "browse",
-            "input": {"directory": "rank"}
-        }),
-    );
-    let resolve = runtime.invoke(
-        "extension",
-        json!({
-            "contract": "bilimusic.content.resolve",
-            "version": 1,
-            "method": "resolve",
-            "input": {"sourceEntryId": "entry-37"}
-        }),
-    );
-
-    let (command_result, browse_result, resolve_result) =
-        tokio::time::timeout(Duration::from_secs(2), async {
-            tokio::join!(command, browse, resolve)
+    let state = Arc::new(Mutex::new(PlayState::default()));
+    let runtime_slot: Arc<OnceLock<Arc<PluginRuntime>>> = Arc::new(OnceLock::new());
+    let (play_seen_tx, _play_seen_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (post_done_tx, mut post_done_rx) = tokio::sync::mpsc::unbounded_channel::<(
+        Result<Value, PluginFailure>,
+        Result<Value, PluginFailure>,
+    )>();
+    let host: HostCallback = {
+        let state = Arc::clone(&state);
+        let runtime_slot = Arc::clone(&runtime_slot);
+        let post_done_tx = post_done_tx.clone();
+        Arc::new(move |call: PluginCall| {
+            let state = Arc::clone(&state);
+            let runtime_slot = Arc::clone(&runtime_slot);
+            let post_done_tx = post_done_tx.clone();
+            let play_seen_tx = play_seen_tx.clone();
+            Box::pin(async move {
+                match call.method.as_str() {
+                    "player.playList" => {
+                        let request = call.args.first().and_then(Value::as_object);
+                        let snapshot = request
+                            .and_then(|value| value.get("snapshot"))
+                            .and_then(Value::as_str);
+                        let source = request
+                            .and_then(|value| value.get("sourceEntryId"))
+                            .and_then(Value::as_str);
+                        if snapshot != Some("rank") || source != Some("entry-37") {
+                            return Err(PluginFailure::new(
+                                "invalid_argument",
+                                "unexpected playList request",
+                            ));
+                        }
+                        let (result, spawn_post) = {
+                            let mut state = state.lock().expect("play state");
+                            state.received += 1;
+                            if let Some(existing) = &state.admitted {
+                                (existing.clone(), false)
+                            } else {
+                                state.admitted_count += 1;
+                                let admitted = json!({
+                                    "queueId": "q-self",
+                                    "revision": "q-self/1",
+                                    "current": "entry-37"
+                                });
+                                state.admitted = Some(admitted.clone());
+                                (admitted, true)
+                            }
+                        };
+                        let _ = play_seen_tx.send(());
+                        if spawn_post {
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                let Some(runtime) = runtime_slot.get().cloned() else {
+                                    let missing = || {
+                                        PluginFailure::new("internal", "plugin runtime unavailable")
+                                    };
+                                    let _ = post_done_tx.send((Err(missing()), Err(missing())));
+                                    return;
+                                };
+                                let browse = runtime.invoke(
+                                    "extension",
+                                    json!({
+                                        "contract": "bilimusic.content.browse",
+                                        "version": 1,
+                                        "method": "browse",
+                                        "input": {"directory": "rank"}
+                                    }),
+                                );
+                                let resolve = runtime.invoke(
+                                    "extension",
+                                    json!({
+                                        "contract": "bilimusic.content.resolve",
+                                        "version": 1,
+                                        "method": "resolve",
+                                        "input": {"sourceEntryId": "entry-37"}
+                                    }),
+                                );
+                                let (browse, resolve) = tokio::join!(browse, resolve);
+                                let _ = post_done_tx.send((browse, resolve));
+                            });
+                        }
+                        Ok(result)
+                    }
+                    "$register" | "$unregister" | "$subscribe" | "$unsubscribe" => Ok(Value::Null),
+                    _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
+                }
+            })
         })
-        .await
-        .expect("command and reentrant extension calls must not self-deadlock");
+    };
 
-    assert_eq!(command_result.unwrap(), json!("q-1"));
-    assert_eq!(browse_result.unwrap()["directory"], json!("rank"));
-    assert_eq!(resolve_result.unwrap()["kind"], json!("source"));
+    let runtime = Arc::new(
+        PluginRuntime::start_with_executable(
+            Path::new(env!("CARGO_BIN_EXE_bilimusic-desktop")),
+            SOURCE.into(),
+            json!({"reason": "command"}),
+            host,
+        )
+        .await
+        .unwrap(),
+    );
+    assert!(runtime_slot.set(Arc::clone(&runtime)).is_ok());
+
+    let command = tokio::time::timeout(
+        Duration::from_secs(2),
+        runtime.invoke(
+            "command",
+            json!({"id": "play-self", "args": null, "context": {"trigger": "menu"}}),
+        ),
+    )
+    .await
+    .expect("sdk.player.playList must not self-deadlock")
+    .expect("play-self command failed");
+    assert_eq!(command["first"]["queueId"], json!("q-self"));
+    assert_eq!(command["second"]["queueId"], json!("q-self"));
+    assert_eq!(command["first"]["revision"], json!("q-self/1"));
+    assert_eq!(command["first"]["current"], json!("entry-37"));
+    assert_eq!(command["second"]["revision"], json!("q-self/1"));
+    assert_eq!(command["second"]["current"], json!("entry-37"));
+
+    let (browse, resolve) = tokio::time::timeout(Duration::from_secs(2), post_done_rx.recv())
+        .await
+        .expect("post-complete extension calls must not self-deadlock")
+        .expect("post-complete task did not report");
+    let browse = browse.expect("reentrant browse failed");
+    let resolve = resolve.expect("reentrant resolve failed");
+    assert_eq!(browse["directory"], json!("rank"));
+    assert_eq!(browse["items"][0]["sourceEntryId"], json!("entry-37"));
+    assert_eq!(resolve["kind"], json!("source"));
+    assert_eq!(resolve["source"]["videoId"], json!("BV1SELF00001"));
+
+    let counts = tokio::time::timeout(
+        Duration::from_secs(2),
+        runtime.invoke(
+            "command",
+            json!({"id": "counts", "args": null, "context": {"trigger": "menu"}}),
+        ),
+    )
+    .await
+    .expect("counts command must not self-deadlock")
+    .expect("counts command failed");
+    assert_eq!(counts, json!({"browseCalls": 1, "resolveCalls": 1}));
+    {
+        let state = state.lock().expect("play state");
+        assert_eq!(state.received, 2);
+        assert_eq!(state.admitted_count, 1);
+    }
     assert!(runtime.is_running());
 
     runtime.stop();
