@@ -1,4 +1,4 @@
-// Validate the file list from `npm pack --dry-run --json` before publishing.
+// Validate the file list from `npm pack --dry-run --json` or `pnpm pack --json` before publishing.
 // Usage: node scripts/plugins/check-npm-pack.mjs <plugin-sdk|plugin-ui|plugin-tools> <pack.json>
 //
 // The whitelist deliberately allows the `.map` files that the TypeScript build
@@ -42,11 +42,36 @@ export function packIssues(packageKey, paths) {
   return issues
 }
 
-export function parsePackOutput(text) {
-  const parsed = JSON.parse(text)
+function parsePackJson(text) {
+  const trimmed = text.trim()
+  if (!trimmed) throw new Error('pack JSON output is empty')
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    // pnpm prints prepack/postpack stdout before the JSON result. Walk back to
+    // the first line that starts a top-level JSON value and parse from there.
+    const lines = trimmed.split(/\r?\n/)
+    for (let index = lines.length - 1; index >= 0; index--) {
+      if (!lines[index].startsWith('{')) continue
+      try {
+        return JSON.parse(lines.slice(index).join('\n'))
+      } catch {
+        /* Earlier output line, keep looking for the JSON result. */
+      }
+    }
+    throw new Error('pack output contains no JSON result')
+  }
+}
+
+export function parsePackEntry(text) {
+  const parsed = parsePackJson(text)
   const entry = Array.isArray(parsed) ? parsed[0] : parsed
-  if (!entry || !Array.isArray(entry.files)) throw new Error('npm pack JSON has no files array')
-  return entry.files.map(file => file.path)
+  if (!entry || !Array.isArray(entry.files)) throw new Error('pack JSON has no files array')
+  return entry
+}
+
+export function parsePackOutput(text) {
+  return parsePackEntry(text).files.map(file => file.path)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

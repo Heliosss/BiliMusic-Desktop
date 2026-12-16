@@ -95,23 +95,28 @@ jobs:
           python scripts/release_patch.py --targets "$RELEASE_TARGETS" --build "$REQUESTED_BUILD" --prebuilt-ohos "$PREBUILT_OHOS" --plan-only
 
       # Every native job needs plan. A failed preflight must stop the whole matrix.
+      - uses: pnpm/action-setup@v4
+        if: inputs.reuse_run == ''
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         if: inputs.reuse_run == ''
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Check shared frontend before native builds
         if: inputs.reuse_run == ''
         env:
           BILIMUSIC_BUILD_NUMBER: ${{ steps.plan.outputs.build }}
         run: |
-          npm ci --no-audit --no-fund
-          npm run check:release
+          pnpm install --frozen-lockfile
+          pnpm run check:release
       - name: Verify the isolated Android large-screen source snapshot
         if: inputs.reuse_run == '' && contains(steps.plan.outputs.android, 'android-large')
         env:
           BILIMUSIC_BUILD_NUMBER: ${{ steps.plan.outputs.build }}
-        run: npm run check:release:car
+        run: pnpm run check:release:car
 
   build-android:
     needs: plan
@@ -133,10 +138,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -160,7 +169,7 @@ jobs:
           key: release-${{ matrix.id }}
           cache-on-failure: true
       - uses: gradle/actions/setup-gradle@v5
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Build Android installer
         shell: bash
         run: |
@@ -254,10 +263,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -268,8 +281,8 @@ jobs:
           cache-on-failure: true
       - run: xcodebuild -version
       - run: brew install xcodegen libimobiledevice
-      - run: npm ci
-      - run: npm run ios:init
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ios:init
       - name: Build unsigned real-device IPA
         run: python scripts/release_patch.py --build-target ios --build "$BILIMUSIC_BUILD_NUMBER" --output patch
       - run: node scripts/verify-frontend-build.mjs dist standard safari13 ios
@@ -301,10 +314,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -348,7 +365,7 @@ jobs:
         with:
           path: artifacts/ohos/tools
           key: ohos-rust-tools-v1-macos-arm64-${{ hashFiles('platforms/ohos/toolchain-pins.json', 'scripts/ohos.py') }}
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - run: python scripts/ohos.py prepare
       - uses: actions/cache/save@v4
         if: steps.rust-sources.outputs.cache-hit != 'true'

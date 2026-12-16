@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {packIssues, parsePackOutput} from '../plugins/check-npm-pack.mjs'
+import {packIssues, parsePackEntry, parsePackOutput} from '../plugins/check-npm-pack.mjs'
 
 const sdkPaths = [
   'LICENSE',
@@ -93,4 +93,13 @@ test('tests and build sources are rejected while maps are allowed', () => {
 test('the pack parser reads the npm JSON file array', () => {
   const paths = parsePackOutput(JSON.stringify([{files: [{path: 'package.json'}, {path: 'dist/index.js.map'}]}]))
   assert.deepEqual(paths, ['package.json', 'dist/index.js.map'])
+})
+
+test('the pack parser reads pnpm JSON after prepack output', () => {
+  const pack = {name: '@bilimusic/plugin-sdk', version: '1.7.0', filename: '/workspace/packages/plugin-sdk/bilimusic-plugin-sdk-1.7.0.tgz', files: [{path: 'package.json'}, {path: 'dist/index.js.map'}]}
+  const output = '> @bilimusic/plugin-sdk@1.7.0 build\n> tsc -p tsconfig.json\n\n' + JSON.stringify(pack, null, 2) + '\n'
+  assert.deepEqual(parsePackOutput(output), ['package.json', 'dist/index.js.map'])
+  const entry = parsePackEntry(output)
+  assert.equal(entry.filename, '/workspace/packages/plugin-sdk/bilimusic-plugin-sdk-1.7.0.tgz')
+  assert.equal(entry.name, pack.name)
 })

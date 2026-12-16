@@ -498,10 +498,10 @@ test('large-screen app renders the dialog that resolves plugin permission reques
 test('the isolated car build carries and builds the same plugin packages as the phone', async () => {
   const snapshot = await readFile('scripts/android-large-screen.mjs', 'utf8')
   const {commands} = await import('../scripts/tasks/frontend.mjs')
-  const buildSteps = command => command.split(' && ').filter(step => step.startsWith('npm run build:plugin-'))
+  const buildSteps = command => command.split(' && ').filter(step => step.startsWith('pnpm run build:plugin-'))
   const required = buildSteps(commands.build.join(' && '))
   assert.deepEqual(buildSteps(commands['build-large-screen'].join(' && ').split('tsc --noEmit')[0]), required)
   assert.ok(snapshot.includes("'packages'"), 'copy the workspace, including Rust-only plugin dependencies')
-  assert.ok(required.includes('npm run build:plugin-sdk'))
-  assert.ok(required.includes('npm run build:plugin-ui'))
+  assert.ok(required.includes('pnpm run build:plugin-sdk'))
+  assert.ok(required.includes('pnpm run build:plugin-ui'))
 })

@@ -136,8 +136,8 @@ Android、iOS 和鸿蒙 NEXT 默认扫码登录。生成二维码或等待扫码
 
 ```sh
 node --test tests/recommendations.test.mjs
-npm test
-npm run build
+pnpm test
+pnpm run build
 cargo test --manifest-path src-tauri/Cargo.toml --lib recommendation_store
 cargo test --manifest-path src-tauri/Cargo.toml --lib interface::recommendation
 cargo test --manifest-path src-tauri/Cargo.toml --lib interface::error
@@ -157,7 +157,7 @@ cargo fmt --check --manifest-path src-tauri/Cargo.toml
 6. 在网易云客户端退出登录或让 Cookie 失效后刷新，确认界面提示重新登录且不会反复请求。
 7. 安全验证（8821）：在生成二维码或扫码确认时返回 8821，确认二维码退出、轮询停止、界面显示「前往网易云验证」。点一次打开官方页，成功后更新推荐源。每日推荐刷新返回 8821 时，切换日期后仍应等待重新登录。
 8. 取消路径：重新打开登录窗口后直接关闭它，界面应回到登录说明并显示「已取消登录」；再打开登录窗口但不操作，关闭推荐源弹窗，确认登录窗口也一起关闭，且再次打开可以重新登录。
-9. 大屏版：运行 `npm run dev:large-screen`（或安装大屏 APK），从左侧导航「每日推荐」进入，检查 1280×720 与 1920×1080 下的横幅、推荐源设置弹窗、方向键焦点、遥控器返回与深色 / 浅色主题；Android 车机上的触控与后台播放仍需实机验收。
+9. 大屏版：运行 `pnpm run dev:large-screen`（或安装大屏 APK），从左侧导航「每日推荐」进入，检查 1280×720 与 1920×1080 下的横幅、推荐源设置弹窗、方向键焦点、遥控器返回与深色 / 浅色主题；Android 车机上的触控与后台播放仍需实机验收。
 10. 移动端网页登录：分别在 Android、iOS 和鸿蒙 NEXT 打开官方页。中途按关闭或系统返回，确认原界面仍在且没有新增推荐源。Android 有旧网页会话时，应在点击「使用当前账号」或重新登录后才更新推荐源。
 11. 跨天复用：连续两天打开同一个推荐源的每日推荐（或把系统时间推到下一个 06:00 之后），确认第二天打开时重合歌曲直接显示「已匹配」，只有新歌进入匹配，且没有重复的 B 站搜索请求。
 12. 添加为歌单：在「⋯」菜单点「添加为歌单」，分别新建本地歌单、勾选「与 B 站收藏夹同步」新建收藏夹、再选择已有歌单；确认歌单顺序与「播放全部」一致、未匹配歌曲不在其中、B 站收藏夹跳过的多 P 视频数量提示正确、歌单卡片封面取自首个条目，并在浅色 / 深色、窄窗口和手机尺寸检查该弹窗。

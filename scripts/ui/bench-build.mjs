@@ -1,4 +1,5 @@
 import {execFileSync} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import {createHash, randomBytes} from 'node:crypto'
 import {createServer} from 'node:http'
 import {copyFile, utimes, mkdir, readFile, writeFile} from 'node:fs/promises'
@@ -6,13 +7,13 @@ import {join, resolve} from 'node:path'
 import {registry} from './bench-packages.mjs'
 import assert from 'node:assert/strict'
 import {baseline} from './bench-stats.mjs'
+import {runNpm, runPnpm} from '../plugins/package-manager.mjs'
 export const sha = async filename =>
   createHash('sha256')
     .update(await readFile(filename))
     .digest('hex')
 const native = process.platform === 'win32' ? 'bilimusic-desktop.exe' : 'bilimusic-desktop'
 const exec = (cwd, args, env = process.env) => execFileSync(args[0], args.slice(1), {cwd, env, stdio: 'inherit'})
-const npm = (cwd, args, env) => exec(cwd, [process.execPath, process.env.npm_execpath, ...args], env)
 async function unusedOrigin() {
   const server = createServer()
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject))
@@ -33,8 +34,12 @@ async function build(root, name, revision, publicKey, target) {
   const archive = join(dir, 'snapshot.tar')
   exec('.', ['git', 'archive', '--output=' + archive, revision])
   exec(cwd, ['tar', '-xf', archive])
-  npm(cwd, ['ci', '--prefer-offline', '--no-audit', '--no-fund'])
-  npm(cwd, ['run', 'build:plugin-sdk'])
+  // Archived benchmark revisions may still carry an npm lockfile.
+  const lockfile = existsSync(join(cwd, 'pnpm-lock.yaml')) ? 'pnpm-lock.yaml' : 'package-lock.json'
+  const install = lockfile === 'pnpm-lock.yaml' ? runPnpm : runNpm
+  if (install === runPnpm) install(cwd, ['install', '--frozen-lockfile', '--prefer-offline'], {stdio: 'inherit'})
+  else install(cwd, ['ci', '--prefer-offline', '--no-audit', '--no-fund'], {stdio: 'inherit'})
+  install(cwd, ['run', 'build:plugin-sdk'], {stdio: 'inherit'})
   const origin = await unusedOrigin()
   const identifier = 'app.resonance.plugin-bench-' + randomBytes(10).toString('hex')
   const replace = async (path, pattern, into) => {
@@ -65,7 +70,7 @@ async function build(root, name, revision, publicKey, target) {
   exec(cwd, ['cargo', 'build', '--release', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--bin', 'bilimusic-desktop'], env)
   const file = join(dir, native)
   await copyFile(join(target, 'release', native), file)
-  const result = {dir, name, revision, origin, identifier, file, sha256: await sha(file), lock: await sha(join(cwd, 'package-lock.json'))}
+  const result = {dir, name, revision, origin, identifier, file, sha256: await sha(file), lock: await sha(join(cwd, lockfile))}
   await writeFile(join(dir, 'build.json'), JSON.stringify(result))
   return result
 }

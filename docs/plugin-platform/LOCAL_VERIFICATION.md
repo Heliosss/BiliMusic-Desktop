@@ -39,15 +39,15 @@
 - 远程收藏夹联合操作和历史同步删除仍需用真实授权账号验收。后台任务的实际系统休眠和长时间运行还需测试。
 - 尚无同数据集的基线和新版常驻内存及启动计时，亦未完成逐接口及逐事件的全平台用例覆盖。
 
-验收依据是 [平台验收矩阵](ACCEPTANCE.md)。iOS 和 Android 的可执行插件验收记录见 [全端验收进度](OPTIMIZATION_PROGRESS.md#m3-已取得的证据) 及下文的原生页面复验说明。原生验收脚本依赖 `packages/plugin-tools/dist`；源码检出中先运行 `npm run build:plugin-tools`。
+验收依据是 [平台验收矩阵](ACCEPTANCE.md)。iOS 和 Android 的可执行插件验收记录见 [全端验收进度](OPTIMIZATION_PROGRESS.md#m3-已取得的证据) 及下文的原生页面复验说明。原生验收脚本依赖 `packages/plugin-tools/dist`；源码检出中先运行 `pnpm run build:plugin-tools`。
 
 ## 桌面签名与 WebView 回归
 
 在目标系统上准备项目依赖、Rust 工具链和原生桌面运行库。运行以下命令。Windows 需要桌面会话与 WebView2。Linux 可在桌面会话中运行，或使用 `dbus-run-session -- xvfb-run -a node scripts/plugins/native-acceptance/runner.mjs`。
 
 ```sh
-npm ci
-npm run build:plugin-tools
+pnpm install --frozen-lockfile
+pnpm run build:plugin-tools
 node scripts/plugins/native-acceptance/runner.mjs
 ```
 

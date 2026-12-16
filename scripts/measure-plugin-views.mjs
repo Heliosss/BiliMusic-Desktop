@@ -1,4 +1,4 @@
-// Run after npm run build. Use --record to capture the pre-fix baseline.
+// Run after pnpm run build. Use --record to capture the pre-fix baseline.
 // Default mode fails on both safe-area and overlay-to-native handoff violations.
 import assert from 'node:assert/strict'
 import {mkdir, readFile, writeFile} from 'node:fs/promises'

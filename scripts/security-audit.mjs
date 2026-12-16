@@ -1,8 +1,8 @@
 // Static policy guard for the things dependency scanners cannot see: the
 // Tauri content-security policy and capabilities, injection sinks in the
 // renderer, the Rust `unsafe` surface, workflow permissions and the updater
-// key. Dependency advisories stay with `npm audit` and `cargo deny`; leaked
-// credentials are covered by `npm run security:secrets`.
+// key. Dependency advisories stay with `pnpm audit` and `cargo deny`; leaked
+// credentials are covered by `pnpm run security:secrets`.
 //
 //   node scripts/security-audit.mjs [--root=<dir>] [--json]
 //

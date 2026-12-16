@@ -39,7 +39,7 @@
 1. 选择允许再分发的图标库，保存其许可证与归属信息。
 2. 取出 `viewBox` 与各 `path` 的 `d`。将几何变换预先应用到路径，必要时把线段和其他形状转换为路径。将指数写法展开为普通十进制，沿用素材的描边和填充规则。
 3. 按语义槽位保存 JSON。相同视口的图标共用 `defaults`。给高频切换的图标提供 `filled` 可在详情页预览实心效果。
-4. 使用仓库的 `node packages/plugin-tools/dist/cli.mjs build <插件目录>` 构建，并使用 `node scripts/plugins/catalog.mjs validate` 校验目录。源码检出中先运行 `npm run build:plugin-tools`。
+4. 使用仓库的 `node packages/plugin-tools/dist/cli.mjs build <插件目录>` 构建，并使用 `node scripts/plugins/catalog.mjs validate` 校验目录。源码检出中先运行 `pnpm run build:plugin-tools`。
 
 [L0 自动技术审查](PACKAGE.md)适用于仅贡献图标主题的包。清单入口须为 `null`，权限与依赖为空。包内仅包含清单、声明引用的 JSON 和图标目录下的 `LICENSE.txt` 或 `NOTICE.txt`。目录投稿仍通过现有作者归属、版本、摘要和托管资源校验。官方示例的目录归属采用既有 `bilimusic-examples` 发布命名空间，源元数据将 BiliMusic 标为作者。
 
@@ -92,7 +92,7 @@
 
 在 BiliMusic 仓库执行以下命令。目录来源递归读取 SVG，优先用与语义槽位同名的文件，自动寻找同名 `-filled` 变体。图标重名时可在映射里使用相对于导入目录的路径。Iconify 来源可直接使用任意 `@iconify-json/*` 包内的 `icons.json`，映射值可写图标名或 `图标集:图标名`。
 
-源码检出中先运行 `npm run build:plugin-tools`，下面两条命令依赖 `packages/plugin-tools/dist` 构建产物。
+源码检出中先运行 `pnpm run build:plugin-tools`，下面两条命令依赖 `packages/plugin-tools/dist` 构建产物。
 
 ```sh
 node packages/plugin-tools/dist/cli.mjs import-icons --from svg-dir ./heroicons/24/outline --map ./svg-map.json --output ./themes/outline.json

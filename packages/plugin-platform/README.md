@@ -2,7 +2,7 @@
 
 `@bilimusic/plugin-platform` 提供插件沙箱 globals 的公开 TypeScript 类型。逻辑入口和标准页在没有 DOM 的 QuickJS 上下文中运行，需要这些类型时按需引入；自定义 WebView 页面使用真实浏览器全局，应保留 DOM lib，不要引入本包类型。
 
-包本体只提供生成后的类型声明和必要说明，不包含 QuickJS 引擎、原生二进制或宿主实现；当前作为私有 npm workspace 按可发布结构维护，首次发布由维护者安排。运行时环境脚本、生成脚本与共享夹具维护在本仓库的 `packages/plugin-platform/` 中，`platform.js` 由宿主在构建时嵌入。旧签名插件包无需重发即可继续运行。
+包本体只提供生成后的类型声明和必要说明，不包含 QuickJS 引擎、原生二进制或宿主实现；当前作为私有 pnpm workspace 按可发布结构维护，首次发布由维护者安排。运行时环境脚本、生成脚本与共享夹具维护在本仓库的 `packages/plugin-platform/` 中，`platform.js` 由宿主在构建时嵌入。旧签名插件包无需重发即可继续运行。
 
 ## 作者用法
 
@@ -61,7 +61,7 @@ import type {} from '@bilimusic/plugin-platform/globals'
 ```sh
 node packages/plugin-platform/scripts/generate.mjs
 node packages/plugin-platform/scripts/generate.mjs --check
-npm test -w @bilimusic/plugin-platform
+pnpm --filter @bilimusic/plugin-platform test
 ```
 
 生成脚本会保留源码中的 JSDoc 文档注释（`@internal` 除外）到生成的 `.d.mts` 声明，并在生成时校验公开声明均带 JSDoc、源码 JSDoc 未在生成链路中丢失；`src/generated/rust-globals.ts` 的注释同样会带入 `globals.d.mts`。生成脚本在隔离 vm 中执行生成的 `platform.js` 得到实际新增 global 键集合，并与 tsc 声明名、宿主 bootstrap 定时器名、夹具中的平台 API 名自动互检；`--check` 临时重新生成后逐字节比较，CI 可据此保证提交产物与源码一致。

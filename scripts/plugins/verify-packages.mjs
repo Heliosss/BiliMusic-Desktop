@@ -7,38 +7,32 @@ import {parseArgs} from 'node:util'
 import {fileURLToPath} from 'node:url'
 import {verifyTemplates} from './verify-templates.mjs'
 import {packIssues} from './check-npm-pack.mjs'
+import {packWorkspacePackage, runNpm} from './package-manager.mjs'
 
 const {values} = parseArgs({options: {help: {type: 'boolean'}, out: {type: 'string'}, offline: {type: 'boolean'}, toolchain: {type: 'string'}, market: {type: 'string'}, native: {type: 'boolean'}, desktop: {type: 'boolean'}}})
 if (values.help) {
-  console.log('npm run test:plugin-integration [-- --out <artifacts dir> --offline --toolchain <packed tools> --market <registry checkout> --native --desktop]   Pack SDK, UI and CLI and run an independent author project. --desktop runs an isolated signed package and local WAV in the desktop WebView. No publication.')
+  console.log('pnpm run test:plugin-integration [--out <artifacts dir> --offline --toolchain <packed tools> --market <registry checkout> --native --desktop]   Pack SDK, UI and CLI and run an independent author project. --desktop runs an isolated signed package and local WAV in the desktop WebView. No publication.')
   process.exit(0)
 }
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const out = resolve(values.out ?? 'artifacts/ui-plugin/packages')
-const npm = process.env.npm_execpath
-if (!npm) throw Error('Run through npm run test:plugin-integration')
-const run = (cwd, ...args) => execFileSync(process.execPath, [npm, ...args], {cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024})
 await mkdir(out, {recursive: true})
 const packs = []
 for (const key of ['plugin-sdk', 'plugin-ui', 'plugin-tools']) {
-  const [entry] = JSON.parse(run(root, 'pack', '--silent', '--json', '--workspace', 'packages/' + key, '--pack-destination', out))
-  const issues = packIssues(
-    key,
-    entry.files.map(file => file.path)
-  )
+  const pack = packWorkspacePackage(root, key, out)
+  const issues = packIssues(key, pack.files)
   if (issues.length) throw Error(issues.join('\n'))
-  const path = join(out, entry.filename)
   const sha256 = createHash('sha256')
-    .update(await readFile(path))
+    .update(await readFile(pack.path))
     .digest('hex')
-  packs.push({name: entry.name, version: entry.version, path, sha256})
+  packs.push({name: pack.name, version: pack.version, path: pack.path, sha256})
 }
 const project = await mkdtemp(join(tmpdir(), 'bilimusic-independent-'))
 try {
   const deps = Object.fromEntries(packs.map(pack => [pack.name, 'file:' + pack.path]))
   const {devDependencies} = JSON.parse(await readFile(join(root, 'packages/plugin-ui/package.json'), 'utf8'))
   await writeFile(join(project, 'package.json'), JSON.stringify({private: true, type: 'module', dependencies: {...deps, preact: devDependencies.preact}}))
-  run(project, 'install', '--ignore-scripts', '--no-fund', '--no-audit', values.offline ? '--offline' : '--prefer-offline')
+  runNpm(project, ['install', '--ignore-scripts', '--no-fund', '--no-audit', values.offline ? '--offline' : '--prefer-offline'])
   const module = name => join(project, 'node_modules', '@bilimusic', name)
   for (const key of ['plugin-sdk', 'plugin-ui', 'plugin-tools']) {
     if ((await realpath(module(key))) !== join(await realpath(project), 'node_modules', '@bilimusic', key)) throw Error('Linked source: ' + key)

@@ -27,41 +27,45 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Decide whether native checks and installers are needed
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/ci-build-scope.mjs
       - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build:plugin-tools
-      - run: npm run test:plugin-tools:built
-      - run: npm run test:app:built
-      # npm pack runs prepack builds. Keep it after both suites so they share the same output.
-      - run: npm run test:plugin-integration
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run build:plugin-tools
+      - run: pnpm run test:plugin-tools:built
+      - run: pnpm run test:app:built
+      # pnpm pack runs prepack builds. Keep it after both suites so they share the same output.
+      - run: pnpm run test:plugin-integration
       - name: Validate benchmark statistics and release evidence checks
         run: |
-          npm run bench:plugin-ui -- --help
-          npm run verify:ui-plugin -- --help
+          pnpm run bench:plugin-ui --help
+          pnpm run verify:ui-plugin --help
           node --test tests/ui-delivery.test.mjs
-      - run: npm run check:css-compat
-      - run: npm run format:check
-      - run: npm run security
-      - run: npm run audit:deps
-      - run: npm run cpd
-      - run: npm run test:queue-scenarios
+      - run: pnpm run check:css-compat
+      - run: pnpm run format:check
+      - run: pnpm run security
+      - run: pnpm run audit:deps
+      - run: pnpm run cpd
+      - run: pnpm run test:queue-scenarios
       - run: node scripts/plugins/content-scenarios.mjs
-      - run: npm run build
-      - run: npm run build:large-screen
+      - run: pnpm run build
+      - run: pnpm run build:large-screen
       - run: node scripts/verify-frontend-build.mjs dist standard safari13
       - run: node scripts/verify-frontend-build.mjs dist-large-screen large-screen chrome66
-      - run: npx playwright install --with-deps chromium --only-shell
-      - run: npm run build:storybook
+      - run: pnpm exec playwright install --with-deps chromium --only-shell
+      - run: pnpm run build:storybook
         env:
           STORYBOOK_DISABLE_TELEMETRY: '1'
       - name: Check UI inventory, styles and rendered surfaces
@@ -69,9 +73,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            npm run check:ui -- --built --base "$BASE"
+            pnpm run check:ui --built --base "$BASE"
           else
-            npm run check:ui -- --built --all
+            pnpm run check:ui --built --all
           fi
       - uses: actions/upload-artifact@v6
         if: always()
@@ -93,50 +97,58 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: npm ci
-      - run: npm run build:plugin-tools
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugin-tools
       - name: Run Apple-specific tests skipped on Linux
         run: |
           git grep -lz darwin -- 'tests/*.test.mjs' | xargs -0 node --test
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: rustfmt --check --edition 2024 src-tauri/src/infrastructure/plugins/permissions_generated.rs
-      - run: npm run check:rust:lint
-      - run: npm run test:rust
+      - run: pnpm run check:rust:lint
+      - run: pnpm run test:rust
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test plugin_worker
-      - run: npm run bindings:check
+      - run: pnpm run bindings:check
       - name: Run full M5 acceptance with desktop Rust rollback host tests
         run: node scripts/plugins/m5-acceptance.mjs
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      - run: npm run check:rust:deps
+      - run: pnpm run check:rust:deps
   car-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
-      - run: npm ci
-      - run: npm run build:large-screen
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:large-screen
       - uses: actions/cache@v5
         with:
           path: node_modules/.cache/chromium66
           key: chromium66-${{ runner.os }}-${{ hashFiles('scripts/chromium66.json') }}
-      - run: npm run check:car-engine -- --download
+      - run: pnpm run check:car-engine --download
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -148,12 +160,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
   desktop:
     needs: checks
     if: needs.checks.outputs.heavy == 'true'
@@ -179,24 +195,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Install Linux desktop and headless window dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev xvfb dbus-x11 gstreamer1.0-plugins-good pulseaudio
       - name: Build desktop preview installer
-        run: npm run tauri build -- --bundles ${{ matrix.bundle }}
+        run: pnpm run tauri build -- --bundles ${{ matrix.bundle }}
       - name: Verify the packaged frontend target
         run: node scripts/verify-frontend-build.mjs dist standard ${{ runner.os == 'Windows' && 'chrome105' || 'safari13' }}
       - name: Verify packaged macOS signature
@@ -237,12 +257,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          npm run build:plugin-tools
+          pnpm run build:plugin-tools
           if [ "$RUNNER_OS" = Linux ]; then
             pulseaudio --start --exit-idle-time=-1
-            dbus-run-session -- xvfb-run -a npm run test:plugin-integration -- --desktop
+            dbus-run-session -- xvfb-run -a pnpm run test:plugin-integration --desktop
           else
-            npm run test:plugin-integration -- --desktop
+            pnpm run test:plugin-integration --desktop
           fi
       - uses: actions/upload-artifact@v6
         if: always() && github.event_name == 'workflow_dispatch'

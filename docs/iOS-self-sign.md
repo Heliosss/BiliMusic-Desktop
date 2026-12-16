@@ -28,10 +28,10 @@
 本地需要完整 Xcode（含 iOS SDK）、Rust、Node.js，以及 Tauri iOS 所需的 XcodeGen / CocoaPods / libimobiledevice。仅安装 Command Line Tools 无法构建 iOS。
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 rustup target add aarch64-apple-ios
-npm run ios:init
-npm run ios:build
+pnpm run ios:init
+pnpm run ios:build
 ```
 
 输出 `src-tauri/target/ios-unsigned/`，包含 IPA、SHA256SUMS 和构建来源信息。`ios:init` 可能自动安装缺少的 Tauri 构建工具。生成的 Xcode 项目不进入 Git，代码不包含开发者团队或私钥。

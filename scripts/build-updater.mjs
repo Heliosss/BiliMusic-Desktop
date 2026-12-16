@@ -4,6 +4,7 @@ import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {mobileVersion} from './mobile-version.mjs'
+import {pnpmCli} from './plugins/package-manager.mjs'
 const env = {...process.env}
 const fallback = join(homedir(), '.config/BiliMusic/keys/updater.key')
 if (!env.TAURI_SIGNING_PRIVATE_KEY && existsSync(fallback)) env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(fallback, 'utf8').trim()
@@ -18,6 +19,7 @@ if (process.platform === 'darwin') {
   const {version} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   config.push('--config', JSON.stringify({bundle: {macOS: {bundleVersion: mobileVersion(version).iosBundleVersion}}}))
 }
-const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'tauri', '--', command, ...config, '--bundles', bundles, ...args], {env, stdio: 'inherit', shell: process.platform === 'win32'})
+const pnpm = pnpmCli()
+const result = spawnSync(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', command, ...config, '--bundles', bundles, ...args], {env, stdio: 'inherit', shell: pnpm.shell})
 if (result.error) throw result.error
 process.exit(result.status ?? 1)

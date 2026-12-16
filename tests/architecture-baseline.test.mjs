@@ -62,7 +62,7 @@ async function createContrastRepository() {
   const root = await mkdtemp(join(artifactsRoot, 'architecture-contrast-'))
   const copy = async (source, target) => {
     await mkdir(dirname(join(root, target)), {recursive: true})
-    await cp(join(process.cwd(), source), join(root, target), {recursive: true})
+    await cp(join(process.cwd(), source), join(root, target), {recursive: true, filter: path => !path.split(/[\\/]/).includes('node_modules')})
   }
   await copy('package.json', 'package.json')
   await copy('src', 'src')

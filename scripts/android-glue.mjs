@@ -14,7 +14,7 @@ export async function checkAndroidTemplate(root, appPackage) {
     throw error
   })
   if (/^distributionUrl=.*\/gradle-[1-8]\./m.test(wrapper) || /\bRust\.(?:create|wryCreate)\(/.test(activity)) {
-    throw new Error('Android 工程使用旧版 Tauri 模板。请将 src-tauri/gen/android 改名备份后运行 npm run android:init，详见 docs/ANDROID.md。')
+    throw new Error('Android 工程使用旧版 Tauri 模板。请将 src-tauri/gen/android 改名备份后运行 pnpm run android:init，详见 docs/ANDROID.md。')
   }
 }
 

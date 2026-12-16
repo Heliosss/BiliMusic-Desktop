@@ -244,7 +244,7 @@ function VideoResultsView({query, active = true, onCollectionOpen}: VideoResults
     }
   }
 
-  if (!inDesktopShell) return <EmptyState icon={Waves} title="桌面搜索已准备好" detail="请使用 npm run tauri dev 启动原生窗口，浏览器预览不会直接访问平台接口。" />
+  if (!inDesktopShell) return <EmptyState icon={Waves} title="桌面搜索已准备好" detail="请使用 pnpm run tauri dev 启动原生窗口，浏览器预览不会直接访问平台接口。" />
   if (loadingResults)
     return (
       <section ref={resultsSection} className="search-results video-result-layout" data-columns={twoColumns || undefined}>
