@@ -42,7 +42,7 @@
 
 ## 平台依赖隔离
 
-`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块或裸目标三元组块内，不得泄漏到全局 `[dependencies]`。脚本按 `.github/workflows/release-all.yml`、`release-publish.yml`、`android.yml`、`ios.yml`、`build.yml`、`scripts/release_build.py` 与 `scripts/android-target.mjs` 核对实际构建目标，先读取每个真实目标三元组的 `rustc --print cfg --target <triple>` 事实集合，再按平台汇总：
+`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块或裸目标三元组块内，不得泄漏到全局 `[dependencies]`。脚本通过 `cargo metadata --offline --no-deps --format-version=1 --manifest-path src-tauri/Cargo.toml` 读取结构化清单，按 `manifest_path` 精确匹配根包（`bilimusic-desktop`）并只检查根包自身的 `dependencies` 数组：仅纳入 `dep.kind === null` 的普通运行/目标依赖，忽略 `dev` 与 `build` 依赖，并以真实包名 `dep.name` 归并（因此支持分表 `[dependencies.winreg]`、目标分表 `[target.'cfg(target_os = "windows")'.dependencies.winreg]`、多行表以及 `foo = { package = "winreg" }` / `[dependencies.win_alias] package = "winreg"` 重命名），同时从根包 `version` 读取 `cargoPackageVersion`；`dep.target` 为 `null` 时进入全局依赖，为 `cfg(...)` 或裸目标三元组时按原始条件表达式组成目标块。该调用严格离线且只读，不联网、不修改 `Cargo.lock`，`--check` 也不会重写冻结锁；`cargo metadata` 执行失败（如非法 TOML 或清单无法读取）必须明确报错并使 `--check` 非零退出。脚本同时按 `.github/workflows/release-all.yml`、`release-publish.yml`、`android.yml`、`ios.yml`、`build.yml`、`scripts/release_build.py` 与 `scripts/android-target.mjs` 核对实际构建目标，先读取每个真实目标三元组的 `rustc --print cfg --target <triple>` 事实集合，再按平台汇总：
 
 | 平台 | 目标三元组 |
 | --- | --- |
@@ -53,7 +53,7 @@
 | `ios` | `aarch64-apple-ios` |
 | `harmony` | `aarch64-unknown-linux-ohos` |
 
-目标差异说明：`scripts/tauri.mjs` 为 `x86_64-linux-android`、`i686-linux-android`、`aarch64-apple-ios-sim` 与 `x86_64-apple-ios` 生成绑定，但发布工作流与 `scripts/release_build.py` 只构建上表三元组；因此 Android 发布 ABI 为 `aarch64` 与 `armv7` 两项。`src-tauri/build.rs` 没有自定义 `cargo:rustc-cfg`，`tauri-build` 的 `desktop` / `mobile` 别名也不在 `rustc --print cfg` 事实内，目标依赖中使用这类无法确认的谓词会报 `uncovered` 并失败。校验只核对生产 `[target.<spec>.dependencies]` 依赖块，`dev-dependencies` / `build-dependencies` 不进入平台隔离规则。
+目标差异说明：`scripts/tauri.mjs` 为 `x86_64-linux-android`、`i686-linux-android`、`aarch64-apple-ios-sim` 与 `x86_64-apple-ios` 生成绑定，但发布工作流与 `scripts/release_build.py` 只构建上表三元组；因此 Android 发布 ABI 为 `aarch64` 与 `armv7` 两项。`src-tauri/build.rs` 没有自定义 `cargo:rustc-cfg`，`tauri-build` 的 `desktop` / `mobile` 别名也不在 `rustc --print cfg` 事实内，目标依赖中使用这类无法确认的谓词会报 `uncovered` 并失败。校验只核对根包普通运行/目标依赖（`dep.kind === null`），`dev-dependencies` / `build-dependencies` 不进入平台隔离规则。
 
 脚本内置 Rust `cfg(...)` 递归下降解析器与三值求值器（`true` / `false` / `unknown`），支持 `all(...)`、`any(...)`、`not(...)`、键值对（含 `target_feature`、`target_has_atomic` 等同名多值键）、裸谓词（`unix`、`windows` 等）以及裸目标三元组块。求值先固定每个目标三元组的事实集合，再汇总到平台；`platformDependencies.tripleEvaluations` 记录每个三元组的 `available`、`facts`、各块求值结果与有效依赖，`platformDependencies.platformEvaluations` 与 `effectiveDependenciesByTarget` 给出平台汇总。
 
@@ -65,7 +65,7 @@
 - iOS：`tauri-plugin-ios-player` 仅允许 iOS。
 - Linux：`gtk*`、`webkit2gtk*` 仅允许 Linux 且不得泄漏到鸿蒙；例如 `cfg(all(target_os = "linux", not(target_env = "ohos")))` 在 `linux` 为 `true`、在 `harmony` 为 `false`。去掉 `not(target_env = "ohos")` 或写成 `any(target_os = "linux", target_env = "ohos")` 会被判定越界。
 
-负向回归用例覆盖 `any(target_os = "windows", target_os = "linux")` 携带 `winreg`、`not(target_os = "macos")` 携带 `winreg`、`gtk` 条件泄漏到鸿蒙、`any(target_os = "windows", all(target_os = "linux", target_arch = "x86_64"))` 在 Linux x86_64 越界、合法 Windows x86_64 限定、Windows ARM64/x86_64 的 `target_arch` 与裸三元组分歧、未知谓词/未知键与缺失目标事实的 `uncovered` 失败、不可解析的 `cfg(...)`，以及 `--check` 不重写锁文件，均要求 `collectCompatMatrix` / `validateCompatMatrix` 与 CLI `--check` 给出对应结论。
+负向回归用例覆盖 `any(target_os = "windows", target_os = "linux")` 携带 `winreg`、`not(target_os = "macos")` 携带 `winreg`、`gtk` 条件泄漏到鸿蒙、`any(target_os = "windows", all(target_os = "linux", target_arch = "x86_64"))` 在 Linux x86_64 越界、合法 Windows x86_64 限定、Windows ARM64/x86_64 的 `target_arch` 与裸三元组分歧、未知谓词/未知键与缺失目标事实的 `uncovered` 失败、不可解析的 `cfg(...)`、合法 Windows 目标分表 `[target.'cfg(target_os = "windows")'.dependencies.winreg]`、全局分表 `[dependencies.winreg]` 越界、重命名依赖 `win_alias = { package = "winreg" }` 越界、非法 TOML 导致 `cargo metadata` 失败时显式报错且 `--check` 非零退出，以及 `--check` 不重写锁文件，均要求 `collectCompatMatrix` / `validateCompatMatrix` 与 CLI `--check` 给出对应结论。
 
 ## 冻结清单与版本锁定
 
@@ -113,4 +113,4 @@ npm run architecture:baseline:check
 python3 scripts/release_changelog.py --check
 ```
 
-`--check` 校验版本对齐、上游待合入状态、导出表、六个契约文件摘要、平台 `cfg` 全量求值与依赖隔离、四组兼容场景，并对照冻结清单输出差异；`--json` 输出可重复的完整矩阵记录与校验结果；`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试使用临时副本固化 `cfg(...)` 越界与锁文件差异负向用例，并通过 `scripts/plugins/catalog.mjs` 真实签发流程构造签名目录与 `.bmplugin` 实包，校验新旧宿主选包、必需/可选能力回退与 1 字节篡改拒装，同时核对架构例外清单已全量清零。
+`--check` 校验版本对齐、上游待合入状态、导出表、六个契约文件摘要、基于 `cargo metadata --offline --no-deps` 结构化根包直接依赖读取的平台 `cfg` 全量求值与依赖隔离、四组兼容场景，并对照冻结清单输出差异；`--json` 输出可重复的完整矩阵记录与校验结果；`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试使用临时副本固化 `cfg(...)` 越界与锁文件差异负向用例，并通过 `scripts/plugins/catalog.mjs` 真实签发流程构造签名目录与 `.bmplugin` 实包，校验新旧宿主选包、必需/可选能力回退与 1 字节篡改拒装，同时核对架构例外清单已全量清零。

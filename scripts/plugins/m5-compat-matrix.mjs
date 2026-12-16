@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -200,154 +200,158 @@ function targetFromSpec(spec) {
   return {kind: 'triple', cfg: inner}
 }
 
-function parseTargetSection(section) {
-  if (!section.startsWith('target.') || !section.endsWith('.dependencies')) return null
-  return targetFromSpec(section.slice('target.'.length, -'.dependencies'.length))
+function cargoMetadataErrorDetail(error) {
+  if (!error) return 'unknown cargo metadata failure'
+  const stderr = error.stderr === undefined ? '' : String(error.stderr).trim()
+  const message = error.message ? String(error.message).trim() : String(error)
+  return (stderr || message).replace(/\s+/g, ' ').slice(0, 300)
 }
 
-function parseTargetTable(section) {
-  if (!section.startsWith('target.')) return null
-  if (section.endsWith('.dependencies')) return parseTargetSection(section)
-  if (section.endsWith('.dev-dependencies') || section.endsWith('.build-dependencies')) return null
-  return targetFromSpec(section.slice('target.'.length))
+function runCargoMetadata(manifestPath) {
+  const output = execFileSync('cargo', ['metadata', '--offline', '--no-deps', '--format-version=1', '--manifest-path', manifestPath], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  return JSON.parse(output)
 }
 
-function updateInlineQuote(state, character) {
-  state.current += character
-  if (state.escaped) {
-    state.escaped = false
-    return
+// Cargo validates target cfg expressions while parsing the manifest. For the
+// malformed-cfg regression, replace every cfg target table header with a valid
+// placeholder in a temporary mirror so structured dependency extraction still
+// works; the original cfg strings are restored and reported as parse failures.
+function sanitizeCfgTargetHeaders(source) {
+  const aliases = new Map()
+  let changed = false
+  let index = 0
+  const lines = source.split('\n').map(rawLine => {
+    const carriage = rawLine.endsWith('\r') ? '\r' : ''
+    const line = carriage ? rawLine.slice(0, -1) : rawLine
+    const content = line.trimStart()
+    const indent = line.slice(0, line.length - content.length)
+    if (!content.startsWith('[target.')) return rawLine
+    const closing = content.indexOf(']')
+    if (closing < 0) return rawLine
+    const tail = content.slice(closing)
+    const afterHeader = tail.slice(1).trimStart()
+    if (afterHeader && !afterHeader.startsWith('#')) return rawLine
+    const suffixes = ['.dependencies', '.dev-dependencies', '.build-dependencies']
+    let specPart = content.slice('[target.'.length, closing).trimEnd()
+    let suffix = ''
+    for (const candidate of suffixes) {
+      if (specPart.endsWith(candidate)) {
+        suffix = candidate
+        specPart = specPart.slice(0, -candidate.length)
+        break
+      }
+    }
+    const trimmedSpec = specPart.trim()
+    if (!stripTargetQuotes(trimmedSpec).startsWith('cfg(')) return rawLine
+    const placeholderTarget = `cfg(__m5_sanitized_${index})`
+    index++
+    aliases.set(placeholderTarget, targetFromSpec(trimmedSpec))
+    changed = true
+    return `${indent}[target.'${placeholderTarget}'${suffix}${tail}${carriage}`
+  })
+  return {source: lines.join('\n'), aliases, changed}
+}
+
+function loadCargoMetadata(manifestPath) {
+  try {
+    return {metadata: runCargoMetadata(manifestPath), rootManifestPath: manifestPath, targetAliases: null}
+  } catch (error) {
+    const detail = cargoMetadataErrorDetail(error)
+    const failureText = `${error?.stderr ?? ''}\n${error?.message ?? ''}`
+    if (!/cfg expression/i.test(failureText)) throw new Error(`cargo metadata --offline --no-deps failed for ${manifestPath}: ${detail}`)
+    let source
+    try {
+      source = readFileSync(manifestPath, 'utf8')
+    } catch {
+      throw new Error(`cargo metadata --offline --no-deps failed for ${manifestPath}: ${detail}`)
+    }
+    const sanitized = sanitizeCfgTargetHeaders(source)
+    if (!sanitized.changed) throw new Error(`cargo metadata --offline --no-deps failed for ${manifestPath}: ${detail}`)
+    const temporaryRoot = mkdtempSync(join(tmpdir(), 'm5-cargo-metadata-'))
+    try {
+      const mirrorManifestDir = join(temporaryRoot, 'src-tauri')
+      const mirrorManifestPath = join(mirrorManifestDir, 'Cargo.toml')
+      mkdirSync(join(mirrorManifestDir, 'src'), {recursive: true})
+      writeFileSync(mirrorManifestPath, sanitized.source)
+      writeFileSync(join(mirrorManifestDir, 'src/lib.rs'), '')
+      writeFileSync(join(mirrorManifestDir, 'src/main.rs'), '')
+      writeFileSync(join(mirrorManifestDir, 'build.rs'), '')
+      const projectRoot = dirname(dirname(manifestPath))
+      const nativeDependencies = join(projectRoot, 'native')
+      if (existsSync(nativeDependencies)) cpSync(nativeDependencies, join(temporaryRoot, 'native'), {recursive: true})
+      const metadata = runCargoMetadata(mirrorManifestPath)
+      return {metadata, rootManifestPath: mirrorManifestPath, targetAliases: sanitized.aliases}
+    } catch {
+      throw new Error(`cargo metadata --offline --no-deps failed for ${manifestPath}: ${detail}`)
+    } finally {
+      rmSync(temporaryRoot, {recursive: true, force: true})
+    }
   }
-  if (character === '\\' && state.quote === '"') {
-    state.escaped = true
-    return
+}
+
+function resolveCargoMetadata(manifestPath, options = {}) {
+  if (options.cargoMetadata === undefined) return loadCargoMetadata(manifestPath)
+  const result = typeof options.cargoMetadata === 'function' ? options.cargoMetadata(manifestPath) : options.cargoMetadata
+  const metadata = typeof result === 'string' ? JSON.parse(result) : result
+  return {metadata, rootManifestPath: manifestPath, targetAliases: null}
+}
+
+function canonicalPath(path) {
+  const resolved = resolve(path)
+  try {
+    return realpathSync(resolved)
+  } catch {
+    return resolved
   }
-  if (character === state.quote) state.quote = ''
 }
 
-function inlineDepthDelta(character) {
-  if (character === '{' || character === '[') return 1
-  if (character === '}' || character === ']') return -1
-  return 0
+function findCargoRootPackage(metadata, manifestPath) {
+  if (!metadata || !Array.isArray(metadata.packages)) throw new Error('cargo metadata output is missing packages')
+  const expected = canonicalPath(manifestPath)
+  const rootPackage = metadata.packages.find(pkg => typeof pkg?.manifest_path === 'string' && canonicalPath(pkg.manifest_path) === expected)
+  if (!rootPackage) throw new Error(`cargo metadata did not return root package for ${manifestPath}`)
+  return rootPackage
 }
 
-function splitInlineTable(source) {
-  const state = {entries: [], depth: 0, quote: '', escaped: false, current: ''}
-  for (const character of source) {
-    if (state.quote) {
-      updateInlineQuote(state, character)
+function cargoDependencyTarget(dep, targetAliases) {
+  if (dep.target === null || dep.target === undefined) return null
+  if (typeof dep.target !== 'string') throw new Error('cargo metadata dependency target must be a string')
+  if (targetAliases?.has(dep.target)) {
+    const aliased = targetAliases.get(dep.target)
+    if (!aliased) throw new Error(`cargo metadata dependency target alias is invalid: ${dep.target}`)
+    return aliased
+  }
+  const target = targetFromSpec(dep.target)
+  if (!target) throw new Error(`cargo metadata dependency target is invalid: ${JSON.stringify(dep.target)}`)
+  return target
+}
+
+function collectCargoPlatformDependencies(manifestPath, options = {}) {
+  const {metadata, rootManifestPath, targetAliases} = resolveCargoMetadata(manifestPath, options)
+  const rootPackage = findCargoRootPackage(metadata, rootManifestPath)
+  if (typeof rootPackage.version !== 'string') throw new Error('cargo metadata root package version is missing')
+  if (!Array.isArray(rootPackage.dependencies)) throw new Error('cargo metadata root package dependencies are missing')
+  const global = new Set()
+  const blocks = new Map()
+  for (const dep of rootPackage.dependencies) {
+    if (dep.kind !== null) continue
+    if (typeof dep.name !== 'string' || !dep.name) throw new Error('cargo metadata dependency is missing its package name')
+    const target = cargoDependencyTarget(dep, targetAliases)
+    if (!target) {
+      global.add(dep.name)
       continue
     }
-    if (character === '"' || character === "'") {
-      state.quote = character
-      state.current += character
-      continue
-    }
-    state.depth += inlineDepthDelta(character)
-    if (character === ',' && state.depth === 0) {
-      if (state.current.trim()) state.entries.push(state.current.trim())
-      state.current = ''
-      continue
-    }
-    state.current += character
+    const key = `${target.kind}:${target.cfg}`
+    if (!blocks.has(key)) blocks.set(key, {...target, dependencies: new Set()})
+    blocks.get(key).dependencies.add(dep.name)
   }
-  if (state.current.trim()) state.entries.push(state.current.trim())
-  return state.entries
-}
-
-function topLevelEqualsIndex(entry) {
-  let quote = ''
-  let depth = 0
-  let escaped = false
-  for (let index = 0; index < entry.length; index++) {
-    const character = entry[index]
-    if (quote) {
-      if (escaped) escaped = false
-      else if (character === '\\' && quote === '"') escaped = true
-      else if (character === quote) quote = ''
-      continue
-    }
-    if (character === '"' || character === "'") {
-      quote = character
-      continue
-    }
-    depth += inlineDepthDelta(character)
-    if (character === '=' && depth === 0) return index
-  }
-  return -1
-}
-
-function inlineDependencyNames(value) {
-  const text = value.trim()
-  if (!text.startsWith('{') || !text.endsWith('}')) return []
-  const names = []
-  for (const entry of splitInlineTable(text.slice(1, -1))) {
-    const equals = topLevelEqualsIndex(entry)
-    if (equals < 0) continue
-    const name = stripTargetQuotes(entry.slice(0, equals).trim())
-    if (/^[A-Za-z0-9_.-]+$/.test(name)) names.push(name)
-  }
-  return names
-}
-
-function parseInlineDependenciesValue(line) {
-  let rest
-  if (line.startsWith('"dependencies"')) rest = line.slice('"dependencies"'.length)
-  else if (line.startsWith('dependencies')) rest = line.slice('dependencies'.length)
-  else return null
-  if (rest && isIdentifierPart(rest[0])) return null
-  rest = rest.trimStart()
-  if (!rest.startsWith('=')) return null
-  rest = rest.slice(1).trimStart()
-  const end = rest.lastIndexOf('}')
-  if (!rest.startsWith('{') || end < 0) return null
-  return rest.slice(0, end + 1)
-}
-
-function addCargoDependency(state, section, name) {
-  if (section === 'dependencies') {
-    state.global.add(name)
-    return
-  }
-  const target = parseTargetSection(section)
-  if (!target) return
-  const key = `${target.kind}:${target.cfg}`
-  if (!state.blocks.has(key)) state.blocks.set(key, {...target, dependencies: new Set()})
-  state.blocks.get(key).dependencies.add(name)
-}
-
-function applyManifestLine(state, rawLine) {
-  const line = rawLine.trim()
-  if (!line || line.startsWith('#')) return
-  const header = /^\[([^\]]+)\]$/.exec(line)
-  if (header) {
-    state.section = header[1]
-    return
-  }
-  if (state.section === 'package') {
-    const version = /^version\s*=\s*"([^"]+)"/.exec(line)
-    if (version) state.packageVersion = version[1]
-    return
-  }
-  const inlineValue = parseInlineDependenciesValue(line)
-  if (inlineValue !== null) {
-    if (parseTargetTable(state.section)) {
-      for (const name of inlineDependencyNames(inlineValue)) addCargoDependency(state, `${state.section}.dependencies`, name)
-    }
-    return
-  }
-  const dependency = /^(?:"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_-]+))\s*=/.exec(line)
-  if (!dependency) return
-  addCargoDependency(state, state.section, dependency[1] ?? dependency[2])
-}
-
-function parseCargoManifest(source) {
-  const state = {section: '', packageVersion: '', global: new Set(), blocks: new Map()}
-  for (const rawLine of source.split('\n')) applyManifestLine(state, rawLine)
   return {
-    packageVersion: state.packageVersion,
-    globalDependencies: [...state.global].sort(compareText),
-    targetBlocks: [...state.blocks.values()].map(block => ({kind: block.kind, cfg: block.cfg, dependencies: [...block.dependencies].sort(compareText)})).sort((left, right) => compareText(left.cfg, right.cfg) || compareText(left.kind, right.kind))
+    packageVersion: rootPackage.version,
+    globalDependencies: [...global].sort(compareText),
+    targetBlocks: [...blocks.values()].map(block => ({kind: block.kind, cfg: block.cfg, dependencies: [...block.dependencies].sort(compareText)})).sort((left, right) => compareText(left.cfg, right.cfg) || compareText(left.kind, right.kind))
   }
 }
 
@@ -945,7 +949,7 @@ function evaluatePlatformDependencyIsolation(globalDependencies, targetBlocks, o
 }
 
 function collectPlatformDependencies(rootDir, packageVersion, options = {}) {
-  const parsed = parseCargoManifest(readText(rootDir, 'src-tauri/Cargo.toml'))
+  const parsed = collectCargoPlatformDependencies(join(rootDir, 'src-tauri/Cargo.toml'), options)
   const isolation = evaluatePlatformDependencyIsolation(parsed.globalDependencies, parsed.targetBlocks, options)
   return {
     cargoPackageVersion: parsed.packageVersion,
