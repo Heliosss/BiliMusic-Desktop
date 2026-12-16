@@ -496,10 +496,10 @@ test('large-screen app renders the dialog that resolves plugin permission reques
 })
 
 test('the isolated car build carries and builds the same plugin packages as the phone', async () => {
-  const {scripts} = JSON.parse(await readFile('package.json', 'utf8'))
   const snapshot = await readFile('scripts/android-large-screen.mjs', 'utf8')
+  const {commands} = await import('../scripts/tasks/frontend.mjs')
   const buildSteps = command => command.split(' && ').filter(step => step.startsWith('npm run build:plugin-'))
-  const required = buildSteps(scripts.build)
-  assert.deepEqual(buildSteps(scripts['build:large-screen'].split('tsc --noEmit')[0]), required)
+  const required = buildSteps(commands.build.join(' && '))
+  assert.deepEqual(buildSteps(commands['build-large-screen'].join(' && ').split('tsc --noEmit')[0]), required)
   for (const step of required) assert.ok(snapshot.includes(`'packages/${step.split(':')[1]}'`))
 })

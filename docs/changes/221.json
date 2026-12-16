@@ -1,0 +1,9 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "将根目录构建和检查命令整理为独立任务。",
+  "detail": "默认 lint 和 security 显式指定子任务，保留命令行参数，格式化覆盖插件环境包。",
+  "pr": 221
+}
