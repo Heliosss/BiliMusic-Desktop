@@ -45,61 +45,79 @@ const defaultInstallers: RuntimeInstallers = {
   floatingLyrics: () => startFloatingLyrics()
 }
 
+export type RuntimeInstallOptions = {
+  installers?: Partial<RuntimeInstallers>
+  onFault?: (fault: BootFault) => void
+}
+
+export type RuntimeStop = (() => void) & {readonly faults: readonly BootFault[]}
+
 export type InstalledRuntime = {
   mode: BootMode
   modules: readonly RuntimeModuleId[]
   faults: readonly BootFault[]
-  stop: () => void
+  stop: RuntimeStop
 }
 
-export function installRuntimeProfile(mode: BootMode, client: QueryClient, options: {installers?: Partial<RuntimeInstallers>; onFault?: (fault: BootFault) => void} = {}): InstalledRuntime {
+function faultFor(module: RuntimeModuleId, cause: unknown): BootFault {
+  return {module, message: cause instanceof Error ? cause.message : String(cause)}
+}
+
+export function installRuntimeProfile(mode: BootMode, client: QueryClient, options: RuntimeInstallOptions = {}): InstalledRuntime {
   const modules = BOOT_PROFILES[mode]
   const installers: RuntimeInstallers = {...defaultInstallers, ...options.installers}
   const stoppers: (() => void)[] = []
   const faults: BootFault[] = []
+
+  const recordFault = (fault: BootFault) => {
+    faults.push(fault)
+    try {
+      options.onFault?.(fault)
+    } catch {
+      // A fault reporter must not interrupt startup or rollback.
+    }
+  }
+  const releaseAll = () => {
+    while (stoppers.length) {
+      try {
+        stoppers.pop()?.()
+      } catch {
+        // Teardown errors must not block releasing remaining scopes.
+      }
+    }
+  }
 
   for (const id of modules) {
     try {
       const cleanup = installers[id](client)
       if (typeof cleanup === 'function') stoppers.push(cleanup)
     } catch (cause) {
+      recordFault(faultFor(id, cause))
       if (!OPTIONAL_MODULES.has(id)) {
-        while (stoppers.length) stoppers.pop()?.()
+        releaseAll()
         throw cause
       }
-      const fault: BootFault = {module: id, message: cause instanceof Error ? cause.message : String(cause)}
-      faults.push(fault)
-      options.onFault?.(fault)
     }
   }
 
   let stopped = false
-  return {
-    mode,
-    modules,
-    faults,
-    stop() {
-      if (stopped) return
-      stopped = true
-      while (stoppers.length) {
-        try {
-          stoppers.pop()?.()
-        } catch {
-          // Teardown errors must not block releasing remaining scopes.
-        }
-      }
-    }
-  }
+  const stop = (() => {
+    if (stopped) return
+    stopped = true
+    releaseAll()
+  }) as RuntimeStop
+  Object.defineProperty(stop, 'faults', {value: faults})
+  return {mode, modules, faults, stop}
 }
 
-export function installNormalRuntime(client: QueryClient, options?: {installers?: Partial<RuntimeInstallers>; onFault?: (fault: BootFault) => void}) {
+export function installNormalRuntime(client: QueryClient, options?: RuntimeInstallOptions) {
   return installRuntimeProfile('normal', client, options).stop
 }
 
-export function installLargeScreenRuntime(client: QueryClient, options?: {installers?: Partial<RuntimeInstallers>; onFault?: (fault: BootFault) => void}) {
+export function installLargeScreenRuntime(client: QueryClient, options?: RuntimeInstallOptions) {
   return installRuntimeProfile('large-screen', client, options).stop
 }
 
-export function installBackgroundRuntime(client: QueryClient, options?: {installers?: Partial<RuntimeInstallers>; onFault?: (fault: BootFault) => void}) {
+export function installBackgroundRuntime(client: QueryClient, options?: RuntimeInstallOptions) {
   return installRuntimeProfile('background', client, options).stop
 }

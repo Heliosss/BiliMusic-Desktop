@@ -37,9 +37,14 @@ function rejectBootThemeSnapshot() {
   if (typeof window !== 'undefined') window.__bilimusicBootThemeRejected = true
 }
 
+function bootLocationSearch() {
+  if (typeof window === 'undefined' || !window.location) return ''
+  return typeof window.location.search === 'string' ? window.location.search : ''
+}
+
 // Keep the palette and app shade in sync with src/features/plugins/theme.ts.
 function restoreExtensionTheme(mode, expectedPlugin, expectedTheme) {
-  if (typeof window !== 'undefined' && /[?&](?:recovery=1|mode=recovery)(?:&|$)/.test(window.location.search || '')) return
+  if (typeof window !== 'undefined' && /[?&](?:recovery=1|mode=recovery)(?:&|$)/.test(bootLocationSearch())) return
   if (typeof window.matchMedia === 'function' && window.matchMedia('(forced-colors: active)').matches) return
   var preferred = (localStorage.getItem('bilimusic-extension-theme') || '').split(':')
   if (preferred[0] === 'default') return

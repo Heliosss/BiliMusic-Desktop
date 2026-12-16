@@ -112,54 +112,28 @@ pub fn run() {
     builder
         .setup(|app| {
             use infrastructure::diagnostics::{Diagnostics, Outcome, Step};
-            let diagnostics = Diagnostics::open(app.path().app_data_dir()?.join("diagnostics-v1"));
+            let app_data = app.path().app_data_dir()?;
+            let diagnostics = Diagnostics::open(app_data.join("diagnostics-v1"));
             diagnostics.begin_startup();
             app.manage(diagnostics.clone());
-            let app_data_for_db = app.path().app_data_dir()?;
             let (database, boot_status) =
-                infrastructure::startup_recovery::open_database_with_recovery(app_data_for_db)?;
+                infrastructure::startup_recovery::open_database_with_recovery(app_data.clone())?;
             if boot_status.database_ok {
                 diagnostics.startup_step(Step::Database, Outcome::Succeeded);
             } else {
                 diagnostics.startup_step(Step::Database, Outcome::Failed);
             }
-            app.manage(boot_status);
-            diagnostics.startup_step(Step::MediaProxy, Outcome::Started);
-            let media_proxy =
-                tauri::async_runtime::block_on(MediaProxy::start_cached(app.handle().clone()))
-                    .inspect_err(|_| diagnostics.startup_step(Step::MediaProxy, Outcome::Failed))?;
-            diagnostics.startup_step(Step::MediaProxy, Outcome::Succeeded);
-            diagnostics.startup_step(Step::NativeReady, Outcome::Started);
-            infrastructure::providers::bilibili::initialize_requests(&app.path().app_data_dir()?);
-            let bilibili = BilibiliProvider::new()?;
-            let saved_cookie = database.0.lock().ok().and_then(|connection| {
-                AuthRepository::get_cookie(&connection, "bilibili")
-                    .ok()
-                    .flatten()
-            });
-            tauri::async_runtime::block_on(bilibili.set_session_cookie(saved_cookie));
+            let recovery_required = boot_status.recovery_required;
+            app.manage(infrastructure::startup_recovery::StartupRecoveryState::new(
+                app_data.clone(),
+                boot_status,
+            ));
             app.manage(database);
+            // Minimal states shared by both full startup and the recovery entry.
             app.manage(interface::playback::LoudnessSession::default());
             app.manage(interface::downloads::ActiveDownloads::default());
-            app.manage(interface::recommendation::RecommendationState::new(
-                app.handle(),
-            ));
             app.manage(sync::SyncState::default());
-            app.manage(media_proxy);
             app.manage(infrastructure::storage_governance::StorageState::default());
-            app.manage(bilibili);
-            app.manage(LrclibProvider::new()?);
-            app.manage(infrastructure::offline_media::OfflineMedia::default());
-            infrastructure::offline_subtitles::prune_in_background(app.handle());
-            app.manage(MusicCatalogProvider::new()?);
-            #[cfg(any(not(feature = "external-desktop-plugins"), test))]
-            app.manage(HotSearchProvider::new(
-                app.path()
-                    .app_cache_dir()
-                    .ok()
-                    .map(|path| path.join("music-hot-search-v1")),
-            )?);
-            let app_data = app.path().app_data_dir()?;
             let blobs =
                 infrastructure::plugins::blob::BlobStorage::at(app_data.join("plugin-blobs"));
             app.manage(
@@ -180,30 +154,75 @@ pub fn run() {
             ));
             #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
             app.manage(interface::plugin_service::PluginServices::default());
-            global_shortcuts::start(app.handle().clone());
             #[cfg(desktop)]
             app.manage(mini_player::MiniPlayerState::default());
             #[cfg(desktop)]
             app.manage(floating_lyrics::FloatingLyrics::default());
-            #[cfg(desktop)]
-            desktop_media::initialize(app.handle());
-            #[cfg(target_os = "ios")]
-            ios_playback::initialize(app.handle().clone());
-            #[cfg(target_os = "android")]
-            {
-                interface::media::observe_android_listening(app.handle().clone());
-                android_playback::initialize(app.handle().clone());
+
+            if recovery_required {
+                // Recovery keeps only the controls needed by the recovery shell and
+                // must not let any optional background service abort startup.
+                diagnostics.startup_step(Step::MediaProxy, Outcome::Skipped);
+                diagnostics.startup_step(Step::NativeReady, Outcome::Skipped);
+            } else {
+                diagnostics.startup_step(Step::MediaProxy, Outcome::Started);
+                let media_proxy =
+                    tauri::async_runtime::block_on(MediaProxy::start_cached(app.handle().clone()))
+                        .inspect_err(|_| {
+                            diagnostics.startup_step(Step::MediaProxy, Outcome::Failed)
+                        })?;
+                diagnostics.startup_step(Step::MediaProxy, Outcome::Succeeded);
+                diagnostics.startup_step(Step::NativeReady, Outcome::Started);
+                infrastructure::providers::bilibili::initialize_requests(&app_data);
+                let bilibili = BilibiliProvider::new()?;
+                let saved_cookie = app
+                    .state::<infrastructure::database::Database>()
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|connection| {
+                        AuthRepository::get_cookie(&connection, "bilibili")
+                            .ok()
+                            .flatten()
+                    });
+                tauri::async_runtime::block_on(bilibili.set_session_cookie(saved_cookie));
+                app.manage(interface::recommendation::RecommendationState::new(
+                    app.handle(),
+                ));
+                app.manage(media_proxy);
+                app.manage(bilibili);
+                app.manage(LrclibProvider::new()?);
+                app.manage(infrastructure::offline_media::OfflineMedia::default());
+                infrastructure::offline_subtitles::prune_in_background(app.handle());
+                app.manage(MusicCatalogProvider::new()?);
+                #[cfg(any(not(feature = "external-desktop-plugins"), test))]
+                app.manage(HotSearchProvider::new(
+                    app.path()
+                        .app_cache_dir()
+                        .ok()
+                        .map(|path| path.join("music-hot-search-v1")),
+                )?);
+                global_shortcuts::start(app.handle().clone());
+                #[cfg(desktop)]
+                desktop_media::initialize(app.handle());
+                #[cfg(target_os = "ios")]
+                ios_playback::initialize(app.handle().clone());
+                #[cfg(target_os = "android")]
+                {
+                    interface::media::observe_android_listening(app.handle().clone());
+                    android_playback::initialize(app.handle().clone());
+                }
+                #[cfg(target_env = "ohos")]
+                {
+                    ohos_playback::initialize(app.handle().clone());
+                    interface::media::observe_ohos_listening(app.handle().clone());
+                }
+                #[cfg(desktop)]
+                tray_player::initialize(app.handle()).inspect_err(|_| {
+                    diagnostics.startup_step(Step::NativeReady, Outcome::Failed);
+                })?;
+                diagnostics.startup_step(Step::NativeReady, Outcome::Succeeded);
             }
-            #[cfg(target_env = "ohos")]
-            {
-                ohos_playback::initialize(app.handle().clone());
-                interface::media::observe_ohos_listening(app.handle().clone());
-            }
-            #[cfg(desktop)]
-            tray_player::initialize(app.handle()).inspect_err(|_| {
-                diagnostics.startup_step(Step::NativeReady, Outcome::Failed);
-            })?;
-            diagnostics.startup_step(Step::NativeReady, Outcome::Succeeded);
             diagnostics.startup_step(Step::WebviewReady, Outcome::Started);
             #[cfg(target_os = "windows")]
             if let Some(webview) = app.get_webview_window("main") {
@@ -306,6 +325,7 @@ pub fn run() {
             interface::commands::app_health,
             interface::diagnostics::diagnostic_environment,
             interface::diagnostics::startup_boot_status,
+            interface::diagnostics::startup_retry_database_open,
             interface::diagnostics::diagnostics_record,
             interface::diagnostics::diagnostics_recent,
             interface::diagnostics::diagnostics_clear,
