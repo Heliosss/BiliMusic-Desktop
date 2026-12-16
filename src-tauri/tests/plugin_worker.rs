@@ -294,6 +294,97 @@ async fn real_desktop_worker_single_timeout_keeps_runtime_alive_for_queued_and_l
 }
 
 #[tokio::test]
+async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension_browse_and_resolve()
+ {
+    use bilimusic_lib::plugin_runtime::{HostCallback, PluginCall, PluginFailure, PluginRuntime};
+    use std::{path::Path, sync::Arc, time::Duration};
+
+    const SOURCE: &str = r#"
+        export function activate(sdk) {
+            sdk.extensions.provide({ contract: 'bilimusic.content.browse', version: 1 }, async ({ method, input }) => {
+                if (method !== 'browse') throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
+                return { directory: input.directory, listRevision: 'r1', reread: true, total: 0, items: [] };
+            });
+            sdk.extensions.provide({ contract: 'bilimusic.content.resolve', version: 1 }, async ({ method, input }) => {
+                if (method !== 'resolve') throw Object.assign(new Error('unsupported'), { code: 'unsupported' });
+                return { kind: 'source', source: { provider: 'bilibili', videoId: input.sourceEntryId, partId: '1' } };
+            });
+            sdk.commands.bind('play-self', async () => {
+                const info = await sdk.host.getInfo();
+                return info.queueId;
+            });
+        }
+    "#;
+
+    let (host_called_tx, mut host_called_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let host: HostCallback = Arc::new(move |call: PluginCall| {
+        let host_called_tx = host_called_tx.clone();
+        Box::pin(async move {
+            match call.method.as_str() {
+                "host.getInfo" => {
+                    let _ = host_called_tx.send(());
+                    Ok(json!({"queueId": "q-1"}))
+                }
+                "$register" | "$unregister" | "$subscribe" | "$unsubscribe" => Ok(Value::Null),
+                _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
+            }
+        })
+    });
+
+    let runtime = PluginRuntime::start_with_executable(
+        Path::new(env!("CARGO_BIN_EXE_bilimusic-desktop")),
+        SOURCE.into(),
+        json!({"reason": "command"}),
+        host,
+    )
+    .await
+    .unwrap();
+
+    let mut command = Box::pin(runtime.invoke(
+        "command",
+        json!({"id": "play-self", "args": null, "context": {"trigger": "menu"}}),
+    ));
+    tokio::select! {
+        result = &mut command => panic!("command finished before host call: {result:?}"),
+        called = host_called_rx.recv() => assert!(called.is_some()),
+    }
+
+    let browse = runtime.invoke(
+        "extension",
+        json!({
+            "contract": "bilimusic.content.browse",
+            "version": 1,
+            "method": "browse",
+            "input": {"directory": "rank"}
+        }),
+    );
+    let resolve = runtime.invoke(
+        "extension",
+        json!({
+            "contract": "bilimusic.content.resolve",
+            "version": 1,
+            "method": "resolve",
+            "input": {"sourceEntryId": "entry-37"}
+        }),
+    );
+
+    let (command_result, browse_result, resolve_result) =
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(command, browse, resolve)
+        })
+        .await
+        .expect("command and reentrant extension calls must not self-deadlock");
+
+    assert_eq!(command_result.unwrap(), json!("q-1"));
+    assert_eq!(browse_result.unwrap()["directory"], json!("rank"));
+    assert_eq!(resolve_result.unwrap()["kind"], json!("source"));
+    assert!(runtime.is_running());
+
+    runtime.stop();
+    runtime.closed().await;
+}
+
+#[tokio::test]
 async fn real_desktop_worker_reclaims_unrecoverable_hung_invocation_after_timeout() {
     use bilimusic_lib::plugin_runtime::{HostCallback, PluginFailure, PluginRuntime};
     use std::{path::Path, sync::Arc, time::Duration};

@@ -7,7 +7,7 @@ const stubs = {
     export const toTrackInput = track => track
     export const fromStoredTrack = track => track
     export const lyricMatchVersion = async () => 'first'
-    export const getVideoParts = () => Promise.resolve(globalThis.extensionPlayerFixture.detail ?? null)
+    export const getVideoParts = bvid => Promise.resolve(typeof globalThis.extensionPlayerFixture.detail === 'function' ? globalThis.extensionPlayerFixture.detail(bvid) : globalThis.extensionPlayerFixture.detail ?? null)
     export const loadRecognitionUploaderAffinities = async () => globalThis.extensionPlayerFixture.uploaderAffinities
     export const searchLyrics = () => null
     export const searchMetadataCatalog = () => null
@@ -36,7 +36,7 @@ export async function buildPlayerFixture() {
   const {outputFiles} = await build({
     stdin: {
       contents:
-        "export * from './src/features/plugins/entryHandlers'; export * from './src/features/player/entryPlayer'; export * from './src/features/plugins/content'; export * from './src/features/plugins/contentProviders'; export {musicHandlers, playerSnapshot} from './src/features/plugins/music'; export {PluginSession} from './src/features/plugins/context'; export {rememberExternalSongs, issueEnrichment} from './src/features/plugins/externalEvidence'; export {applicationRoutes} from './src/features/plugins/serviceRoutes'; export {chooseImportMatch} from './src/services/playlistImportModel'",
+        "export * from './src/features/plugins/entryHandlers'; export * from './src/features/player/entryPlayer'; export * from './src/features/plugins/content'; export * from './src/features/plugins/contentProviders'; export {musicHandlers, playerSnapshot, materialize, materializeWithGrants} from './src/features/plugins/music'; export {PluginSession} from './src/features/plugins/context'; export {StandardPage, useStandardPages} from './src/features/plugins/standardPages'; export {rememberExternalSongs, issueEnrichment} from './src/features/plugins/externalEvidence'; export {applicationRoutes} from './src/features/plugins/serviceRoutes'; export {chooseImportMatch} from './src/services/playlistImportModel'",
       resolveDir: process.cwd()
     },
     bundle: true,
