@@ -261,6 +261,9 @@ importers:
       '@iconify/utils':
         specifier: 3.1.7
         version: 3.1.7
+      '@remote-dom/polyfill':
+        specifier: 1.7.0
+        version: 1.7.0
       '@secretlint/secretlint-rule-preset-recommend':
         specifier: ^13.1.0
         version: 13.1.0

@@ -99,6 +99,7 @@
     "@bilimusic/plugin-ui": "workspace:*",
     "@eslint/js": "^9.39.5",
     "@iconify/utils": "3.1.7",
+    "@remote-dom/polyfill": "1.7.0",
     "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
     "@storybook/react-vite": "10.6.10",
     "@tauri-apps/cli": "~2.12.6",
