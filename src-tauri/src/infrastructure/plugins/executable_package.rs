@@ -323,7 +323,7 @@ impl DesktopRelease {
         format!("packages/{id}/{}/{}.bmplugin", self.version, self.sha256)
     }
 
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         let common = schema::stable_version(&self.version)
             && schema::stable_version(&self.min_app_version)
             && (1..=MAX_SAFE_INTEGER).contains(&self.host_api_version)

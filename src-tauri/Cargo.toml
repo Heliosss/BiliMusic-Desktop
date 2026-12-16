@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = ["external-desktop-plugins"]
 external-desktop-plugins = []
+test-platform-adapter = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

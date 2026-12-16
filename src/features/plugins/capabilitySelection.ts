@@ -49,6 +49,19 @@ export function assessCapabilityAccess(input: {available: boolean; authorized: b
   }
 }
 
+type PluginSelectionPreference = Extract<CapabilitySelectionPreference, {kind: 'plugin'}>
+
+function selectPluginProvider<T extends CapabilityProviderDescriptor>(ordered: readonly T[], preference: PluginSelectionPreference): CapabilitySelectionResult<T> {
+  const matched = ordered.filter(item => item.provider === preference.provider && (preference.id === undefined || item.id === preference.id))
+  if (!matched.length) return {status: 'unavailable', reason: 'not_found'}
+  if (preference.registrationId !== undefined) {
+    const exact = matched.find(item => item.registrationId === preference.registrationId)
+    if (!exact) return {status: 'unavailable', reason: 'stale_registration'}
+    return {status: 'selected', provider: exact, source: 'user'}
+  }
+  return {status: 'selected', provider: matched[0], source: 'user'}
+}
+
 /**
  * Deterministic, order-independent capability provider resolver:
  * 1) Explicit user choice always takes precedence; if unavailable or its
@@ -71,16 +84,7 @@ export function selectCapabilityProvider<T extends CapabilityProviderDescriptor>
     return options.allowBuiltIn === false ? {status: 'unavailable', reason: 'not_found'} : {status: 'builtin'}
   }
 
-  if (preference.kind === 'plugin') {
-    const matched = ordered.filter(item => item.provider === preference.provider && (preference.id === undefined || item.id === preference.id))
-    if (!matched.length) return {status: 'unavailable', reason: 'not_found'}
-    if (preference.registrationId !== undefined) {
-      const exact = matched.find(item => item.registrationId === preference.registrationId)
-      if (!exact) return {status: 'unavailable', reason: 'stale_registration'}
-      return {status: 'selected', provider: exact, source: 'user'}
-    }
-    return {status: 'selected', provider: matched[0], source: 'user'}
-  }
+  if (preference.kind === 'plugin') return selectPluginProvider(ordered, preference)
 
   if (options.defaultProvider) {
     const fallback = ordered.find(item => item.provider === options.defaultProvider?.provider && (options.defaultProvider?.id === undefined || item.id === options.defaultProvider.id))

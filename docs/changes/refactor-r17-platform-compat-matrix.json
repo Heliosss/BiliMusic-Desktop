@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "新增跨平台能力适配样本与 M5 兼容矩阵校验，记录 #220 与 #222 待合入上游依赖。",
+  "detail": "新增仅测试启用的 Rust 平台能力适配器及单元测试，覆盖目标端授权与句柄回收、非目标端零注册、必需与可选能力回退、旧客户端未知权限拒绝；新增 scripts/plugins/m5-compat-matrix.mjs 读取真实宿主版本、插件包版本导出表、契约摘要与 Cargo 平台依赖隔离，配套 docs/plugin-platform/M5_COMPATIBILITY_MATRIX.md 与回归测试；提取能力选择辅助函数使 ESLint 告警不超出既有预算；#207 的 #220 与 #222 专项仍由 Sunsy30 上游推进，R17 不重复实现。"
+}

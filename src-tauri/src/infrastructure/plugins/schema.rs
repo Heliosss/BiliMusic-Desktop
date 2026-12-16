@@ -100,7 +100,7 @@ pub struct Release {
     pub size: usize,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
