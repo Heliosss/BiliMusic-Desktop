@@ -83,7 +83,8 @@ const { sdk, dispatch, dispose } = createSdk({
   request,
   register(kind, id, descriptor) {
     notify('$register', [kind, id, descriptor ?? null])
-    return () => { notify('$unregister', [kind, id]) }
+    const token = descriptor?.callbackToken
+    return () => { notify('$unregister', token === undefined ? [kind, id] : [kind, id, token]) }
   },
   subscribe(event) {
     notify('$subscribe', [event])

@@ -18,6 +18,8 @@ const bundle = await build({
     contents: `
       export * from './capabilitySelection'
       export {createApplicationHandlers, disposeHostedState, providesContract} from './workspace'
+      export {createCallContext, toWireCallContext} from './callContext'
+      export {createExtensionInvoker} from './hostDispatch'
       export {PluginSession, PluginCallError} from './context'
       export {createLyricProviderRegistry, searchPluginLyrics} from './lyricProviders'
       export {createLyricSearchSession, createBuiltInLyricProvider} from '../lyrics/lyricSearch'
@@ -649,4 +651,373 @@ test('TS providerAuthVersion matches Rust auth_version_matches golden vector acr
 test('R16 clears all 6 usePluginStore external state-write exceptions', async () => {
   const exceptions = JSON.parse(await readFile('tests/fixtures/architecture-exceptions.json', 'utf8'))
   assert.equal(exceptions.stateWriteExceptions.length, 0)
+})
+
+async function setupProviderHarness({api, contracts, manifestId = 'example.provider', digest = 'same-digest', hold = false}) {
+  const {createSdk} = await import('../packages/plugin-sdk/sdk.mjs')
+  const descriptors = contracts.map(([id, contract, version = 1]) => ({id, contract, version}))
+  const manifest = makeManifest(manifestId, '1.0.0', api === 1 ? [] : descriptors.map(descriptor => ({...descriptor, title: descriptor.id})))
+  manifest.hostApiVersion = api
+  const grants = [{name: 'extensions.provide', scope: {contracts: descriptors.map(descriptor => descriptor.contract)}}]
+  const owner = new r16.PluginSession('same-session', manifest, grants)
+  const installed = [{manifest, grants, digest}]
+  const meta = {request: 'reg', signal: new AbortController().signal, context: {}}
+  const pendingNotifications = []
+  const registeredTokens = []
+  let held = hold
+  const enqueue = action => (held ? pendingNotifications.push(action) : action())
+  let runImpl = async (kind, payload) => runtime.dispatch(kind, payload)
+  const ports = {
+    broadcast() {},
+    contentProviders: {},
+    installed: () => installed,
+    isInstalled: id => installed.some(item => item.manifest.id === id),
+    sessionInstance: () => owner.instance,
+    run: (_id, kind, payload, _request, context) => runImpl(kind, payload, context)
+  }
+  const handlers = r16.createApplicationHandlers(ports)
+  const runtime = createSdk({
+    request() {},
+    register(kind, id, descriptor) {
+      registeredTokens.push(descriptor?.callbackToken)
+      enqueue(() => handlers['$registerExtension'](owner, {...meta, args: [kind, id, descriptor]}))
+      return () => enqueue(() => handlers['$unregister'](owner, {...meta, args: ['extension', id, descriptor?.callbackToken]}))
+    }
+  })
+  const caller = new r16.PluginSession('consumer', makeManifest('example.consumer', '1.0.0'), [{name: 'extensions.call', scope: {contracts: descriptors.map(descriptor => descriptor.contract), providers: [manifestId]}}])
+  let calls = 0
+  const invoke = (descriptor, method = 'run', input = {}) =>
+    handlers['extensions.call'](caller, {
+      ...meta,
+      request: `call-${++calls}`,
+      context: {fromExtension: false},
+      args: [{...descriptor, provider: manifestId, method, input}]
+    })
+  return {
+    runtime,
+    handlers,
+    owner,
+    descriptors,
+    meta,
+    ports,
+    pendingNotifications,
+    registeredTokens,
+    invoke,
+    setHeld(value) {
+      held = value
+    },
+    setRun(run) {
+      runImpl = run
+    },
+    flush() {
+      while (pendingNotifications.length) pendingNotifications.shift()()
+    }
+  }
+}
+
+for (const api of [1, 2]) {
+  test(`R16 same-session off/re-provide before SDK dispatch runs the replacement zero times for the old call (API ${api})`, async () => {
+    const harness = await setupProviderHarness({api, contracts: [['fmt', 'demo.format', 1]]})
+    const descriptor = harness.descriptors[0]
+    const gate = deferred()
+    const queued = deferred()
+    const contexts = []
+    let originalDeliveries = 0
+    let replacementDeliveries = 0
+    harness.setRun(async (kind, payload, context) => {
+      contexts.push(context)
+      queued.resolve()
+      await gate.promise
+      return harness.runtime.dispatch(kind, payload)
+    })
+    const off = harness.runtime.sdk.extensions.provide(descriptor, () => {
+      originalDeliveries++
+      return 'original'
+    })
+    const old = harness.invoke(descriptor).then(
+      value => ({value}),
+      error => ({error: error.code})
+    )
+    await queued.promise
+    assert.equal(contexts[0].expectedRegistration, harness.registeredTokens.at(-1))
+    assert.equal(typeof contexts[0].registrationId, 'string')
+    off()
+    harness.runtime.sdk.extensions.provide(descriptor, () => {
+      replacementDeliveries++
+      return 'replacement'
+    })
+    gate.resolve()
+    const outcome = await old
+    const beforeFreshCall = replacementDeliveries
+    const fresh = await harness.invoke(descriptor)
+    assert.deepEqual({outcome, beforeFreshCall, originalDeliveries, replacementDeliveries, fresh}, {outcome: {error: 'stale_context'}, beforeFreshCall: 0, originalDeliveries: 0, replacementDeliveries: 1, fresh: 'replacement'})
+  })
+}
+
+for (const holdNotifications of [false, true]) {
+  test(`R16 v2 declared provider first on-demand activation succeeds (delayed register notifications: ${holdNotifications})`, async () => {
+    const harness = await setupProviderHarness({api: 2, contracts: [['fmt', 'demo.format', 1]], hold: holdNotifications})
+    const descriptor = harness.descriptors[0]
+    let deliveries = 0
+    let payloadRegistration
+    let callContext
+    let activated = false
+    harness.setRun(async (kind, payload, context) => {
+      payloadRegistration = payload.$registration
+      callContext = context
+      if (!activated) {
+        activated = true
+        harness.runtime.sdk.extensions.provide(descriptor, () => {
+          deliveries++
+          return 'activated'
+        })
+      }
+      return harness.runtime.dispatch(kind, payload)
+    })
+    const result = await harness.invoke(descriptor)
+    assert.equal(result, 'activated')
+    assert.equal(deliveries, 1)
+    assert.equal(payloadRegistration, '$initial')
+    assert.equal(callContext.expectedRegistration, '$initial')
+    harness.flush()
+    const afterNotification = await harness.invoke(descriptor)
+    assert.equal(afterNotification, 'activated')
+    assert.equal(deliveries, 2)
+  })
+}
+
+for (const api of [1, 2]) {
+  test(`R16 delayed unregister and register notifications still reject the stale SDK dispatch and allow the later fresh call (API ${api})`, async () => {
+    const harness = await setupProviderHarness({api, contracts: [['fmt', 'demo.format', 1]]})
+    const descriptor = harness.descriptors[0]
+    const gate = deferred()
+    const queued = deferred()
+    let oldDeliveries = 0
+    let newDeliveries = 0
+    let firstRun = true
+    harness.setRun(async (kind, payload) => {
+      if (firstRun) {
+        firstRun = false
+        queued.resolve()
+        await gate.promise
+      }
+      return harness.runtime.dispatch(kind, payload)
+    })
+    const off = harness.runtime.sdk.extensions.provide(descriptor, () => {
+      oldDeliveries++
+      return 'original'
+    })
+    const oldToken = harness.registeredTokens.at(-1)
+    assert.ok(oldToken)
+    const old = harness.invoke(descriptor)
+    await queued.promise
+    harness.setHeld(true)
+    off()
+    harness.runtime.sdk.extensions.provide(descriptor, () => {
+      newDeliveries++
+      return 'replacement'
+    })
+    assert.equal(harness.pendingNotifications.length, 2)
+    gate.resolve()
+    await assert.rejects(old, err => err.code === 'stale_context')
+    assert.equal(oldDeliveries, 0)
+    assert.equal(newDeliveries, 0)
+    await assert.rejects(harness.invoke(descriptor), err => err.code === 'stale_context')
+    assert.equal(newDeliveries, 0)
+    harness.flush()
+    const fresh = await harness.invoke(descriptor)
+    assert.equal(fresh, 'replacement')
+    assert.equal(newDeliveries, 1)
+    // A late old unregister carrying the previous callback token must not remove the new binding.
+    harness.handlers['$unregister'](harness.owner, {...harness.meta, args: ['extension', 'demo.format@1', oldToken]})
+    const afterLateUnregister = await harness.invoke(descriptor)
+    assert.equal(afterLateUnregister, 'replacement')
+    assert.equal(newDeliveries, 2)
+  })
+}
+
+for (const api of [1, 2]) {
+  test(`R16 replacing one contract on the same instance leaves another contract active (API ${api})`, async () => {
+    const harness = await setupProviderHarness({
+      api,
+      contracts: [
+        ['fmta', 'demo.format.a', 1],
+        ['fmtb', 'demo.format.b', 1]
+      ]
+    })
+    const [first, second] = harness.descriptors
+    const gate = deferred()
+    const queued = deferred()
+    let firstOldDeliveries = 0
+    let firstNewDeliveries = 0
+    let secondDeliveries = 0
+    const offFirst = harness.runtime.sdk.extensions.provide(first, () => {
+      firstOldDeliveries++
+      return 'a-old'
+    })
+    harness.runtime.sdk.extensions.provide(second, () => {
+      secondDeliveries++
+      return 'b-value'
+    })
+    assert.equal(await harness.invoke(second), 'b-value')
+    assert.equal(secondDeliveries, 1)
+    let firstRun = true
+    harness.setRun(async (kind, payload) => {
+      if (firstRun) {
+        firstRun = false
+        queued.resolve()
+        await gate.promise
+      }
+      return harness.runtime.dispatch(kind, payload)
+    })
+    const oldFirst = harness.invoke(first)
+    await queued.promise
+    offFirst()
+    harness.runtime.sdk.extensions.provide(first, () => {
+      firstNewDeliveries++
+      return 'a-new'
+    })
+    gate.resolve()
+    await assert.rejects(oldFirst, err => err.code === 'stale_context')
+    assert.equal(firstOldDeliveries, 0)
+    assert.equal(firstNewDeliveries, 0)
+    const freshFirst = await harness.invoke(first)
+    assert.equal(freshFirst, 'a-new')
+    assert.equal(firstNewDeliveries, 1)
+    assert.equal(await harness.invoke(second), 'b-value')
+    assert.equal(secondDeliveries, 2)
+  })
+}
+
+for (const api of [1, 2]) {
+  test(`R16 a late result from an already-entered old callback is rejected and never committed to the replacement (API ${api})`, async () => {
+    const harness = await setupProviderHarness({api, contracts: [['fmt', 'demo.format', 1]]})
+    const descriptor = harness.descriptors[0]
+    const entered = deferred()
+    const gate = deferred()
+    let oldDeliveries = 0
+    let newDeliveries = 0
+    const off = harness.runtime.sdk.extensions.provide(descriptor, async () => {
+      oldDeliveries++
+      entered.resolve()
+      await gate.promise
+      return 'old-late'
+    })
+    const pending = harness.invoke(descriptor)
+    await entered.promise
+    off()
+    harness.runtime.sdk.extensions.provide(descriptor, () => {
+      newDeliveries++
+      return 'replacement'
+    })
+    gate.resolve()
+    await assert.rejects(pending, err => err.code === 'stale_context')
+    assert.equal(oldDeliveries, 1)
+    assert.equal(newDeliveries, 0)
+    const fresh = await harness.invoke(descriptor)
+    assert.equal(fresh, 'replacement')
+    assert.equal(newDeliveries, 1)
+  })
+}
+
+for (const api of [1, 2]) {
+  test(`R16 stopping the old provider instance rejects its in-flight callback result without invoking the new instance (API ${api})`, async () => {
+    const {createSdk} = await import('../packages/plugin-sdk/sdk.mjs')
+    const descriptor = {id: 'fmt', contract: 'demo.format', version: 1}
+    const manifest = makeManifest('example.provider', '1.0.0', api === 1 ? [] : [{...descriptor, title: 'Format'}])
+    manifest.hostApiVersion = api
+    const grants = [{name: 'extensions.provide', scope: {contracts: [descriptor.contract]}}]
+    const installed = [{manifest, grants, digest: 'same-digest'}]
+    const oldOwner = new r16.PluginSession('old-instance', manifest, grants)
+    const newOwner = new r16.PluginSession('new-instance', manifest, grants)
+    const meta = {request: 'reg', signal: new AbortController().signal, context: {}}
+    let currentInstance = oldOwner.instance
+    let activeRuntime
+    const ports = {
+      broadcast() {},
+      contentProviders: {},
+      installed: () => installed,
+      isInstalled: id => installed.some(item => item.manifest.id === id),
+      sessionInstance: () => currentInstance,
+      run: (_id, kind, payload) => activeRuntime.dispatch(kind, payload)
+    }
+    const handlers = r16.createApplicationHandlers(ports)
+    const entered = deferred()
+    const gate = deferred()
+    let oldDeliveries = 0
+    let newDeliveries = 0
+    const runtime = createSdk({
+      request() {},
+      register(kind, id, fullDescriptor) {
+        handlers['$registerExtension'](oldOwner, {...meta, args: [kind, id, fullDescriptor]})
+        return () => handlers['$unregister'](oldOwner, {...meta, args: ['extension', id, fullDescriptor?.callbackToken]})
+      }
+    })
+    activeRuntime = runtime
+    const newRuntime = createSdk({
+      request() {},
+      register(kind, id, fullDescriptor) {
+        handlers['$registerExtension'](newOwner, {...meta, args: [kind, id, fullDescriptor]})
+        return () => handlers['$unregister'](newOwner, {...meta, args: ['extension', id, fullDescriptor?.callbackToken]})
+      }
+    })
+    runtime.sdk.extensions.provide(descriptor, async () => {
+      oldDeliveries++
+      entered.resolve()
+      await gate.promise
+      return 'old-late'
+    })
+    const caller = new r16.PluginSession('consumer', makeManifest('example.consumer', '1.0.0'), [{name: 'extensions.call', scope: {contracts: [descriptor.contract], providers: ['example.provider']}}])
+    const invoke = () =>
+      handlers['extensions.call'](caller, {
+        ...meta,
+        request: `call-${oldDeliveries}-${newDeliveries}`,
+        context: {fromExtension: false},
+        args: [{...descriptor, provider: 'example.provider', method: 'run', input: {}}]
+      })
+    const pending = invoke()
+    await entered.promise
+    oldOwner.stop()
+    r16.disposeHostedState(oldOwner, ports)
+    currentInstance = newOwner.instance
+    newRuntime.sdk.extensions.provide(descriptor, () => {
+      newDeliveries++
+      return 'new-instance'
+    })
+    activeRuntime = newRuntime
+    gate.resolve()
+    await assert.rejects(pending, err => err.code === 'stale_context')
+    assert.equal(oldDeliveries, 1)
+    assert.equal(newDeliveries, 0)
+    const fresh = await invoke()
+    assert.equal(fresh, 'new-instance')
+    assert.equal(newDeliveries, 1)
+  })
+}
+
+test('R16 expected registration crosses the invoker callContext wire field without replacing provider record identity', async () => {
+  const calls = []
+  const invoker = r16.createExtensionInvoker(async (command, args) => {
+    calls.push({command, args})
+    return 'ok'
+  })
+  const context = r16.createCallContext({
+    authScope: 'foreground',
+    authVersion: 'digest:1',
+    registrationId: 'decl:demo.format|fmt:1',
+    expectedRegistration: 'cb:worker-1:2'
+  })
+  assert.equal(context.registrationId, 'decl:demo.format|fmt:1')
+  assert.equal(context.expectedRegistration, 'cb:worker-1:2')
+  const wire = r16.toWireCallContext(context)
+  assert.equal(wire.registrationId, 'cb:worker-1:2')
+  assert.equal('expectedRegistration' in wire, false)
+  const legacy = r16.toWireCallContext(r16.createCallContext({registrationId: 'decl:demo.format|fmt:1'}))
+  assert.equal('registrationId' in legacy, false)
+  const payload = {contract: 'demo.format', version: 1, method: 'run', input: {}, $registration: 'cb:worker-1:2'}
+  assert.equal(await invoker('example.provider', 'extension', payload, undefined, context), 'ok')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].command, 'extension_dispatch')
+  assert.equal(calls[0].args.callContext.registrationId, 'cb:worker-1:2')
+  assert.equal(calls[0].args.payload.$registration, 'cb:worker-1:2')
 })

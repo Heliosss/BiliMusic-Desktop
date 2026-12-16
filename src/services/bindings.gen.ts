@@ -3058,6 +3058,7 @@ export type StartupBootStatus = StartupBootStatus_Serialize | StartupBootStatus_
 export type StartupBootStatus_Deserialize = {
 	recoveryRequired: boolean,
 	databaseOk: boolean,
+	restartRequired: boolean,
 	databaseDeleted: boolean,
 	safeMode: boolean,
 	stage?: string | null,
@@ -3069,6 +3070,7 @@ export type StartupBootStatus_Deserialize = {
 export type StartupBootStatus_Serialize = {
 	recoveryRequired: boolean,
 	databaseOk: boolean,
+	restartRequired: boolean,
 	databaseDeleted: boolean,
 	safeMode: boolean,
 	stage: string | null,

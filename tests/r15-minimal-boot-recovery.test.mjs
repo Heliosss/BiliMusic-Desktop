@@ -447,8 +447,9 @@ test('startup retry uses the real database retry command and requires restart wh
   const testing = await import('@testing-library/react')
   const calls = []
   const status = {
-    recoveryRequired: false,
+    recoveryRequired: true,
     databaseOk: true,
+    restartRequired: true,
     databaseDeleted: false,
     safeMode: false,
     stage: null,
@@ -495,8 +496,312 @@ test('startup retry uses the real database retry command and requires restart wh
   await testing.act(async () => {
     testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
   })
-  assert.match(view.container.textContent, /完全退出并重新打开 BiliMusic/)
+  assert.match(view.container.textContent, /数据库已恢复，请完全退出后重新打开 BiliMusic/)
   assert.doesNotMatch(view.container.textContent, /状态读取失败/)
+  view.unmount()
+})
+
+test('recovered database on a skipped-services process keeps recovery mode across both window entries and remounts', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const recoveredRestartStatus = {
+    recoveryRequired: true,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: true
+  }
+  const parsed = await runtime.fetchStartupBootStatus(async () => recoveredRestartStatus, true)
+  assert.equal(parsed.databaseOk, true)
+  assert.equal(parsed.recoveryRequired, true)
+  assert.equal(parsed.restartRequired, true)
+  assert.equal(runtime.resolveDatabaseStatus(parsed), 'ok')
+  assert.equal(runtime.resolveBootMode({search: '', status: {...parsed, recoveryRequired: false, restartRequired: true}}), 'recovery')
+  for (const largeScreen of [false, true]) {
+    const inspected = await runtime.fetchStartupBootStatus(async () => recoveredRestartStatus, true)
+    const mode = runtime.resolveBootMode({search: '', largeScreen, status: inspected})
+    assert.equal(mode, 'recovery')
+    const started = []
+    if (mode !== 'recovery') {
+      const installers = Object.fromEntries(
+        runtime.BOOT_PROFILES[mode].map(id => [
+          id,
+          () => {
+            started.push(id)
+            return () => {}
+          }
+        ])
+      )
+      runtime.installRuntimeProfile(mode, {}, {installers})
+    }
+    assert.deepEqual(started, [])
+  }
+
+  let copied = ''
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async command => {
+      assert.equal(command, 'startup_boot_status')
+      return recoveredRestartStatus
+    },
+    copyText: async text => {
+      copied = text
+    }
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  for (let mount = 0; mount < 2; mount++) {
+    const status = await runtime.fetchStartupBootStatus(async () => recoveredRestartStatus, true)
+    const view = testing.render(createElement(runtime.RecoveryShell, {status}))
+    assert.match(view.container.textContent, /数据库已恢复，请完全退出后重新打开/)
+    assert.doesNotMatch(view.container.textContent, /打开失败|状态读取失败/)
+    assert.ok(view.getByRole('button', {name: '开启插件安全模式'}))
+    assert.ok(view.getByRole('button', {name: '重置扩展主题'}))
+    assert.ok(view.getByRole('button', {name: '复制恢复摘要'}))
+    assert.ok(view.getByRole('button', {name: '重新尝试启动'}))
+    if (mount === 1) {
+      await testing.act(async () => {
+        testing.fireEvent.click(view.getByRole('button', {name: '复制恢复摘要'}))
+      })
+      assert.match(copied, /数据库状态：正常/)
+      assert.match(copied, /数据库已恢复，需完全退出后重新打开/)
+    }
+    view.unmount()
+  }
+})
+
+test('corrupt database retry failure stays in recovery and preserves the original file', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const corruptStatus = {
+    recoveryRequired: true,
+    databaseOk: false,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: 'database',
+    code: 'database_open_failed',
+    detail: 'file is not a database',
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: false
+  }
+  const calls = []
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async (command, args) => {
+      calls.push([command, args])
+      if (command === 'startup_retry_database_open') {
+        return {recovered: false, restartRequired: false, status: {...corruptStatus, restartRequired: true}}
+      }
+      throw new Error('unexpected command ' + command)
+    },
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: corruptStatus}))
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.deepEqual(calls, [['startup_retry_database_open', undefined]])
+  assert.match(view.container.textContent, /数据库仍无法打开，原文件已保留未修改/)
+  assert.match(view.container.textContent, /file is not a database/)
+  assert.match(view.container.textContent, /resonance\.sqlite3/)
+  assert.doesNotMatch(view.container.textContent, /数据库已恢复/)
+  assert.ok(view.getByRole('button', {name: '开启插件安全模式'}))
+  assert.ok(view.getByRole('button', {name: '重置扩展主题'}))
+  assert.ok(view.getByRole('button', {name: '复制恢复摘要'}))
+  assert.ok(view.getByRole('button', {name: '重新尝试启动'}))
+  view.unmount()
+})
+
+test('complete healthy startup assembles normal or large-screen services once without restart guidance', async () => {
+  const healthyStatus = {
+    recoveryRequired: false,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: false
+  }
+  for (const largeScreen of [false, true]) {
+    const status = await runtime.fetchStartupBootStatus(async () => healthyStatus, true)
+    assert.equal(status.restartRequired, false)
+    assert.equal(status.recoveryRequired, false)
+    assert.equal(runtime.isRecoveredPendingRestart(status), false)
+    const mode = runtime.resolveBootMode({search: '', largeScreen, status})
+    assert.equal(mode, largeScreen ? 'large-screen' : 'normal')
+    const started = []
+    const installers = Object.fromEntries(
+      runtime.BOOT_PROFILES[mode].map(id => [
+        id,
+        () => {
+          started.push(id)
+          return () => {}
+        }
+      ])
+    )
+    const installed = runtime.installRuntimeProfile(mode, {}, {installers})
+    assert.deepEqual(started, [...runtime.BOOT_PROFILES[mode]])
+    installed.stop()
+    assert.deepEqual(started, [...runtime.BOOT_PROFILES[mode]])
+  }
+  const summary = runtime.buildRecoverySummary(healthyStatus)
+  assert.match(summary, /数据库状态：正常/)
+  assert.doesNotMatch(summary, /数据库已恢复，需完全退出后重新打开/)
+})
+
+test('unknown startup status retry re-reads boot status before any database open command', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const healthyStatus = {
+    recoveryRequired: false,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: false
+  }
+  let bootReads = 0
+  const calls = []
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async (command, args) => {
+      calls.push([command, args])
+      if (command === 'startup_boot_status') {
+        bootReads++
+        if (bootReads === 1) throw new Error('status temporarily unavailable')
+        return healthyStatus
+      }
+      throw new Error('unexpected command ' + command)
+    },
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  const unavailable = await runtime.fetchStartupBootStatus(async () => {
+    throw new Error('ipc denied')
+  }, true)
+  assert.equal(runtime.resolveDatabaseStatus(unavailable), 'unknown')
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: unavailable}))
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.equal(runtime.resolveDatabaseStatus({...unavailable, statusReadError: 'status temporarily unavailable'}), 'unknown')
+  assert.match(view.container.textContent, /状态读取失败/)
+  assert.deepEqual(
+    calls.map(([command]) => command),
+    ['startup_boot_status']
+  )
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.deepEqual(
+    calls.map(([command]) => command),
+    ['startup_boot_status', 'startup_boot_status']
+  )
+  assert.match(view.container.textContent, /正常入口|正在重新启动界面/)
+  view.unmount()
+})
+
+test('healthy manual recovery retries without reporting a restored damaged database', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const healthyStatus = {
+    recoveryRequired: false,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: false
+  }
+  const calls = []
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async command => {
+      calls.push(command)
+      if (command === 'startup_retry_database_open') return {recovered: true, restartRequired: false, status: healthyStatus}
+      throw new Error('unexpected command ' + command)
+    },
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  assert.equal(runtime.resolveBootMode({search: '?recovery=1', status: healthyStatus}), 'recovery')
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: healthyStatus}))
+  assert.doesNotMatch(view.container.textContent, /数据库已恢复，请完全退出后重新打开/)
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.deepEqual(calls, ['startup_retry_database_open'])
+  assert.match(view.container.textContent, /正在重新启动界面|正常入口/)
+  view.unmount()
+})
+
+test('a repaired retry result reports restart instead of a failed database', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const recoveredRestartStatus = {
+    recoveryRequired: true,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: true
+  }
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async command => {
+      assert.equal(command, 'startup_retry_database_open')
+      return {recovered: true, restartRequired: true, status: recoveredRestartStatus}
+    },
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  const failedStatus = {
+    recoveryRequired: true,
+    databaseOk: false,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: 'database',
+    code: 'database_open_failed',
+    detail: 'file is not a database',
+    preservedDatabasePath: '/Users/demo/Library/Application Support/BiliMusic/resonance.sqlite3',
+    restartRequired: false
+  }
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: failedStatus}))
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.match(view.container.textContent, /数据库已恢复，请完全退出后重新打开/)
+  assert.match(view.container.textContent, /数据库状态/)
+  assert.doesNotMatch(view.container.textContent, /打开失败|状态读取失败/)
   view.unmount()
 })
 
@@ -521,4 +826,23 @@ test('R15 clears the last direction exception and large-screen no longer imports
   assert.doesNotMatch(largeScreenMain, /\.\.\/app\//)
   const exceptions = JSON.parse(await readFile('tests/fixtures/architecture-exceptions.json', 'utf8'))
   assert.equal(exceptions.directionExceptions.length, 0)
+})
+
+test('both window entries defer normal app and boot modules until after the recovery decision', async () => {
+  const [main, largeScreen] = await Promise.all([readFile('src/main.tsx', 'utf8'), readFile('src/large-screen/main.tsx', 'utf8')])
+  for (const entry of [main, largeScreen]) {
+    assert.doesNotMatch(entry, /^import .*bootAssembly/m)
+  }
+  assert.doesNotMatch(main, /^import \{App\}/m)
+  assert.doesNotMatch(main, /^import \{PageBackdrop\}/m)
+  assert.doesNotMatch(main, /^import \{PageThemeBackdrop\}/m)
+  assert.doesNotMatch(main, /^import \{SubtitleController\}/m)
+  assert.doesNotMatch(main, /^import .*mainWindowRuntime/m)
+  assert.match(main, /import\('\.\/app\/App'\)/)
+  assert.match(main, /import\('\.\/runtime\/bootAssembly'\)/)
+  assert.doesNotMatch(largeScreen, /^import \{LargeScreenApp\}/m)
+  assert.doesNotMatch(largeScreen, /^import \{SubtitleController\}/m)
+  assert.doesNotMatch(largeScreen, /^import \{installLargeScreenRuntime\}/m)
+  assert.match(largeScreen, /import\('\.\/LargeScreenApp'\)/)
+  assert.match(largeScreen, /import\('\.\.\/runtime\/bootAssembly'\)/)
 })
