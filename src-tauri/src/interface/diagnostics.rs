@@ -20,6 +20,23 @@ pub struct DiagnosticEnvironment {
 
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
+pub fn startup_boot_status(
+    status: tauri::State<'_, crate::infrastructure::startup_recovery::StartupRecoveryState>,
+) -> crate::infrastructure::startup_recovery::StartupBootStatus {
+    status.status()
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub fn startup_retry_database_open(
+    status: tauri::State<'_, crate::infrastructure::startup_recovery::StartupRecoveryState>,
+    database: tauri::State<'_, Database>,
+) -> Result<crate::infrastructure::startup_recovery::StartupRetryResult, String> {
+    status.retry_database_open(database.inner())
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn diagnostic_environment(webview: Webview) -> DiagnosticEnvironment {
     #[cfg(target_os = "android")]
     let native = tauri_plugin_android_player::diagnostic_environment(webview.app_handle()).await;
