@@ -10,7 +10,9 @@ import 'core-js/es/string/match-all'
 import 'core-js/web/queue-microtask'
 import '../styles/components/content-visibility.css'
 import {installTextScale} from '../services/textScale'
-import {installMainWindowRuntime} from '../app/mainWindowRuntime'
+import {installLargeScreenRuntime} from '../runtime/bootAssembly'
+import {RecoveryShell} from '../runtime/RecoveryShell'
+import {fetchStartupBootStatus, isRecoveryRequested, resetExtensionThemeStorage, resolveBootMode} from '../runtime/recovery'
 import {StrictMode, useEffect} from 'react'
 import {installStartupDiagnostics} from '../services/diagnostics'
 import {createRoot} from 'react-dom/client'
@@ -55,19 +57,37 @@ function DiagnosticBoot() {
 }
 const stopTextScale = installTextScale()
 import.meta.hot?.dispose(stopTextScale)
-const stopRuntime = installMainWindowRuntime(client)
-import.meta.hot?.dispose(stopRuntime)
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ViewportProvider>
-      <QueryClientProvider client={client}>
-        <SubtitleController />
-        <LargeScreenApp />
-        <DiagnosticBoot />
-      </QueryClientProvider>
-    </ViewportProvider>
-  </StrictMode>
-)
+let stopRuntime: (() => void) | undefined
+import.meta.hot?.dispose(() => stopRuntime?.())
+
+async function bootLargeScreen() {
+  const status = await fetchStartupBootStatus()
+  const mode = resolveBootMode({search: location.search, largeScreen: true, status})
+  if (mode === 'recovery') {
+    if (isRecoveryRequested(location.search)) resetExtensionThemeStorage()
+    document.getElementById('app-bootstrap')?.remove()
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <RecoveryShell status={status} />
+      </StrictMode>
+    )
+    return
+  }
+  stopRuntime = installLargeScreenRuntime(client)
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ViewportProvider>
+        <QueryClientProvider client={client}>
+          <SubtitleController />
+          <LargeScreenApp />
+          <DiagnosticBoot />
+        </QueryClientProvider>
+      </ViewportProvider>
+    </StrictMode>
+  )
+}
+
+void bootLargeScreen()
 
 import {ViewportProvider} from '../shared/ViewportProvider'
 import '../shared/viewport.css'

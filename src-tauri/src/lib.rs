@@ -26,7 +26,6 @@ mod window_lifecycle;
 #[cfg(target_os = "windows")]
 mod windows_taskbar;
 
-use infrastructure::database::Database;
 use infrastructure::media_proxy::MediaProxy;
 use infrastructure::providers::bilibili::BilibiliProvider;
 #[cfg(any(not(feature = "external-desktop-plugins"), test))]
@@ -116,10 +115,15 @@ pub fn run() {
             let diagnostics = Diagnostics::open(app.path().app_data_dir()?.join("diagnostics-v1"));
             diagnostics.begin_startup();
             app.manage(diagnostics.clone());
-            let database = Database::open(app.handle()).inspect_err(|_| {
+            let app_data_for_db = app.path().app_data_dir()?;
+            let (database, boot_status) =
+                infrastructure::startup_recovery::open_database_with_recovery(app_data_for_db)?;
+            if boot_status.database_ok {
+                diagnostics.startup_step(Step::Database, Outcome::Succeeded);
+            } else {
                 diagnostics.startup_step(Step::Database, Outcome::Failed);
-            })?;
-            diagnostics.startup_step(Step::Database, Outcome::Succeeded);
+            }
+            app.manage(boot_status);
             diagnostics.startup_step(Step::MediaProxy, Outcome::Started);
             let media_proxy =
                 tauri::async_runtime::block_on(MediaProxy::start_cached(app.handle().clone()))
@@ -301,6 +305,7 @@ pub fn run() {
             sync::sync_delete_cloud,
             interface::commands::app_health,
             interface::diagnostics::diagnostic_environment,
+            interface::diagnostics::startup_boot_status,
             interface::diagnostics::diagnostics_record,
             interface::diagnostics::diagnostics_recent,
             interface::diagnostics::diagnostics_clear,

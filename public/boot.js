@@ -28,23 +28,44 @@ try {
   // Stored theme lookup is best effort: blocked storage or matchMedia must not stop boot.
 }
 
+function rejectBootThemeSnapshot() {
+  try {
+    localStorage.removeItem('bilimusic-extension-theme-boot')
+  } catch (_) {
+    // Ignore blocked storage.
+  }
+  if (typeof window !== 'undefined') window.__bilimusicBootThemeRejected = true
+}
+
 // Keep the palette and app shade in sync with src/features/plugins/theme.ts.
 function restoreExtensionTheme(mode, expectedPlugin, expectedTheme) {
+  if (typeof window !== 'undefined' && /[?&](?:recovery=1|mode=recovery)(?:&|$)/.test(window.location.search || '')) return
   if (typeof window.matchMedia === 'function' && window.matchMedia('(forced-colors: active)').matches) return
   var preferred = (localStorage.getItem('bilimusic-extension-theme') || '').split(':')
   if (preferred[0] === 'default') return
   var raw = localStorage.getItem('bilimusic-extension-theme-boot')
-  if (!raw || raw.length > 4096) return
+  if (!raw) return
+  if (raw.length > 4096) {
+    rejectBootThemeSnapshot()
+    return
+  }
   var snapshot
   try {
     snapshot = JSON.parse(raw)
   } catch (_) {
+    rejectBootThemeSnapshot()
     return
   }
   var label = '[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?'
   var pluginId = new RegExp('^' + label + '[.]' + label + '$')
-  if (!snapshot || snapshot.v !== 1 || typeof snapshot.plugin !== 'string' || !pluginId.test(snapshot.plugin)) return
-  if (typeof snapshot.themeId !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(snapshot.themeId)) return
+  if (!snapshot || snapshot.v !== 1 || typeof snapshot.plugin !== 'string' || !pluginId.test(snapshot.plugin)) {
+    rejectBootThemeSnapshot()
+    return
+  }
+  if (typeof snapshot.themeId !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(snapshot.themeId)) {
+    rejectBootThemeSnapshot()
+    return
+  }
   if ((preferred[0] && preferred[0] !== snapshot.plugin) || (preferred[1] && preferred[1] !== snapshot.themeId)) return
   if (expectedPlugin && (snapshot.plugin !== expectedPlugin || snapshot.themeId !== expectedTheme)) return
   var tokens = [
@@ -82,7 +103,10 @@ function restoreExtensionTheme(mode, expectedPlugin, expectedTheme) {
       })
     )
   }
-  if (!validPalette(snapshot.light) || !validPalette(snapshot.dark)) return
+  if (!validPalette(snapshot.light) || !validPalette(snapshot.dark)) {
+    rejectBootThemeSnapshot()
+    return
+  }
   var palette = snapshot[mode]
   var root = document.documentElement
   tokens.forEach(function (key) {

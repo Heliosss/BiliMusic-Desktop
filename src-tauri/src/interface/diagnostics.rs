@@ -20,6 +20,20 @@ pub struct DiagnosticEnvironment {
 
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
+pub fn startup_boot_status(
+    status: tauri::State<'_, crate::infrastructure::startup_recovery::StartupBootStatus>,
+    app: tauri::AppHandle,
+) -> crate::infrastructure::startup_recovery::StartupBootStatus {
+    use tauri::Manager;
+    let mut current = status.inner().clone();
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        current.safe_mode = crate::infrastructure::startup_recovery::safe_mode_enabled(&data_dir);
+    }
+    current
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn diagnostic_environment(webview: Webview) -> DiagnosticEnvironment {
     #[cfg(target_os = "android")]
     let native = tauri_plugin_android_player::diagnostic_environment(webview.app_handle()).await;
