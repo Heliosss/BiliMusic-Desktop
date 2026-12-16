@@ -2,6 +2,7 @@ import type {LyricCandidate, LyricSearchResult} from '../../domain/lyrics'
 import {accountEpoch} from '../../services/accountScope'
 import {searchLyrics} from '../../services/desktopApi'
 import {commandErrorMessage} from '../../services/userErrors'
+import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, type CapabilityAssessment} from '../plugins/capabilitySelection'
 
 export type LyricSearchInput = {
   title: string
@@ -190,18 +191,41 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
   }
 
   const resolveProvider = (selection: LyricSourceSelection, applies: () => boolean): LyricSearchProvider | undefined => {
-    if (selection.kind === 'builtin') return builtInProvider
+    if (selection.kind === 'builtin') {
+      const assessment = assessCapabilityAccess({available: true, authorized: true, executionValid: true})
+      return assessment.usable ? builtInProvider : undefined
+    }
     const lookup = options.resolvePluginProvider(selection)
-    if (lookup.status === 'ready') return lookup.provider
-    unavailable(lookup.error, applies)
+    if (lookup.status === 'ready') {
+      const provider = lookup.provider
+      const chosen = selectCapabilityProvider(
+        [
+          {
+            provider: provider.plugin ?? selection.plugin,
+            id: provider.providerId ?? selection.providerId,
+            contract: 'catalog.lyrics-search',
+            version: 1,
+            ...(provider.registrationId !== undefined && {registrationId: provider.registrationId})
+          }
+        ],
+        {
+          preference: {kind: 'plugin', provider: selection.plugin, id: selection.providerId, registrationId: selection.registrationId},
+          allowBuiltIn: false
+        }
+      )
+      const assessment = assessCapabilityAccess({available: chosen.status === 'selected', authorized: chosen.status === 'selected', executionValid: chosen.status === 'selected'})
+      if (chosen.status === 'selected' && assessment.usable) return provider
+    }
+    unavailable(lookup.status === 'unavailable' ? lookup.error : new Error('歌词插件来源已失效'), applies)
     return undefined
   }
 
   const pluginStillReady = (selection: LyricSourceSelection, applies: () => boolean): boolean => {
-    if (selection.kind === 'builtin') return true
+    if (selection.kind === 'builtin') return assessCapabilityAccess({available: true, authorized: true, executionValid: true}).usable
     const lookup = options.resolvePluginProvider(selection)
-    if (lookup.status === 'ready') return true
-    unavailable(lookup.error, applies)
+    const assessment = assessCapabilityAccess({available: lookup.status === 'ready', authorized: lookup.status === 'ready', executionValid: lookup.status === 'ready'})
+    if (lookup.status === 'ready' && assessment.usable) return true
+    unavailable(lookup.status === 'unavailable' ? lookup.error : new Error('歌词插件来源已失效'), applies)
     return false
   }
 
@@ -219,12 +243,27 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
       const provider = resolveProvider(currentSelection, applies)
       if (!provider) return
       const normalized = normalizeLyricSearchInput(input)
-      const result = await provider.search({...normalized, signal: controller.signal, accountEpoch: options.epoch})
-      if (!pluginStillReady(currentSelection, applies)) return
-      if (applies()) {
-        resultSelection = currentSelection
-        update({candidates: result.candidates, warning: result.warning || '', error: '', loading: false})
+      const execution = (): CapabilityAssessment => {
+        const valid = applies() && operation === op && !controller.signal.aborted && getAccountEpoch() === options.epoch && sameSelection(state.selection, currentSelection)
+        return assessCapabilityAccess({available: true, authorized: true, executionValid: valid, cancelled: controller.signal.aborted})
       }
+      await executeWithCapabilityGuard({
+        checkBefore: execution,
+        checkAfter: () => {
+          const ready = pluginStillReady(currentSelection, applies)
+          const base = execution()
+          if (!base.usable) return base
+          if (!ready) return assessCapabilityAccess({available: false, authorized: false, executionValid: false, revoked: true})
+          return base
+        },
+        run: () => provider.search({...normalized, signal: controller.signal, accountEpoch: options.epoch}),
+        commit: result => {
+          if (applies()) {
+            resultSelection = currentSelection
+            update({candidates: result.candidates, warning: result.warning || '', error: '', loading: false})
+          }
+        }
+      })
     } catch (cause) {
       if (applies()) {
         resultSelection = undefined
