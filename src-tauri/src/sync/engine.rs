@@ -934,8 +934,9 @@ async fn publish(
     }
     Ok(())
 }
-/// Publish only explicitly removed history entities. Capture unsynced edits before
-/// editing the baseline so the next projection cannot discard them.
+/// Publish only explicitly removed history entities. Unsynced edits on other
+/// tracks stay unobserved and are captured by the next normal sync; only the
+/// targeted playback positions are folded into the Progress deletion.
 pub(super) fn remove_history_cloud(
     db: &Database,
     cfg: &Config,
@@ -951,8 +952,28 @@ pub(super) fn remove_history_cloud(
         let tx = c.unchecked_transaction().map_err(err)?;
         super::history_delete::check_session(&tx, session)?;
         let entities = super::history_delete::syncable_rows(&tx, ids)?;
+        let mut changes = Facts::new();
         if !entities.is_empty() {
-            capture_edits(&tx, cfg, target, &mut runtime, &mut lease)?;
+            let mut position = tx
+                .prepare("SELECT seconds,observed_at FROM playback_positions WHERE track_id=?1")
+                .map_err(err)?;
+            for entity in entities.keys() {
+                let id = entity.strip_prefix("history:").ok_or("播放记录键无效")?;
+                let stored: Option<(f64, i64)> = position
+                    .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .optional()
+                    .map_err(err)?;
+                if let Some((seconds, observed)) = stored
+                    && (0.0..=604800.0).contains(&seconds)
+                {
+                    let resume = format!("{observed}:{}", (seconds * 1000.0).round() as i64);
+                    let resume_key = causal::key(entity, "resume");
+                    let resume_cell = Cell::Value(resume.into());
+                    if runtime.observed.facts.get(&resume_key) != Some(&resume_cell) {
+                        changes.insert(resume_key, resume_cell);
+                    }
+                }
+            }
         }
         let removed = super::history_delete::remove_rows(&tx, ids)?;
         if !entities.is_empty() {
@@ -961,7 +982,6 @@ pub(super) fn remove_history_cloud(
                     r.get(0)
                 })
                 .map_err(err)?;
-            let mut changes = Facts::new();
             for (entity, played_at) in &entities {
                 changes.insert(causal::key(entity, "__present"), Cell::Value(false.into()));
                 changes.insert(
@@ -2280,6 +2300,285 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM play_history"), 0);
         assert_eq!(count("SELECT COUNT(*) FROM playback_positions"), 1);
     }
+    #[test]
+    fn explicit_history_delete_preserves_personalization_while_any_reference_remains() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::infrastructure::migrations::migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO source_items(id,provider,bvid,cid) VALUES
+                ('bilibili:BVpl:1','bilibili','BVpl',1),
+                ('bilibili:BVfav:1','bilibili','BVfav',1),
+                ('bilibili:BVdl:1','bilibili','BVdl',1);
+             INSERT INTO tracks(id,source_item_id,title) VALUES
+                ('bilibili:BVpl:1','bilibili:BVpl:1','Playlist'),
+                ('bilibili:BVfav:1','bilibili:BVfav:1','Favorite'),
+                ('bilibili:BVdl:1','bilibili:BVdl:1','Download');
+             INSERT INTO playlists(id,name) VALUES('pl','Playlist');
+             INSERT INTO playlist_items(playlist_id,track_id,position)
+                VALUES('pl','bilibili:BVpl:1',0);
+             INSERT INTO favorites(track_id) VALUES('bilibili:BVfav:1');
+             INSERT INTO downloads(id,track_id,target_path,status)
+                VALUES('download','bilibili:BVdl:1','/tmp/not-touched.m4a','completed');",
+        )
+        .unwrap();
+        let tracks = [
+            ("bilibili:BVpl:1", "BVpl", 1),
+            ("bilibili:BVfav:1", "BVfav", 1),
+            ("bilibili:BVdl:1", "BVdl", 1),
+        ];
+        for (id, bvid, cid) in tracks {
+            c.execute(
+                "INSERT INTO metadata_overrides(track_id,title) VALUES(?1,'Edit')",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO lyrics(track_id,provider,raw_text,parsed_json) VALUES(?1,'netease','Words','[]')",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO playback_positions(track_id,seconds,observed_at) VALUES(?1,30,100)",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO saved_chapters(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                params![bvid, cid],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO chapter_songs(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                params![bvid, cid],
+            )
+            .unwrap();
+            c.execute("INSERT INTO play_history(track_id) VALUES(?1)", [id])
+                .unwrap();
+            c.execute("INSERT INTO listening_totals VALUES(?1,12)", [id])
+                .unwrap();
+        }
+        let ids: Vec<String> = tracks.iter().map(|(id, _, _)| (*id).to_owned()).collect();
+        let session = crate::infrastructure::database::account_session(&c).unwrap();
+        assert_eq!(
+            super::super::history_delete::remove_local(&c, &ids, &session, None).unwrap(),
+            3
+        );
+        let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM play_history"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM metadata_overrides"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM lyrics"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM playback_positions"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM saved_chapters"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM chapter_songs"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM tracks"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM listening_totals"), 3);
+    }
+
+    #[test]
+    fn explicit_history_delete_collects_personalization_and_keeps_user_download_file() {
+        let c = Connection::open_in_memory().unwrap();
+        crate::infrastructure::migrations::migrate(&c).unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("bilimusic-r13-delete-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let download_file = directory.join("song.m4a");
+        std::fs::write(&download_file, b"user audio").unwrap();
+        let download_path = download_file.to_string_lossy().into_owned();
+        let old = "bilibili:BVold:1";
+        let downloaded = "bilibili:BVdl:1";
+        c.execute(
+            "INSERT INTO source_items(id,provider,bvid,cid) VALUES
+                ('bilibili:BVold:1','bilibili','BVold',1),
+                ('bilibili:BVdl:1','bilibili','BVdl',1)",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO tracks(id,source_item_id,title) VALUES
+                ('bilibili:BVold:1','bilibili:BVold:1','Old'),
+                ('bilibili:BVdl:1','bilibili:BVdl:1','Downloaded')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO downloads(id,track_id,target_path,status)
+             VALUES('download','bilibili:BVdl:1',?1,'completed')",
+            [&download_path],
+        )
+        .unwrap();
+        for (id, bvid, cid) in [(old, "BVold", 1), (downloaded, "BVdl", 1)] {
+            c.execute(
+                "INSERT INTO metadata_overrides(track_id,title) VALUES(?1,'Edit')",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO lyrics(track_id,provider,raw_text,parsed_json) VALUES(?1,'netease','Words','[]')",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO playback_positions(track_id,seconds,observed_at) VALUES(?1,30,100)",
+                [id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO saved_chapters(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                params![bvid, cid],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO chapter_songs(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                params![bvid, cid],
+            )
+            .unwrap();
+            c.execute("INSERT INTO play_history(track_id) VALUES(?1)", [id])
+                .unwrap();
+            c.execute("INSERT INTO listening_totals VALUES(?1,12)", [id])
+                .unwrap();
+        }
+        let session = crate::infrastructure::database::account_session(&c).unwrap();
+        assert_eq!(
+            super::super::history_delete::remove_local(
+                &c,
+                &[old.into(), downloaded.into()],
+                &session,
+                None
+            )
+            .unwrap(),
+            2
+        );
+        let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        for table in ["metadata_overrides", "lyrics", "playback_positions"] {
+            assert_eq!(
+                count(&format!(
+                    "SELECT COUNT(*) FROM {table} WHERE track_id='{old}'"
+                )),
+                0,
+                "{table} should be collected after losing the last reference"
+            );
+            assert_eq!(
+                count(&format!(
+                    "SELECT COUNT(*) FROM {table} WHERE track_id='{downloaded}'"
+                )),
+                1,
+                "{table} should stay while the download reference exists"
+            );
+        }
+        assert_eq!(
+            count("SELECT COUNT(*) FROM saved_chapters WHERE bvid='BVold'"),
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM chapter_songs WHERE bvid='BVold'"),
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM saved_chapters WHERE bvid='BVdl'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM chapter_songs WHERE bvid='BVdl'"),
+            1
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM tracks"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM listening_totals"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM downloads"), 1);
+        assert_eq!(
+            std::fs::read(&download_file).unwrap(),
+            b"user audio".to_vec()
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn explicit_cloud_history_delete_only_enqueues_target_progress_without_full_export() {
+        const ID: &str = "bilibili:BV123:1";
+        let (mut cfg, secret, _, server) = super::super::test_dav::server().await;
+        cfg.history = true;
+        let a = device(&cfg);
+        let b = device(&cfg);
+        change(
+            &a,
+            "INSERT INTO source_items(id,provider,bvid,cid) VALUES('bilibili:BV123:1','bilibili','BV123',1);
+             INSERT INTO tracks(id,source_item_id,title) VALUES('bilibili:BV123:1','bilibili:BV123:1','Track');
+             INSERT INTO play_history(track_id) VALUES('bilibili:BV123:1');",
+        );
+        run(&a, &cfg, &secret).await;
+        run(&b, &cfg, &secret).await;
+        change(
+            &a,
+            "INSERT INTO source_items(id,provider,bvid,cid) VALUES('bilibili:BVother:1','bilibili','BVother',1);
+             INSERT INTO tracks(id,source_item_id,title) VALUES('bilibili:BVother:1','bilibili:BVother:1','Other');
+             INSERT INTO favorites(track_id) VALUES('bilibili:BVother:1');
+             INSERT INTO play_history(track_id) VALUES('bilibili:BVother:1');",
+        );
+        let session =
+            crate::infrastructure::database::account_session(&a.0.lock().unwrap()).unwrap();
+        let target = target(&cfg, &secret);
+        assert_eq!(
+            remove_history_cloud(&a, &cfg, &target, &[ID.into()], &session).unwrap(),
+            1
+        );
+        {
+            let c = a.0.lock().unwrap();
+            assert!(
+                outbox::pending(&c, &target, Domain::Library)
+                    .unwrap()
+                    .is_empty(),
+                "explicit history deletion must not export unrelated library edits"
+            );
+            let progress = outbox::pending(&c, &target, Domain::Progress).unwrap();
+            assert!(!progress.is_empty());
+            let entity = format!("history:{ID}");
+            let present_key = causal::key(&entity, "__present");
+            let cutoff_key = projection::history_cutoff_key(&entity);
+            let registers = &progress.last().unwrap().registers;
+            assert!(registers.contains_key(&present_key));
+            assert!(registers.contains_key(&cutoff_key));
+            assert!(
+                registers
+                    .keys()
+                    .all(|key| key == &present_key || key == &cutoff_key)
+            );
+        }
+        run(&a, &cfg, &secret).await;
+        run(&b, &cfg, &secret).await;
+        let count = |db: &Database, sql: &str| {
+            db.0.lock()
+                .unwrap()
+                .query_row(sql, [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        for db in [&a, &b] {
+            assert_eq!(
+                count(
+                    db,
+                    "SELECT COUNT(*) FROM play_history WHERE track_id='bilibili:BV123:1'"
+                ),
+                0
+            );
+            assert_eq!(
+                count(
+                    db,
+                    "SELECT COUNT(*) FROM favorites WHERE track_id='bilibili:BVother:1'"
+                ),
+                1
+            );
+            assert_eq!(
+                count(
+                    db,
+                    "SELECT COUNT(*) FROM play_history WHERE track_id='bilibili:BVother:1'"
+                ),
+                1
+            );
+        }
+        for db in [a, b] {
+            std::fs::remove_dir_all(db.1).unwrap();
+        }
+        server.abort();
+    }
+
     #[tokio::test]
     async fn recent_history_delete_propagates_without_losing_unsent_library_and_progress() {
         const ID: &str = "bilibili:BV123:1";
