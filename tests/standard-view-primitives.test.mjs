@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import test from 'node:test'
 import {installDom, removeDom} from './helpers/jsdom.mjs'
@@ -46,6 +47,7 @@ const {StandardView} = await loadComponent('src/features/plugins/StandardView.ts
       'divider',
       'surface',
       'notice',
+      'noticeStatus',
       'noticeIcon',
       'noticeBody',
       'noticeTitle',
@@ -100,16 +102,18 @@ test('Stack, Grid and Text semantic props map to layout and accessibility attrib
     4: {component: 'Text', props: {value: '标题', tone: 'primary', variant: 'title', weight: 'semibold', align: 'center', headingLevel: 2}},
     5: {component: 'Text', props: {value: '单行摘要', tone: 'secondary', variant: 'caption', weight: 'medium', align: 'end', lines: 2, nowrap: true}},
     6: {component: 'Text', props: {value: '12月17日', variant: 'display', semantic: 'time', accessibleLabel: '2026年12月17日 星期四'}},
-    7: {component: 'Text', props: {value: '每日推荐', variant: 'eyebrow', tone: 'accent'}}
+    7: {component: 'Text', props: {value: '每日推荐', variant: 'eyebrow', tone: 'accent'}},
+    8: {component: 'Text', props: {value: '日期标题', variant: 'display', headingLevel: 2}}
   }
   const rows = {
-    1: {children: [4, 5, 6, 7, 2, 3], actions: {}},
+    1: {children: [4, 5, 6, 7, 8, 2, 3], actions: {}},
     2: {children: [], actions: {}},
     3: {children: [], actions: {}},
     4: {children: [], actions: {}},
     5: {children: [], actions: {}},
     6: {children: [], actions: {}},
-    7: {children: [], actions: {}}
+    7: {children: [], actions: {}},
+    8: {children: [], actions: {}}
   }
   const view = render(createElement(StandardView, {page: treePage(models, rows)}))
   const stack = view.container.querySelector('.stack')
@@ -162,6 +166,20 @@ test('Stack, Grid and Text semantic props map to layout and accessibility attrib
   assert.equal(eyebrow.tagName, 'SPAN')
   assert.equal(eyebrow.getAttribute('data-variant'), 'eyebrow')
   assert.equal(eyebrow.getAttribute('data-tone'), 'accent')
+
+  const displayHeading = view.getByText('日期标题')
+  assert.equal(displayHeading.tagName, 'H2')
+  assert.equal(displayHeading.getAttribute('data-variant'), 'display')
+  assert.equal(displayHeading.getAttribute('data-heading-level'), '2')
+})
+
+test('Text variant rules precede heading-level defaults so explicit variants win the cascade', async () => {
+  const styles = await readFile(new URL('../src/features/plugins/standard.module.css', import.meta.url), 'utf8')
+  const headingBase = styles.indexOf('.text[data-heading-level] {')
+  const display = styles.indexOf(".text[data-variant='display'] {")
+  const title = styles.indexOf(".text[data-variant='title'] {")
+  assert.ok(headingBase >= 0 && display > headingBase && title > headingBase)
+  assert.ok(styles.includes(".text[data-heading-level='2']:not([data-variant])"))
 })
 
 test('expandable Text exposes a native toggle with car focus key and expanded state', () => {
@@ -281,7 +299,8 @@ test('Notice renders a status region with tone, default host icons and optional 
     4: {component: 'Notice', props: {tone: 'warning', message: '空间不足', icon: {kind: 'plugin', id: 'mark'}}},
     5: {component: 'Notice', props: {tone: 'error', title: '失败', message: '稍后重试'}},
     6: {component: 'Notice', props: {tone: 'info', title: '说明'}},
-    7: {component: 'Text', props: {value: '附加说明'}}
+    7: {component: 'Text', props: {value: '附加说明'}},
+    8: {component: 'Button', props: {label: '重试'}}
   }
   const rows = {
     1: {children: [2, 3, 4, 5, 6], actions: {}},
@@ -289,15 +308,19 @@ test('Notice renders a status region with tone, default host icons and optional 
     3: {children: [], actions: {}},
     4: {children: [], actions: {}},
     5: {children: [], actions: {}},
-    6: {children: [7], actions: {}}
+    6: {children: [7, 8], actions: {}},
+    8: {children: [], actions: {}}
   }
-  const view = render(createElement(StandardView, {page: treePage(models, rows)}))
+  const events = []
+  const testPage = treePage(models, rows)
+  testPage.event = async (...args) => events.push(args)
+  const view = render(createElement(StandardView, {page: testPage}))
   const notices = [...view.container.querySelectorAll('.notice')]
   assert.equal(notices.length, 5)
-  assert.deepEqual(
-    notices.map(notice => notice.getAttribute('role')),
-    ['status', 'status', 'status', 'status', 'status']
-  )
+  for (const notice of notices) {
+    assert.equal(notice.getAttribute('role'), null)
+    assert.equal(notice.querySelectorAll('[role="status"]').length, 1)
+  }
   assert.deepEqual(
     notices.map(notice => notice.getAttribute('data-tone')),
     ['info', 'success', 'warning', 'error', 'info']
@@ -316,8 +339,22 @@ test('Notice renders a status region with tone, default host icons and optional 
   assert.equal(custom.getAttribute('data-icon-owner'), 'test.ui')
 
   assert.equal(notices[3].querySelector('[data-resource-icon]').getAttribute('data-resource-icon'), 'host:circle-alert')
-  assert.equal(notices[4].querySelector('.noticeContent').textContent, '附加说明')
-  assert.equal(notices[4].querySelector('.noticeTitle').textContent, '说明')
+  const contentNotice = notices[4]
+  const status = contentNotice.querySelector('.noticeStatus')
+  assert.equal(status.getAttribute('role'), 'status')
+  assert.equal(status.querySelector('.noticeTitle').textContent, '说明')
+  assert.equal(status.querySelector('.noticeContent'), null)
+  assert.equal(status.querySelector('button'), null)
+  const content = contentNotice.querySelector('.noticeContent')
+  assert.equal(content.parentElement, contentNotice)
+  assert.equal(content.textContent, '附加说明重试')
+  assert.equal(content.closest('[role="status"]'), null)
+  const retry = within(contentNotice).getByRole('button', {name: '重试'})
+  assert.equal(retry.getAttribute('data-focus'), 'standard-8')
+  retry.focus()
+  assert.equal(document.activeElement, retry)
+  fireEvent.click(retry)
+  assert.deepEqual(events, [[8, 'press', undefined]])
 })
 
 test('Badge and Icon keep labels accessible and mark decorative icons', () => {

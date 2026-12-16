@@ -34,7 +34,7 @@ export default defineView((root, state) => {
 
 `Text` 支持 `display`、`heading`、`title`、`body`、`label`、`caption`、`eyebrow` 语义变体；日期可设置 `semantic: 'time'` 渲染为 `<time>`，并用 `accessibleLabel` 提供完整读法。`Surface` 的 `featured` 变体由宿主主题绘制强调渐变，扩展主题可由 material paint 覆盖，插件不能附加自定义样式。
 
-`Notice` 统一使用 `role="status"`，`tone` 只表达视觉语义；当前没有 `aria-live` 或 role 控制属性，每秒倒计时等高频文案应放在非 live 文本中或按阈值播报，live 控制留待后续批次。`IconReference` 的宿主图标必须是 [PROTOCOLS.md](../../docs/plugin-platform/PROTOCOLS.md) 列出的槽位名（如 `calendar` 使用 `calendar-days`、`close` 使用 `x`、`down` 使用 `chevron-down`、`list` 使用 `list-music`、`more` 使用 `more-horizontal`），插件自定义图标使用 `kind: 'plugin'`。当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义，`Tabs` 也不提供横向滚动；这些布局语义留到后续 PR-3（Pressable/ListItem 与布局扩展），插件不能以自定义样式绕过。
+`Notice` 的非交互消息区（图标、`title`、`message`）使用 `role="status"`（polite live region），`tone` 只表达视觉语义；`children` 仍渲染在同一个 Notice 视觉容器中，但位于 `role="status"` 之外，可放置 `Button` 等交互控件而不会被并入状态播报。当前没有 `aria-live` 或 role 控制属性，每秒倒计时等高频变化不要放进 live region，静态说明或按业务阈值更新的文案才应放进 Notice 消息区，live 控制留待后续批次。`IconReference` 的宿主图标必须是 [PROTOCOLS.md](../../docs/plugin-platform/PROTOCOLS.md) 列出的 143 个可渲染槽位名（如 `calendar` 使用 `calendar-days`、`close` 使用 `x`、`down` 使用 `chevron-down`、`list` 使用 `list-music`、`more` 使用 `more-horizontal`），插件自定义图标使用 `kind: 'plugin'`；仅供主题映射的 9 个槽位（`folder-pattern-1`…`folder-pattern-8`、`theme-system`）保留在 `ICON_SLOTS` 中，但不属于宿主图标引用白名单。当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义，`Tabs` 也不提供横向滚动；这些布局语义留到后续 PR-3（Pressable/ListItem 与布局扩展），插件不能以自定义样式绕过。
 
 ## 在标准页中打开子页
 

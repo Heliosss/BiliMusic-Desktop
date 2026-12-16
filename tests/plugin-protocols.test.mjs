@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, HOST_ICON_SLOTS, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
+import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, HOST_ICON_SLOTS, ICON_THEME_SLOTS, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
 import {buildPluginArchive, readPluginArchive} from '../packages/plugin-tools/dist/archive.js'
 
 const {protocols, limits, features, examples, manifestCases, resources} = JSON.parse(await readFile(new URL('./fixtures/ui-plugin/protocols.json', import.meta.url), 'utf8'))
@@ -18,8 +18,13 @@ test('standard UI v2 advertises only the delivered primitives and feature tokens
   assert.equal(protocols['standard-ui'], 2)
   assert.deepEqual(features, [...STANDARD_UI_FEATURES])
   assert.deepEqual([...STANDARD_UI_FEATURES], ['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons'])
-  assert.equal(HOST_ICON_SLOTS.length, 152)
+  assert.equal(HOST_ICON_SLOTS.length, 143)
+  assert.equal(ICON_THEME_SLOTS.length, 152)
   for (const slot of ['calendar-days', 'x', 'chevron-down', 'list-music', 'more-horizontal']) assert.ok(HOST_ICON_SLOTS.includes(slot), slot)
+  for (const slot of ['theme-system', ...Array.from({length: 8}, (_, index) => `folder-pattern-${index + 1}`)]) {
+    assert.equal(HOST_ICON_SLOTS.includes(slot), false, slot)
+    assert.equal(ICON_THEME_SLOTS.includes(slot), true, slot)
+  }
   assert.ok(features.every(token => token.startsWith('standard-ui.')))
   for (const absent of ['standard-ui.timers', 'standard-ui.async-state']) {
     assert.equal(features.includes(absent), false)
@@ -135,6 +140,8 @@ test('standard UI layout, display and icon primitives validate their typed props
   rejectNode('Icon', {icon: {kind: 'host', id: 'more'}})
   rejectNode('Badge', {label: '新', icon: {kind: 'host', id: 'list'}})
   rejectNode('Notice', {tone: 'info', icon: {kind: 'host', id: 'close'}})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'theme-system'}})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'folder-pattern-1'}})
 })
 
 test('only host controlled sources, component properties and events cross the bridge', () => {

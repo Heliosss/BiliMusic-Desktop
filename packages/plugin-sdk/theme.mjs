@@ -1,6 +1,6 @@
 import { compileMaterials, expandValues, needsMaterialUpgrade } from './materials.mjs';
 export * from './materials.mjs';
-import { HOST_ICON_SLOTS, isPackagePath, PluginError } from './contract.mjs';
+import { ICON_THEME_SLOTS, isPackagePath, PluginError } from './contract.mjs';
 export const THEME_TOKENS = Object.freeze(['background', 'surface', 'surfaceRaised', 'textPrimary', 'textMuted', 'border', 'accent', 'accentForeground', 'selection', 'focus', 'danger', 'warning', 'success']);
 export const THEME_ASSET_SLOTS = Object.freeze({
     fonts: Object.freeze(['ui', 'lyrics', 'mono']),
@@ -195,4 +195,4 @@ export function validateIconThemeDocument(document, byteLength) {
     }
     return document;
 }
-export const ICON_SLOTS = HOST_ICON_SLOTS;
+export const ICON_SLOTS = ICON_THEME_SLOTS;

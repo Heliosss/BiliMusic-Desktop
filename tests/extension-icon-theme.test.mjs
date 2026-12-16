@@ -5,7 +5,7 @@ import test from 'node:test'
 import {build} from 'esbuild'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {validateManifest} from '../packages/plugin-sdk/contract.mjs'
+import {HOST_ICON_SLOTS, ICON_THEME_SLOTS, validateManifest} from '../packages/plugin-sdk/contract.mjs'
 import {ICON_THEME_LIMIT, validateIconThemeDocument} from '../packages/plugin-sdk/theme.mjs'
 import {buildPluginArchive, readPluginArchive} from '../packages/plugin-tools/dist/archive.js'
 import {buildProject} from '../packages/plugin-tools/dist/project.mjs'
@@ -106,6 +106,20 @@ test('Atom Material package is deterministic, L0, and covers all documented icon
   assert.match(files.get('themes/NOTICE.txt').toString(), /Google LLC/)
   const docs = await readFile('docs/plugin-platform/ICON_THEMES.md', 'utf8')
   ICON_SLOTS.forEach(slot => assert.ok(docs.includes(`\`${slot}\``), slot))
+})
+
+test('every host icon whitelist slot renders through ResourceIcon and theme-only slots stay excluded', () => {
+  const owner = {manifest: {id: 'test.icons'}}
+  assert.equal(HOST_ICON_SLOTS.length, 143)
+  assert.deepEqual(ICON_SLOTS, ICON_THEME_SLOTS)
+  assert.equal(ICON_SLOTS.length, 152)
+  const unrendered = HOST_ICON_SLOTS.filter(slot => !render(ResourceIcon, {owner, icon: {kind: 'host', id: slot}}).includes('<svg'))
+  assert.deepEqual(unrendered, [])
+  const themeOnly = ICON_THEME_SLOTS.filter(slot => !HOST_ICON_SLOTS.includes(slot))
+  assert.deepEqual(themeOnly.sort(), ['folder-pattern-1', 'folder-pattern-2', 'folder-pattern-3', 'folder-pattern-4', 'folder-pattern-5', 'folder-pattern-6', 'folder-pattern-7', 'folder-pattern-8', 'theme-system'])
+  for (const slot of themeOnly) {
+    assert.equal(render(ResourceIcon, {owner, icon: {kind: 'host', id: slot}}), '')
+  }
 })
 
 test('icons preserve Lucide fallback, render mixed shapes and honor filled states and SVG props', () => {

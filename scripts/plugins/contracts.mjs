@@ -4,7 +4,9 @@ export const minimumApp = '0.6.0'
 export const protocols = {'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 2, 'standard-navigation': 1, 'player.queue-entries': 1}
 export const limits = {pageEntries: 200, batchBytes: 65536, unacknowledged: 4, nodes: 4096, depth: 32, icons: 64, navigationDepth: 8, navigationBytes: 131072}
 export const standardUiFeatures = ['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons']
-export const hostIconSlots = [
+// Theme mapping slots stay stable for extension icon themes; the host icon
+// reference whitelist excludes slots that only themes resolve.
+export const iconThemeSlots = [
   'activity',
   'album',
   'arrow-down',
@@ -158,6 +160,8 @@ export const hostIconSlots = [
   'x',
   'zap'
 ]
+const themeOnlyIconSlots = new Set(['theme-system', ...Array.from({length: 8}, (_, index) => `folder-pattern-${index + 1}`)])
+export const hostIconSlots = iconThemeSlots.filter(slot => !themeOnlyIconSlots.has(slot))
 const choice = (...values) => ({values})
 const list = (items, max, min = 0) => ({items, min, max})
 const object = (required, optional = {}) => ({required, optional})
@@ -293,6 +297,8 @@ const cases = [
   ['direct-missing-provider', [], {}, {}, invalid],
   ['content-no-grant', [standard], {}, {providers: [{id: 'songs', contract: 'bilimusic.content.browse', title: 'Songs', version: 1}]}, invalid],
   ['icon-and-slot', [{...standard, icon: {kind: 'host', id: 'play'}}], {}, {icons, slots: [slot]}],
+  ['invalid-host-icon', [{...standard, icon: {kind: 'host', id: 'calendar'}}], {}, {}, invalid],
+  ['theme-only-icon', [{...standard, icon: {kind: 'host', id: 'theme-system'}}], {}, {}, invalid],
   ['unknown-field', [{...standard, style: 'position:fixed'}], {}, {}, invalid],
   ['duplicate-id', [standard, {...classic, id: standard.id}], {}, {}, invalid],
   ['duplicate-registration', [standard, {...standard, id: 'second'}], {}, {}, invalid],

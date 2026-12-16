@@ -221,21 +221,23 @@ function SurfaceView({props, children}: Readonly<{props: PropsOf<'Surface'>; chi
 function NoticeView({page, props, nodes}: Readonly<{page: StandardPage; props: PropsOf<'Notice'>; nodes: readonly number[]}>) {
   const icon = props.icon ?? noticeIcons[props.tone]
   return (
-    <div className={css.notice} data-tone={props.tone} role="status">
-      <span className={css.noticeIcon} aria-hidden="true">
-        <ResourceIcon owner={page.owner} icon={icon} size={18} />
-      </span>
-      <div className={css.noticeBody}>
-        {props.title && <strong className={css.noticeTitle}>{props.title}</strong>}
-        {props.message && <p className={css.noticeMessage}>{props.message}</p>}
-        {nodes.length > 0 && (
-          <div className={css.noticeContent}>
-            {nodes.map(node => (
-              <NodeView key={node} page={page} id={node} />
-            ))}
-          </div>
-        )}
+    <div className={css.notice} data-tone={props.tone}>
+      <div className={css.noticeStatus} role="status">
+        <span className={css.noticeIcon} aria-hidden="true">
+          <ResourceIcon owner={page.owner} icon={icon} size={18} />
+        </span>
+        <div className={css.noticeBody}>
+          {props.title && <strong className={css.noticeTitle}>{props.title}</strong>}
+          {props.message && <p className={css.noticeMessage}>{props.message}</p>}
+        </div>
       </div>
+      {nodes.length > 0 && (
+        <div className={css.noticeContent}>
+          {nodes.map(node => (
+            <NodeView key={node} page={page} id={node} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }

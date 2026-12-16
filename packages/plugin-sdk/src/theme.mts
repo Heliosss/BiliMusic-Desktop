@@ -1,6 +1,6 @@
 import {compileMaterials, expandValues, needsMaterialUpgrade, type MaterialTarget, type MaterialLibrary, type MaterialPaint} from './materials.mjs'
 export * from './materials.mjs'
-import {HOST_ICON_SLOTS, isPackagePath, PluginError} from './contract.mjs'
+import {ICON_THEME_SLOTS, isPackagePath, PluginError} from './contract.mjs'
 
 export const THEME_TOKENS = Object.freeze(['background', 'surface', 'surfaceRaised', 'textPrimary', 'textMuted', 'border', 'accent', 'accentForeground', 'selection', 'focus', 'danger', 'warning', 'success'] as const)
 export const THEME_ASSET_SLOTS: Readonly<{
@@ -239,7 +239,7 @@ export function validateIconThemeDocument(document: unknown, byteLength?: number
   return document as IconThemeDocument
 }
 
-export const ICON_SLOTS = HOST_ICON_SLOTS
+export const ICON_SLOTS = ICON_THEME_SLOTS
 
 export type IconSlot = (typeof ICON_SLOTS)[number]
 

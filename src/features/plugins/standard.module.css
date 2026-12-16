@@ -691,6 +691,12 @@
 .grid[data-align='stretch'] {
   align-items: stretch;
 }
+.text[data-heading-level] {
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--text-20);
+  line-height: 1.3;
+}
 .text[data-variant='display'] {
   font-size: var(--text-32);
   line-height: 1.15;
@@ -733,12 +739,6 @@
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -.01em;
-}
-.text[data-heading-level] {
-  margin: 0;
-  font-weight: 700;
-  font-size: var(--text-20);
-  line-height: 1.3;
 }
 .text[data-heading-level='2']:not([data-variant]) {
   font-size: var(--text-24);
@@ -828,7 +828,7 @@
 }
 .notice {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   min-width: 0;
   max-width: 100%;
   padding: 12px;
@@ -836,6 +836,11 @@
   border-radius: var(--radius-panel);
   background: var(--panel);
   color: var(--ink);
+}
+.noticeStatus {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
 }
 .noticeIcon {
   display: inline-flex;
@@ -882,12 +887,9 @@
 }
 .noticeContent {
   min-width: 0;
-  margin-top: 8px;
+  margin: 8px 0 0 28px;
   font-size: var(--text-13);
   line-height: 1.5;
-}
-.noticeContent:first-child {
-  margin-top: 0;
 }
 .noticeContent > * + * {
   margin-top: 6px;

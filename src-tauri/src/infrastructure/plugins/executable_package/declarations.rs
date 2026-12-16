@@ -1,5 +1,7 @@
 use super::super::{
-    contracts_generated::{COMPONENTS, CONTENT_CONTRACTS, ICON_LIMIT, MINIMUM_APP},
+    contracts_generated::{
+        COMPONENTS, CONTENT_CONTRACTS, HOST_ICON_SLOTS, ICON_LIMIT, MINIMUM_APP,
+    },
     icon_themes, limits_generated,
 };
 use super::{ExecutableManifest, local_id, package_path};
@@ -94,7 +96,7 @@ pub(super) fn icon_documents(
 fn valid_ref(value: &Value, icons: &BTreeSet<&str>) -> bool {
     only(value, &["kind", "id"])
         && id(value, "id").is_some_and(|name| match text(value, "kind") {
-            Some("host") => true,
+            Some("host") => HOST_ICON_SLOTS.contains(&name),
             Some("plugin") => icons.contains(name),
             _ => false,
         })

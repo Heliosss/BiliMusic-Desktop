@@ -126,6 +126,16 @@ test('Notice, Badge and Icon accept declared plugin icons', async t => {
   assert.equal(page.runtime.tree.failure, undefined)
 })
 
+for (const id of ['calendar', 'theme-system', 'folder-pattern-1']) {
+  test('Notice rejects an invalid host icon at runtime: ' + id, async t => {
+    const invalid = preactView(() => h(Notice, {tone: 'info', icon: {kind: 'host', id}}))
+    const ui = await invalid(pageId, undefined)
+    const {page} = await open(t, ['Notice'], {ui})
+    assert.equal(page.status.getState().error, true)
+    assert.equal(page.runtime.tree.failure.code, 'invalid_argument')
+  })
+}
+
 for (const [name, render] of [
   ['Notice', () => h(Notice, {tone: 'warning', icon: {kind: 'plugin', id: 'missing'}})],
   ['Badge', () => h(Badge, {label: '新', icon: {kind: 'plugin', id: 'missing'}})],
