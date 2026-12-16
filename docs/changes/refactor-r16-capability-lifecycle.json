@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "统一插件能力选择、授权隔离与执行时效校验，并清零全部 6 条插件状态直写架构例外。",
+  "detail": "新增 src/features/plugins/capabilitySelection.ts 区分能力可用、已授权与执行时仍有效三态，确保提供者选择优先用户选择再按默认值且与注册顺序无关；加固 workspace.ts 中 extensions.list 稳定排序与 extensions.call 升级/撤权/重注册后置校验；在 pluginRegistry.ts 暴露 clearError、reportError 与 applyRecoveredSnapshot 用例方法，移除 host.ts、ExtensionsSettings.tsx 与 PluginInstallPlan.tsx 的 6 处跨模块直写。"
+}

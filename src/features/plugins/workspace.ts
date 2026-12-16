@@ -9,6 +9,7 @@ import {artworkThumbnail} from '../../shared/artworkThumbnail'
 import {dispatchBack} from '../../shared/overlayStack'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {createCallContext, type PluginCallContext} from './callContext'
+import {sortCapabilityProviders} from './capabilitySelection'
 import {MUSIC_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import {artworkScope, checkCall, failure, confirm, integer, list, page, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest, type PluginSession} from './context'
 import {musicHandlers, queueNextFromWorkspace, type Handler} from './music'
@@ -173,7 +174,7 @@ function visibleProviders(session: PluginSession, contract: string, ports: Ports
     if (owner.manifest.hostApiVersion === 2 || !ports.isInstalled(provider) || owner.signal.aborted || !allowedProvider(provider)) return []
     return [...entries.values()].filter(entry => entry.contract === contract).map(entry => ({provider, ...entry}))
   })
-  return [...declared, ...legacy]
+  return sortCapabilityProviders([...declared, ...legacy])
 }
 
 export function providesContract(grants: Grant[], contract: string) {
@@ -545,7 +546,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const contract = string(call.args[0], 128)
       return visibleProviders(session, contract, ports)
     },
-    'extensions.call'(session, call) {
+    async 'extensions.call'(session, call) {
       const input = record(call.args[0])
       const provider = string(input.provider, 100)
       const contract = string(input.contract, 128)
@@ -555,8 +556,21 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       accessList(session, 'extensions.call', 'contracts', contract)
       accessList(session, 'extensions.call', 'providers', provider)
       if (provider === session.manifest.id || call.context.fromExtension) failure('conflict', '插件不能递归调用扩展接口')
-      if (!visibleProviders(session, contract, ports).some(item => item.provider === provider && item.version === version && (id === undefined || item.id === id))) failure('not_found', '扩展接口不兼容或已退出')
-      return ports.run(provider, 'extension', input, call.request, createCallContext({signal: call.signal, callerInstance: session.instance, authScope: 'foreground', owner: 'host'}))
+      const matches = () => visibleProviders(session, contract, ports).filter(item => item.provider === provider && item.version === version && (id === undefined || item.id === id))
+      if (!matches().length) failure('not_found', '扩展接口不兼容或已退出')
+      const snapshotDigest = () => {
+        const entry = ports.installed().find(item => item.manifest.id === provider)
+        if (!entry) return ''
+        const digest = 'digest' in entry && typeof entry.digest === 'string' ? entry.digest : undefined
+        return digest ?? entry.manifest.version
+      }
+      const initialDigest = snapshotDigest()
+      const result = await ports.run(provider, 'extension', input, call.request, createCallContext({signal: call.signal, callerInstance: session.instance, authScope: 'foreground', authVersion: initialDigest || undefined, owner: 'host'}))
+      if (call.signal.aborted || session.signal.aborted) failure('cancelled', '插件调用已取消')
+      accessList(session, 'extensions.call', 'contracts', contract)
+      accessList(session, 'extensions.call', 'providers', provider)
+      if (!matches().length || snapshotDigest() !== initialDigest) failure('stale_context', '目标扩展已升级、撤权或重新注册')
+      return result
     },
     '$registerExtension'(session, call) {
       const descriptor = record(call.args[2])
