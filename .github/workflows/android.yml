@@ -8,12 +8,12 @@ on:
         default: 1
   push:
     branches: [main]
-    paths: ['src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
+    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
   pull_request:
-    paths: ['src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
+    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
 concurrency:
-  group: android-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 permissions:
   contents: read
 env:

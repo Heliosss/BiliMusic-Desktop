@@ -1,0 +1,8 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "按变更范围安排上游构建，取消同一 PR 的过期任务。",
+  "detail": "通用检查使用 Linux，保留 Apple 原生测试、Rust 检查和手动全量构建。关联 #237。"
+}

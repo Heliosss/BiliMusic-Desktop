@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -16,7 +20,9 @@ env:
   BILIMUSIC_PLUGIN_RECOVERY_PUBLIC_KEY: ${{ vars.BILIMUSIC_PLUGIN_RECOVERY_PUBLIC_KEY }}
 jobs:
   checks:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
+    outputs:
+      heavy: ${{ steps.scope.outputs.heavy }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -25,12 +31,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Decide whether native checks and installers are needed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci-build-scope.mjs
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
       - run: npm ci
       - run: npm run lint
       - run: npm run build:plugin-tools
@@ -54,7 +60,7 @@ jobs:
       - run: npm run build:large-screen
       - run: node scripts/verify-frontend-build.mjs dist standard safari13
       - run: node scripts/verify-frontend-build.mjs dist-large-screen large-screen chrome66
-      - run: npx playwright install chromium --only-shell
+      - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run build:storybook
         env:
           STORYBOOK_DISABLE_TELEMETRY: '1'
@@ -81,10 +87,32 @@ jobs:
             dist/frontend-build.json
             dist-large-screen/frontend-build.json
           if-no-files-found: error
+  native:
+    needs: checks
+    if: needs.checks.outputs.heavy == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run build:plugin-tools
+      - name: Run Apple-specific tests skipped on Linux
+        run: |
+          git grep -lz darwin -- 'tests/*.test.mjs' | xargs -0 node --test
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: rustfmt --check --edition 2024 src-tauri/src/infrastructure/plugins/permissions_generated.rs
       - run: npm run check:rust:lint
       - run: npm run test:rust
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test plugin_worker
       - run: npm run bindings:check
       - name: Run full M5 acceptance with desktop Rust rollback host tests
         run: node scripts/plugins/m5-acceptance.mjs
@@ -128,6 +156,7 @@ jobs:
       - run: npm test
   desktop:
     needs: checks
+    if: needs.checks.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:

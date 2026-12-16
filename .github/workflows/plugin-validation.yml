@@ -5,6 +5,10 @@ on:
     paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
   pull_request:
     paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 jobs:
