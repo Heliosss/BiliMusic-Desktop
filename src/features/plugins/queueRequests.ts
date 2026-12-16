@@ -57,7 +57,7 @@ export class PlaylistRequest {
   }
 }
 
-type PendingEdit = {queueId: string; handle: string; committed: Promise<string | undefined>}
+type PendingEdit = {queueId: string; handle: string; active: boolean; committed: Promise<string | undefined>}
 
 // Register dependencies at admission, not when replies arrive. A dependent
 // edit must observe its predecessor's actual commit, never a predicted number.
@@ -65,7 +65,14 @@ export class QueueEdits {
   private tail?: PendingEdit
 
   check(session: PluginSession, revision: unknown, queueId: string, token: string) {
-    const supplied = session.read<string | null>('queueRevision', revision)
+    session.check()
+    let supplied: string | null
+    try {
+      supplied = session.read<string | null>('queueRevision', revision)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'stale_context') failure('conflict', '队列已更新')
+      throw error
+    }
     const pending = this.tail?.queueId === queueId ? this.tail : undefined
     if (pending ? revision !== pending.handle : supplied !== token) failure('conflict', '队列已更新')
     return pending
@@ -73,8 +80,17 @@ export class QueueEdits {
 
   enqueue(session: PluginSession, call: Call, queueId: string, base: string, pending: PendingEdit | undefined, apply: (expected: string) => Promise<string>) {
     const reservation = session.reserveQueueRevision()
+    const release = () => {
+      reservation.discard()
+      item.active = false
+      if (this.tail === item) this.tail = pending?.active ? pending : undefined
+    }
     const acknowledged = new Promise<boolean>(resolve => {
-      const cancel = () => resolve(false)
+      // The host can receive a retry before the dependency chain drains.
+      const cancel = () => {
+        release()
+        resolve(false)
+      }
       call.signal.addEventListener('abort', cancel, {once: true})
       call.afterComplete!(() => {
         call.signal.removeEventListener('abort', cancel)
@@ -88,13 +104,11 @@ export class QueueEdits {
         reservation.commit(actual)
         return actual
       })
-      // A failed reservation stays unbound. Reuse returns conflict, including
-      // after another writer advances the queue or a plugin reads it again.
+      // Release unbound handles on every failure, including failed predecessors.
       .catch(() => undefined)
-      .finally(() => {
-        if (this.tail?.committed === committed) this.tail = undefined
-      })
-    this.tail = {queueId, handle: reservation.handle, committed}
+      .finally(release)
+    const item = {queueId, handle: reservation.handle, committed, active: true}
+    this.tail = item
     return reservation.handle
   }
 }

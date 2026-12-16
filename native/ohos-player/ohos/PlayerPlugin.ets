@@ -767,7 +767,7 @@ export class PlayerPlugin {
       // eslint-disable-next-line @correctness/avsession-metadata-check
       this.session = await avSession.createAVSession(this.context, 'BiliMusic', 'audio');
       this.session.on('play', () => this.enqueueControl('resume-user'));
-      this.session.on('pause', () => this.enqueueControl('pause'));
+      this.session.on('pause', () => { this.emit('pause'); this.enqueueControl('pause'); });
       this.session.on('stop', () => this.enqueueControl('stop'));
       this.session.on('seek', position => this.enqueueControl('seek', position / 1000));
       this.session.on('playNext', () => this.remoteSkip(1));

@@ -1,3 +1,4 @@
+import {linkAbortSignals} from './callContext'
 import {PlaylistRequest, QueueEdits} from './queueRequests'
 import {type PluginSession, type Call, requireAction, failure, integer, record, string, list} from './context'
 import {prepareSource} from './sourceQueue'
@@ -30,7 +31,6 @@ type RecoveryRecord = {
   choices: Map<string, ResolveCandidate>
   loaded: Map<string, ContentEntry>
   admittedIds: string[]
-  inflight?: Promise<QueueSourceAdapter | undefined>
   adapter?: QueueSourceAdapter
 }
 function position(session: PluginSession, q: EntryQueue) {
@@ -179,7 +179,9 @@ async function prepareWithSource(source: ContentSource, session: PluginSession |
   }
   return {...result, query: directory.query, accountSession: source.accountSession, choices, loaded}
 }
-function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?: SessionResolver): QueueSourceAdapter {
+function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?: SessionResolver, ready?: Promise<boolean>) {
+  // One task per authorized adapter. A regrant never joins the revoked generation.
+  let inflight: Promise<QueueSourceAdapter> | undefined
   const origin: QueueOrigin = {
     plugin: record.plugin,
     digest: record.digest,
@@ -192,23 +194,27 @@ function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, 
     if (cancel.aborted) throw new PluginError('cancelled', '操作已取消')
     if (source.signal.aborted) throw new PluginError('permission_denied', '内容来源授权已暂停或撤销')
     if (record.hydrated && record.adapter) return record.adapter
-    if (record.inflight) throw new PluginError('busy', '列表正在加载')
+    if (inflight) return inflight
     if (record.accountSession !== source.accountSession) throw new PluginError('stale_context', '列表已更新')
     const task = (async () => {
+      // A click can arrive before the originating RPC has handed back its worker slot.
+      if (ready && !(await ready)) throw new PluginError('cancelled', '播放请求已取消')
+      if (cancel.aborted || source.signal.aborted || entryPlayer.queue?.queueId !== record.queueId) failure('cancelled', '操作已取消')
       const result = await prepareWithSource(source, record.session, record.query, record.selectedSourceEntryId, cancel, sessionFor)
       if (cancel.aborted) throw new PluginError('cancelled', '操作已取消')
       if (source.signal.aborted) throw new PluginError('permission_denied', '内容来源授权已暂停或撤销')
+      if (entryPlayer.queue?.queueId !== record.queueId || !entryPlayer.queue.sources[record.sourceId]) failure('cancelled', '队列已更新')
       applyHydratedRecord(record, result)
       const wrapped = wrapAdapter(record.sourceId, result.adapter, record)
       record.adapter = wrapped
       entryPlayer.hydrate(record.queueId, record.sourceId, result.queue, wrapped, record.selectedSourceEntryId)
       return wrapped
     })()
-    record.inflight = task
+    inflight = task
     try {
       return await task
     } finally {
-      if (record.inflight === task) record.inflight = undefined
+      if (inflight === task) inflight = undefined
     }
   }
   return {
@@ -226,7 +232,7 @@ function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, 
       const hydrated = await ensureHydrated(cancel)
       return hydrated.resolve(entry, cancel)
     }
-  }
+  } satisfies QueueSourceAdapter
 }
 
 function freshAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?: SessionResolver): QueueSourceAdapter {
@@ -610,16 +616,15 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
       return activePlay.join(signal, afterComplete, shared => preparePlaylist(session, snapshot, id, title, shared, owner, directory, ++operation))
     }
     activePlay = undefined
-    const queue = await admitPrepared(session, snapshot, id, title, signal, ++operation)
-    queueMicrotask(() => {
-      if (entryPlayer.queue?.queueId === queue.queueId && entryPlayer.queue.current === queue.current) void entryPlayer.select(queue.current!)
-    })
-    return position(session, model())
+    const admitted = await admitPrepared(session, snapshot, id, title, signal, ++operation)
+    queueMicrotask(() => void admitted.play())
+    return admitted.position
   }
   async function admitPrepared(session: PluginSession, snapshot: string | Snapshot, id: string, title: string, signal: AbortSignal, action: number) {
     const intent = playbackIntent()
+    const initialPause = entryPlayer.pauseCount
     const result = await prepare(registry, session, snapshot, id, signal)
-    if (intent !== playbackIntent() || operation !== action || signal.aborted) failure('cancelled', '队列已更新')
+    if (intent !== playbackIntent() || operation !== action || signal.aborted || entryPlayer.pauseCount !== initialPause) failure('cancelled', '队列已更新')
     session.allow('player.control', 'actions', 'play')
     checkContent(session, result.queue.entries)
     const record = buildRecord(result.id, session, result.query, result, {queueId: result.queue.queueId, hydrated: true, selectedSourceEntryId: id})
@@ -627,20 +632,16 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     record.adapter = adapter
     if (!admitQueue(result.queue, title, result.id, adapter)) failure('cancelled', '当前无法开始播放')
     storeRecovery(record)
-    return result.queue
+    const selection = entryPlayer.selectionVersion
+    const play = async () => {
+      if (operation !== action || signal.aborted || session.signal.aborted || adapter.signal.aborted) return
+      if (!entryPlayer.canStart(result.queue.queueId, result.queue.current!, selection, initialPause)) return
+      await entryPlayer.select(result.queue.current!)
+    }
+    return {position: position(session, model()), play}
   }
   async function preparePlaylist(session: PluginSession, snapshot: string, id: string, title: string, signal: AbortSignal, owner: ContentSource, directory: ContentDirectory, action: number) {
-    if (canPrepareSynchronously(directory, snapshot, id)) {
-      const queue = await admitPrepared(session, snapshot, id, title, signal, action)
-      const initialPause = entryPlayer.pauseCount
-      const play = async () => {
-        if (operation !== action || session.signal.aborted || owner.signal.aborted) return
-        if (entryPlayer.pausedIntent || entryPlayer.pauseCount !== initialPause) return
-        if (entryPlayer.queue?.queueId !== queue.queueId || entryPlayer.queue.current !== queue.current) return
-        await entryPlayer.select(queue.current!)
-      }
-      return {position: position(session, model()), play}
-    }
+    if (canPrepareSynchronously(directory, snapshot, id)) return admitPrepared(session, snapshot, id, title, signal, action)
     const shown = directory.current
     const shownEntry = shown?.items.get(id)
     if (shown && !shown.order && !shown.next && !shown.items.has(id)) failure('stale_context', '列表已更新')
@@ -692,39 +693,36 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
       loaded: new Map(),
       admittedIds: []
     }
-    const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor)
+    let acknowledge!: (accepted: boolean) => void
+    const ready = new Promise<boolean>(resolve => {
+      acknowledge = resolve
+    })
+    const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor, ready)
     if (!admitQueue(seededQueue, title, sourceId, pendingAdapter)) failure('cancelled', '当前无法开始播放')
     storeRecovery(record)
+    const cancel = () => acknowledge(false)
+    signal.addEventListener('abort', cancel, {once: true})
     const initialPause = entryPlayer.pauseCount
+    const selection = entryPlayer.selectionVersion
     const seededEntryId = selectedRow.queueEntryId
     const play = async () => {
-      let task: Promise<QueueSourceAdapter | undefined> | undefined
+      signal.removeEventListener('abort', cancel)
+      const active = operation === action && entryPlayer.queue?.queueId === seededQueue.queueId
+      acknowledge(active)
+      if (!active) return
+      const linked = linkAbortSignals(entryPlayer.queueSignal, session.signal)
       try {
-        if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return
-        if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
-        if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
-        task = (async () => {
-          const result = await prepareWithSource(owner, session, record.query, id, session.signal, sessionFor)
-          if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return undefined
-          if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
-          if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
-          applyHydratedRecord(record, result)
-          const wrapped = wrapAdapter(sourceId, result.adapter, record)
-          record.adapter = wrapped
-          const currentId = entryPlayer.hydrate(seededQueue.queueId, sourceId, result.queue, wrapped, id)
-          return currentId ? wrapped : undefined
-        })()
-        record.inflight = task
-        const hydrated = await task
-        if (hydrated && operation === action && !entryPlayer.pausedIntent && entryPlayer.pauseCount === initialPause && entryPlayer.queue?.queueId === seededQueue.queueId && entryPlayer.queue.current === seededEntryId) {
-          await entryPlayer.select(seededEntryId)
-        }
+        await pendingAdapter.hydrate(linked.signal!)
       } catch (error) {
-        if (operation === action && entryPlayer.queue?.queueId === seededQueue.queueId) {
+        if (operation === action && entryPlayer.canStart(seededQueue.queueId, seededEntryId, selection, initialPause)) {
           entryPlayer.failHydration(seededQueue.queueId, sourceId, seededEntryId, error)
         }
+        return
       } finally {
-        if (task && record.inflight === task) record.inflight = undefined
+        linked.dispose()
+      }
+      if (operation === action && !owner.signal.aborted && !session.signal.aborted && entryPlayer.canStart(seededQueue.queueId, seededEntryId, selection, initialPause)) {
+        await entryPlayer.select(seededEntryId)
       }
     }
     return {position: position(session, model()), play}

@@ -168,6 +168,9 @@ export class PluginSession {
     const handle = this.handle('queueRevision', null)
     return {
       handle,
+      discard: () => {
+        if (this.values.get(handle)?.value === null) this.release(handle)
+      },
       commit: (token: string) => {
         const resource = this.values.get(handle)
         if (!resource || resource.value !== null) return
@@ -297,7 +300,7 @@ export class PluginSession {
     if (!entry) return
     this.values.delete(handle)
     entry.lifetime?.abort()
-    if (entry.name) this.handles.delete(entry.name)
+    if (entry.name && this.handles.get(entry.name) === handle) this.handles.delete(entry.name)
     if (entry.view) this.viewHandles.get(entry.view)?.delete(handle)
     this.accountArtwork(-entry.artworkBytes, entry.view)
     entry.release?.()

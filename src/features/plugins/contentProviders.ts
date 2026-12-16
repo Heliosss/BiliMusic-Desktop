@@ -111,6 +111,7 @@ export function createContentRegistry(send: Dispatch, epoch: () => number) {
   let generation = 0
   function reconcile(extensions: InstalledExtension[]) {
     const remaining = new Set(installed.keys())
+    const ready: ContentSource[] = []
     const account = epoch()
     for (const extension of extensions) {
       const {manifest, digest, grants} = extension
@@ -125,11 +126,20 @@ export function createContentRegistry(send: Dispatch, epoch: () => number) {
       const key = JSON.stringify([plugin, provider.id, digest, account, ++generation])
       const source = makeSource(extension, provider, key, send, () => epoch() === account, account, digest)
       installed.set(plugin, {fingerprint, source})
-      actions.onSourceReady?.(source)
+      ready.push(source)
     }
     for (const id of remaining) {
       installed.get(id)?.source.close()
       installed.delete(id)
+    }
+    // Revocation is authoritative even if one optional recovery callback fails.
+    for (const source of ready) {
+      if (installed.get(source.plugin)?.source !== source) continue
+      try {
+        actions.onSourceReady?.(source)
+      } catch {
+        // Other sources can still recover independently.
+      }
     }
   }
   function forPlugin(owner: string) {

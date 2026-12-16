@@ -24,7 +24,7 @@ type SourceSeed = {removedCounts: Map<string, number>; reversed: boolean}
 type HydrationStep = {kind: 'anchor'; queueEntryId: string} | {kind: 'row'; row: Occurrence}
 type Install = {title?: string; queueSource?: QueueSource; reversed?: boolean; reset?: boolean; shuffle?: ShuffleState}
 type Ports = {
-  read: () => State
+  read: () => State & {status?: string; current?: Track | null}
   commit: (queue: EntryQueue, options: Install) => void
   play: (track: Track, start?: PlaybackStart) => Promise<void>
   waiting: () => void
@@ -63,6 +63,16 @@ export class EntryPlayer {
   }
   get resolving() {
     return !!this.action
+  }
+  get queueSignal() {
+    return this.metadata.signal
+  }
+  get selectionVersion() {
+    return this.intent
+  }
+  canStart(queueId: string, id: string, selection: number, pause: number) {
+    const q = this.queue
+    return this.intent === selection && this.pauseRevision === pause && !this.pausedByUser && q?.queueId === queueId && q.current === id
   }
   get pauseCount() {
     return this.pauseRevision
@@ -373,12 +383,35 @@ export class EntryPlayer {
     this.commit(next)
     return track
   }
-  async select(id: string, {start, ...options}: Install & {start?: PlaybackStart} = {}, automatic = false) {
+  // Loading a directory belongs to the queue, not to a single click. Keep the
+  // previous audio playing until the selected occurrence can actually resolve.
+  async select(id: string, options: Install & {start?: PlaybackStart} = {}, automatic = false) {
     const q = this.queue
     const row = q?.entries.find(r => r.queueEntryId === id && !r.hidden)
     if (!q || !row) return false
     this.notePlayIntent()
     this.stop(id)
+    const source = row.sourceId ? this.sources.get(row.sourceId) : undefined
+    if (row.track || !source?.hydrate) return this.startSelection(q, row, options, automatic)
+    const selection = this.intent
+    const pause = this.pauseRevision
+    const current = () => this.canStart(q.queueId, id, selection, pause)
+    this.commit({...q, current: id})
+    try {
+      if (this.ports.offline()) throw new PluginError('offline', '当前歌曲没有离线资源')
+      await source.hydrate(this.queueSignal)
+    } catch (error) {
+      if (current()) this.failHydration(q.queueId, row.sourceId!, id, error)
+      return false
+    }
+    if (!current() || source.signal.aborted) return false
+    const latest = this.queue
+    const hydrated = latest?.entries.find(r => r.queueEntryId === id && !r.hidden)
+    if (!latest || !hydrated) return false
+    return this.startSelection(latest, hydrated, options, automatic)
+  }
+  private async startSelection(q: EntryQueue, row: Occurrence, {start, ...options}: Install & {start?: PlaybackStart}, automatic: boolean) {
+    const id = row.queueEntryId
     const action = (this.action = new AbortController())
     const selected = {
       ...q,
@@ -531,6 +564,8 @@ export class EntryPlayer {
     const targetRow = latest.entries.find(row => row.queueEntryId === targetEntryId)
     const ownsTarget = latest.current === targetEntryId && !this.pausedByUser && !targetRow?.track
     if (!ownsTarget) return
+    const {current, status} = this.ports.read()
+    if (current && (status === 'playing' || status === 'buffering')) return
     this.stop()
     this.ports.stopped(error)
   }
@@ -581,8 +616,9 @@ export class EntryPlayer {
       if (!next || visited.has(next.id)) break
       visited.add(next.id)
       const expected = this.intent + 1
+      const pause = this.pauseRevision
       if (await this.select(next.id, {shuffle: next.shuffle}, ended)) return
-      if (!ended || expected !== this.intent) return
+      if (!ended || expected !== this.intent || pause !== this.pauseRevision) return
       if (state.repeatMode === 'one') break
     }
     if (this.queue?.queueId === q.queueId) this.ports.stopped(visited.size ? new Error('当前队列没有可播放的歌曲') : undefined)

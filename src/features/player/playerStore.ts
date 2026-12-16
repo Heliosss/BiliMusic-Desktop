@@ -1660,7 +1660,7 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
   },
   paused() {
     controlScope.invalidate()
-    markExplicitPauseNow()
+    playbackHandoff.markExplicitPause(playbackWatermark())
   },
   play: (track, start = {startAt: 0, resumeCheckpoint: false}) => usePlayerStore.getState().play(track, start.resumeCheckpoint ? undefined : start.startAt, false, start.resumeCheckpoint ? start.startAt : undefined, true),
   stopped(error) {
@@ -1829,6 +1829,22 @@ function onNativeState(state: IOSAudioState) {
       return
     if (nativeAutonomousQueue && ['next', 'previous', 'ended'].includes(state.action)) return
     if (state.id && state.id !== usePlayerStore.getState().current?.id) return
+    // Only system controls signal intent. A paused snapshot can also be a
+    // source change, interruption, or our own pause before resolving an entry.
+    if (state.action === 'pause') {
+      if (entryPlayer.resolving) entryPlayer.pause()
+      else {
+        controlScope.invalidate()
+        markExplicitPauseNow()
+        if (playerBefore.status === 'resolving') {
+          ++playRequest
+          loadedTrackId = null
+          initialPositionPending = false
+          usePlayerStore.setState({status: 'paused'})
+        }
+      }
+      return
+    }
     if (state.action === 'favorite') {
       if (state.id) window.dispatchEvent(new CustomEvent('bilimusic-favorite-toggle', {detail: state.id}))
       return

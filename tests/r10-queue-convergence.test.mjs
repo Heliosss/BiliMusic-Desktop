@@ -502,7 +502,7 @@ test('editQueue addList deferred admission returns its revision before extension
   assertClean(harness)
 })
 
-test('clicking a row during deferred hydration hits busy and keeps it pending until hydration resolves', async () => {
+test('a click on the seeded row shares hydration and starts exactly once', async () => {
   const rows = makeRows('click', 6)
   const gate = Promise.withResolvers()
   let browseStarted
@@ -523,13 +523,15 @@ test('clicking a row during deferred hydration hits busy and keeps it pending un
   const selected = rows[4]
   const position = validateProtocolPayload('QueuePosition', await harness.invoke('player.playList', [{snapshot: 'rank', sourceEntryId: selected.sourceEntryId}]))
   await started
-  const clicked = await harness.engine.select(position.current)
-  assert.equal(clicked, false)
+  const clicked = harness.engine.select(position.current)
+  await tick()
   const row = harness.engine.queue.entries.find(item => item.queueEntryId === position.current)
   assert.equal(row.status, 'pending')
   assert.equal(row.status === 'unavailable', false)
-  assert.equal(harness.errors.at(-1)?.code, 'busy')
+  assertClean(harness)
   gate.resolve()
+  assert.equal(await clicked, true)
+  assert.equal(harness.simulator.calls.filter(call => call.method === 'resolve').length, 1)
   await until(() => harness.played.length === 1, 'post-hydration playback')
   assert.equal(harness.engine.queue.queueId, position.queueId)
   assert.equal(harness.engine.queue.current, position.current)
@@ -1328,10 +1330,11 @@ test('background addList timeout keeps playback and rejects the failed revision'
   await playFromHarness(harness, songs[0])
   await until(() => store.getState().status === 'playing', 'initial edit-error playback', 1500)
   const {revision} = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  const before = harness.session.values.size
   const failed = await harness.invoke('player.editQueue', [{revision, edit: {kind: 'addList', snapshot: 'extra', where: 'last'}}])
   await started.promise
   gate.resolve()
-  await new Promise(resolve => setTimeout(resolve, 60))
+  await until(() => harness.session.values.size === before, 'discard failed reservation')
   assert.equal(store.getState().status, 'playing')
   assert.equal(store.getState().current?.id, expectedTrackId(songs[0]))
   await assert.rejects(harness.invoke('player.editQueue', [{revision: failed, edit: {kind: 'addList', snapshot: 'extra', where: 'last'}}]), {code: 'conflict'})
@@ -1673,3 +1676,208 @@ for (const cause of ['reverse', 'cancel']) {
     assertClean(h)
   })
 }
+
+async function playOldTrack(h) {
+  const old = storeTrack('old', 1)
+  await h.store.getState().playFromList([old], old.id, {kind: 'playlist', title: 'Old'})
+  return h.audio.at(-1)
+}
+
+for (const mode of ['another row', 'latest click', 'pause']) {
+  test('real store, indexed hydration: ' + mode, async () => {
+    const rows = makeRows('click', 210)
+    const started = Promise.withResolvers(),
+      gate = Promise.withResolvers()
+    const h = createRealHarness({
+      rows,
+      providerOptions: {
+        indexed: true,
+        pageSize: 5,
+        hooks: {
+          onBrowse: async input => {
+            if (input.orderOffset !== undefined) {
+              started.resolve()
+              await gate.promise
+            }
+          }
+        }
+      }
+    })
+    await warmDirectory(h)
+    const audio = await playOldTrack(h)
+    await playFromHarness(h, rows[0])
+    await started.promise
+    assert.equal(h.engine.queue.entries.length, 5)
+    const click = index => h.engine.select(h.engine.queue.entries[index].queueEntryId)
+    const first = click(1)
+    const second = mode === 'latest click' ? click(3) : undefined
+    await tick()
+    assert.equal(h.store.getState().status, 'playing')
+    assert.equal(h.store.getState().current.id, 'old')
+    assert.equal(audio.paused, false)
+    if (mode === 'pause') await h.store.getState().toggle()
+    gate.resolve()
+    assert.equal(await first, mode === 'another row')
+    if (second) assert.equal(await second, true)
+    await tick()
+    assert.equal(h.engine.queue.entries.length, 210)
+    const selected = rows[second ? 3 : 1]
+    assert.equal(h.store.getState().current.id, mode === 'pause' ? 'old' : expectedTrackId(selected))
+    assert.equal(h.store.getState().status, mode === 'pause' ? 'paused' : 'playing')
+    assert.equal(
+      h.audio.reduce((total, item) => total + item.plays, 0),
+      mode === 'pause' ? 1 : 2
+    )
+    assertClean(h)
+  })
+}
+
+for (const rpc of [true, false]) {
+  test('pause while hashing warm directory cancels ' + (rpc ? 'RPC' : 'direct') + ' admission', async t => {
+    const rows = makeRows('warm', 5)
+    const h = createRealHarness({rows})
+    const shown = await warmDirectory(h)
+    const audio = await playOldTrack(h)
+    const started = Promise.withResolvers(),
+      gate = Promise.withResolvers()
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    t.mock.method(crypto.subtle, 'digest', async (...args) => {
+      started.resolve()
+      await gate.promise
+      return digest(...args)
+    })
+    const play = () => (rpc ? playFromHarness(h, rows[0]) : h.registry.actions.play(h.session, shown, rows[0].sourceEntryId, 'Rank'))
+    const pending = play()
+    await started.promise
+    await h.store.getState().toggle()
+    gate.resolve()
+    await assert.rejects(pending, {code: 'cancelled'})
+    assert.equal(h.store.getState().status, 'paused')
+    assert.equal(h.store.getState().current.id, 'old')
+    assert.equal(audio.paused, true)
+    assert.equal(h.engine.pausedIntent, true)
+    await play()
+    await until(() => h.store.getState().current?.id === expectedTrackId(rows[0]))
+  })
+}
+
+test('a cold browse timeout leaves audible playback intact and allows explicit retry', async () => {
+  const rows = makeRows('retry', 5)
+  let attempts = 0
+  const h = createRealHarness({
+    rows,
+    providerOptions: {
+      hooks: {
+        onBrowse: () => {
+          if (++attempts === 1) throw Object.assign(new Error('failed'), {code: 'timeout'})
+        }
+      }
+    }
+  })
+  const audio = await playOldTrack(h)
+  const failed = Promise.withResolvers()
+  const original = h.engine.failHydration.bind(h.engine)
+  h.engine.failHydration = (...args) => {
+    original(...args)
+    failed.resolve(args.at(-1))
+  }
+  const position = await playFromHarness(h, rows[0])
+  assert.equal((await failed.promise).code, 'timeout')
+  assert.equal(h.store.getState().status, 'playing')
+  assert.equal(h.store.getState().current.id, 'old')
+  assert.equal(audio.paused, false)
+  assert.equal(await h.engine.select(position.current), true)
+  assert.equal(h.store.getState().current.id, expectedTrackId(rows[0]))
+})
+
+test('all removals precede source recovery and callbacks fail independently', () => {
+  const h = createHarness({rows: makeRows('src', 5)})
+  const old = h.registry.forPlugin(h.extension.manifest.id)
+  const notifications = []
+  h.registry.actions.onSourceReady = source => {
+    notifications.push([source.plugin, old.signal.aborted])
+    if (notifications.length === 1) throw new Error('recovery failed')
+  }
+  h.registry.reconcile(['acme.second', 'acme.third'].map(id => extensionFor({id})))
+  assert.deepEqual(notifications, [
+    ['acme.second', true],
+    ['acme.third', true]
+  ])
+})
+
+test('cancelled addList reservations release resources without making old handles valid', async () => {
+  const h = createHarness({directories: {songs: makeRows('song', 3), extra: makeRows('extra', 2, 100)}})
+  await warmDirectory(h, 'songs')
+  await playFromHarness(h, h.rows[0], 'songs')
+  await until(() => h.played.length === 1)
+  const {revision} = await h.invoke('player.getQueueEntries', [])
+  const before = h.session.values.size
+  const edit = {kind: 'addList', snapshot: 'extra', where: 'last'}
+  for (let i = 0; i < 12; i++) {
+    const staged = stagedRpc(h, 'player.editQueue', {revision, edit})
+    const cancelled = await staged.result
+    staged.cancel()
+    await tick()
+    await assert.rejects(h.invoke('player.editQueue', [{revision: cancelled, edit}]), {code: 'conflict'})
+  }
+  assert.equal(h.session.values.size, before)
+})
+
+test('host extension_complete rejection releases play admission and pending edits before retry', async t => {
+  const h = createHarness({directories: {songs: makeRows('song', 3), extra: makeRows('extra', 2, 100)}})
+  const listeners = new Map()
+  let reply,
+    rejectResult,
+    serial = 0
+  const invoke = async (name, args) => {
+    if (name === 'extension_active') return []
+    if (name === 'extension_stop_all') return
+    assert.equal(name, 'extension_complete')
+    if (args.error) reply.reject(args.error)
+    else if (rejectResult) throw Object.assign(new Error('IPC disconnected'), {code: 'disconnected'})
+    else reply.resolve(args.result)
+  }
+  const {installTestHost} = await import('./fixtures/plugin-request-host.mjs')
+  await installTestHost(t, {invoke, listeners, handlers: h.handlers})
+  const call = (method, args, fail = false) => {
+    reply = Promise.withResolvers()
+    rejectResult = fail
+    const {manifest, grants} = h.extension
+    listeners.get('bilimusic-extension-request')({payload: {request: String(++serial), instance: 'test-host', method, args, manifest: {...manifest, permissions: grants}, grants, context: {userInitiated: true}}})
+    return reply.promise
+  }
+  const play = [{snapshot: 'songs', sourceEntryId: h.rows[0].sourceEntryId}]
+  await assert.rejects(call('player.playList', play, true), {code: 'disconnected'})
+  const abandoned = h.engine.queue.queueId
+  assert.equal(h.simulator.calls.length, 0)
+  const accepted = await call('player.playList', play)
+  assert.notEqual(accepted.queueId, abandoned)
+  await until(() => h.played.length === 1)
+  const {revision} = await call('player.getQueueEntries', [])
+  const append = [{revision, edit: {kind: 'addList', snapshot: 'extra', where: 'last'}}]
+  await assert.rejects(call('player.editQueue', append, true), {code: 'disconnected'})
+  assert.equal(h.engine.queue.entries.length, 3)
+  await call('player.editQueue', append)
+  await until(() => h.engine.queue.entries.length === 5)
+  assert.equal(h.played.length, 1)
+  assertClean(h)
+})
+
+test('a click before the first RPC reply waits for acknowledgement and cannot double-start', async () => {
+  const rows = makeRows('early', 4)
+  const h = createHarness({rows})
+  const rpc = stagedRpc(h, 'player.playList', {snapshot: 'rank', sourceEntryId: rows[1].sourceEntryId})
+  const position = await rpc.result
+  const clicked = h.engine.select(position.current)
+  await tick()
+  assert.deepEqual(h.simulator.calls, [])
+  rpc.complete()
+  assert.equal(await clicked, true)
+  await tick()
+  assert.deepEqual(h.playedIds, [expectedTrackId(rows[1])])
+  assert.deepEqual(
+    h.simulator.calls.map(call => call.method),
+    ['browse', 'resolve']
+  )
+  assertClean(h)
+})

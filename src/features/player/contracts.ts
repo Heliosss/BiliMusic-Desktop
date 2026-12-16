@@ -33,7 +33,7 @@ export type NativeAudioState = {
   error?: string
   errorCode?: string
   initialErrorCode?: string
-  action?: 'next' | 'previous' | 'ended' | 'resume' | 'favorite' | 'cyclemode'
+  action?: 'next' | 'previous' | 'ended' | 'pause' | 'resume' | 'favorite' | 'cyclemode'
 }
 
 export type PlayerSnapshot = NativeAudioState & {engineInstanceId: string; sessionId: string; sourceRevision: number; sequence: number; capabilities: NativeCapabilities}
