@@ -323,3 +323,48 @@ test('iOS quality handoff keeps the original Now Playing session and both of its
   assert.doesNotMatch(transport + session, /\.(?:removePlayer|addPlayer)\(/)
   assert.match(transport, /candidate\.status == \.readyToPlay, candidate\.rate == 0/)
 })
+
+for (const phase of ['hydrate', 'resolve']) {
+  test('mobile system pause supersedes ' + phase + ' without treating ordinary snapshots as commands', async () => {
+    const {usePlayerStore: s, entryPlayer: engine} = setup()
+    await s.getState().playFromList([track('1')], '1')
+    const sample = {id: '1', engineInstanceId: 'phone', sessionId: 'one', sourceRevision: 1, sequence: 1, status: 'playing', position: 12, duration: 120, stopped: false}
+    iosTest.event(sample)
+    const gate = Promise.withResolvers(),
+      started = Promise.withResolvers()
+    const origin = {plugin: 'test.list', digest: 'a'.repeat(64)}
+    const content = {sourceEntryId: 'song', title: 'Test', playback: {kind: 'resolve', resolver: 'find'}}
+    const row = {sourceEntryId: 'song', queueEntryId: 'q/1', sourceId: 'list', bindingVersion: 0, status: 'pending', content}
+    const before = engine.pauseCount
+    const wait = async () => {
+      started.resolve()
+      await gate.promise
+    }
+    engine.install({queueId: 'q', revision: 1, current: 'q/1', sources: {list: origin}, entries: [row]}, 'test', 'list', {
+      origin,
+      signal: new AbortController().signal,
+      hydrate: phase === 'hydrate' ? wait : undefined,
+      resolve: async () => {
+        await wait()
+        return track('2')
+      }
+    })
+    const result = engine.select(row.queueEntryId)
+    await started.promise
+    iosTest.event({...sample, status: 'paused', sequence: 2})
+    iosTest.event({...sample, sessionId: 'retired', action: 'pause', sequence: 3})
+    assert.equal(engine.pauseCount, before)
+    assert.equal(engine.resolving, phase === 'resolve')
+    const pause = {...sample, action: 'pause', sequence: 4}
+    iosTest.event(pause)
+    iosTest.event(pause)
+    iosTest.event({...sample, status: 'paused', sequence: 5})
+    assert.equal(engine.pauseCount, before + 1)
+    assert.equal(engine.resolving, false)
+    gate.resolve()
+    assert.equal(await result, false)
+    assert.equal(s.getState().status, 'paused')
+    assert.equal(iosTest.plays.length, 1)
+    assert.equal(engine.queue.entries[0].status, 'pending')
+  })
+}

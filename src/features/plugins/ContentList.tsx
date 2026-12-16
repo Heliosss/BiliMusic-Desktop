@@ -8,6 +8,7 @@ import {artworkQueue} from '../../shared/artworkQueue'
 import {ChevronDown, ChevronRight, ListVideo, Music2, Check} from '../../shared/icons'
 import {ReplacementDialog, ReplacementSearch, type VideoPickerProps} from '../library/ReplacementDialog'
 import type {Snapshot} from './content'
+import {linkAbortSignals} from './callContext'
 import type {StandardPage} from './standardPages'
 import {ContentDetails} from './ContentDetails'
 import css from './standard.module.css'
@@ -43,13 +44,25 @@ function useDirectory({model, page, id}: Props) {
   const state = useSyncExternalStore(directory.subscribe, () => directory.current)
   const [error, setError] = useState(false)
   const inFlight = useRef(false)
+  const pageAbortRef = useRef<{controller: AbortController; signal: AbortSignal; dispose: () => void} | undefined>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    const linked = linkAbortSignals(page.signal, controller.signal)
+    pageAbortRef.current = {controller, signal: linked.signal ?? controller.signal, dispose: linked.dispose}
+    return () => {
+      pageAbortRef.current = undefined
+      controller.abort()
+      linked.dispose()
+    }
+  }, [page])
   const load = useCallback(
     async (more?: Snapshot) => {
       if (inFlight.current) return
       inFlight.current = true
       try {
-        if (more) await directory.more(more)
-        else await directory.ensure()
+        const signal = pageAbortRef.current?.signal
+        if (more) await directory.more(more, {signal})
+        else await directory.ensure({signal})
         page.check()
         setError(false)
       } catch {

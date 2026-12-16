@@ -40,10 +40,10 @@ test('notification and headset action-only events survive newer state revisions 
   const h = await setup()
   const sample = {id: 'a', revision: 50, sequence: 8, status: 'playing', position: 12}
   h.receive(sample)
-  for (const action of ['next', 'previous', 'ended', 'resume']) h.receive({action})
+  for (const action of ['next', 'previous', 'ended', 'pause', 'resume']) h.receive({action})
   assert.deepEqual(
     h.events.slice(1).map(s => s.action),
-    ['next', 'previous', 'ended', 'resume']
+    ['next', 'previous', 'ended', 'pause', 'resume']
   )
   globalThis.mediaIPC = async () => ({id: 'old', revision: 49, status: 'paused', position: 0})
   const snapshot = await h.audio.snapshot()

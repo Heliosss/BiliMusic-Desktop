@@ -177,7 +177,13 @@ function checkpointSelection(rows: Occurrence[], checkpoint: PlaybackCheckpoint,
 function trackSelection(rows: Occurrence[], target: Extract<ListSelectionTarget, {kind: 'track'}>, input: ListPlaybackInput): SelectionResult | null {
   const index = target.occurrenceIndex ?? 0
   const direct = rows.filter(row => row.track?.id === target.trackId)[index]
-  if (direct) return simpleSelection(direct, input)
+  if (direct) {
+    const selected = simpleSelection(direct, input)
+    if (selected) return selected
+    const next = nextSelectableRow(rows, rows.indexOf(direct), row => rowSelectable(row, input.localParts))
+    const fallback = simpleSelection(next, input)
+    return fallback && {...fallback, startAt: 0, resumeCheckpoint: false}
+  }
   const localParts = input.localParts
   if (!localParts) return null
   const partMatch = rows.filter(row => row.track && rowSelectable(row, localParts) && localParts(row.track).some(part => part.id === target.trackId))[index]

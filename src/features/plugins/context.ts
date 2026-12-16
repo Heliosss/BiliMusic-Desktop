@@ -9,7 +9,7 @@ import type {PluginPlatform} from '../../services/pluginRegistry'
 import type {IconReference, IconDeclaration, ViewDeclaration, PluginConfiguration, PluginManifest as SdkManifest, ProviderDeclaration} from '../../../packages/plugin-sdk/sdk.mjs'
 
 export type Data = Record<string, unknown>
-export type Call = {request: string; plugin: string; version: string; instance: string; method: string; args: unknown[]; context: Data; manifest: PluginManifest; grants: Grant[]; signal: AbortSignal}
+export type Call = {request: string; plugin: string; version: string; instance: string; method: string; args: unknown[]; context: Data; manifest: PluginManifest; grants: Grant[]; signal: AbortSignal; afterComplete?: (task: () => void) => void}
 export type PluginManifest = Pick<SdkManifest, 'minWebView'> & {
   id: string
   version: string
@@ -162,6 +162,25 @@ export class PluginSession {
     return this.store(kind, value, key, undefined, release)
   }
 
+  // The opaque handle is returned before the edit can call back into the
+  // plugin. Only a successful commit makes it a readable queue version.
+  reserveQueueRevision() {
+    const handle = this.handle('queueRevision', null)
+    return {
+      handle,
+      discard: () => {
+        if (this.values.get(handle)?.value === null) this.release(handle)
+      },
+      commit: (token: string) => {
+        const resource = this.values.get(handle)
+        if (!resource || resource.value !== null) return
+        resource.value = token
+        resource.name = 'queueRevision:' + token
+        this.handles.set(resource.name, handle)
+      }
+    }
+  }
+
   private store(kind: string, value: unknown, key?: string, view?: string, release?: () => void) {
     this.check()
     const name = key ? `${kind}:${key}` : undefined
@@ -281,7 +300,7 @@ export class PluginSession {
     if (!entry) return
     this.values.delete(handle)
     entry.lifetime?.abort()
-    if (entry.name) this.handles.delete(entry.name)
+    if (entry.name && this.handles.get(entry.name) === handle) this.handles.delete(entry.name)
     if (entry.view) this.viewHandles.get(entry.view)?.delete(handle)
     this.accountArtwork(-entry.artworkBytes, entry.view)
     entry.release?.()
