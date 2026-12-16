@@ -14,7 +14,7 @@ export type QueueSourceAdapter = {
   signal: AbortSignal
   origin: QueueOrigin
   resolutionOwner?: 'builtin' | 'plugin'
-  hydrate?: (signal: AbortSignal) => Promise<void>
+  hydrate?: (signal: AbortSignal, explicitSelection?: boolean) => Promise<void>
   details: (ids: string[], signal: AbortSignal) => Promise<ContentEntry[]>
   resolve: (item: ContentEntry, signal: AbortSignal) => Promise<Track | undefined>
   more?: (signal: AbortSignal) => Promise<Occurrence[]>
@@ -399,7 +399,7 @@ export class EntryPlayer {
     this.commit({...q, current: id})
     try {
       if (this.ports.offline()) throw new PluginError('offline', '当前歌曲没有离线资源')
-      await source.hydrate(this.queueSignal)
+      await source.hydrate(this.queueSignal, !automatic)
     } catch (error) {
       if (current()) this.failHydration(q.queueId, row.sourceId!, id, error)
       return false

@@ -179,7 +179,7 @@ async function prepareWithSource(source: ContentSource, session: PluginSession |
   }
   return {...result, query: directory.query, accountSession: source.accountSession, choices, loaded}
 }
-function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?: SessionResolver, ready?: Promise<boolean>) {
+function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?: SessionResolver, admission?: {ready: Promise<boolean>; signal: AbortSignal}) {
   // One task per authorized adapter. A regrant never joins the revoked generation.
   let inflight: Promise<QueueSourceAdapter> | undefined
   const origin: QueueOrigin = {
@@ -190,15 +190,16 @@ function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, 
     orderDigest: record.orderDigest,
     continuous: record.continuous
   }
-  async function ensureHydrated(cancel: AbortSignal): Promise<QueueSourceAdapter> {
+  async function ensureHydrated(cancel: AbortSignal, explicitSelection = false): Promise<QueueSourceAdapter> {
+    // A cancelled RPC must not poison the row for a later user selection.
+    // Wait outside the shared task so a new click cannot join a rejected wait.
+    if (admission && !(explicitSelection && admission.signal.aborted) && !(await admission.ready)) failure('cancelled', '播放请求已取消')
     if (cancel.aborted) throw new PluginError('cancelled', '操作已取消')
     if (source.signal.aborted) throw new PluginError('permission_denied', '内容来源授权已暂停或撤销')
     if (record.hydrated && record.adapter) return record.adapter
     if (inflight) return inflight
     if (record.accountSession !== source.accountSession) throw new PluginError('stale_context', '列表已更新')
     const task = (async () => {
-      // A click can arrive before the originating RPC has handed back its worker slot.
-      if (ready && !(await ready)) throw new PluginError('cancelled', '播放请求已取消')
       if (cancel.aborted || source.signal.aborted || entryPlayer.queue?.queueId !== record.queueId) failure('cancelled', '操作已取消')
       const result = await prepareWithSource(source, record.session, record.query, record.selectedSourceEntryId, cancel, sessionFor)
       if (cancel.aborted) throw new PluginError('cancelled', '操作已取消')
@@ -221,8 +222,8 @@ function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, 
     signal: source.signal,
     origin,
     resolutionOwner: 'plugin',
-    hydrate: async cancel => {
-      await ensureHydrated(cancel)
+    hydrate: async (cancel, explicitSelection = false) => {
+      await ensureHydrated(cancel, explicitSelection)
     },
     details: async (ids, cancel) => {
       const hydrated = await ensureHydrated(cancel)
@@ -697,7 +698,7 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     const ready = new Promise<boolean>(resolve => {
       acknowledge = resolve
     })
-    const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor, ready)
+    const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor, {ready, signal})
     if (!admitQueue(seededQueue, title, sourceId, pendingAdapter)) failure('cancelled', '当前无法开始播放')
     storeRecovery(record)
     const cancel = () => acknowledge(false)

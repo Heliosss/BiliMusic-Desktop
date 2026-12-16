@@ -1881,3 +1881,50 @@ test('a click before the first RPC reply waits for acknowledgement and cannot do
   )
   assertClean(h)
 })
+
+for (const old of [false, true]) {
+  test('explicit selection recovers a cancelled cold queue ' + (old ? 'while playing' : 'from idle'), async () => {
+    const rows = makeRows('cancel', 4)
+    const h = createRealHarness({rows})
+    if (old) await playOldTrack(h)
+    const rpc = stagedRpc(h, 'player.playList', {snapshot: 'rank', sourceEntryId: rows[1].sourceEntryId})
+    const position = await rpc.result
+    rpc.cancel()
+    rpc.complete()
+    await tick()
+    assert.deepEqual(h.simulator.calls, [])
+    assert.equal(await h.engine.select(position.current), true)
+    assert.equal(h.engine.queue.queueId, position.queueId)
+    assert.equal(h.engine.queue.entries.length, rows.length)
+    assert.equal(h.store.getState().current.id, expectedTrackId(rows[1]))
+    assert.equal(h.store.getState().status, 'playing')
+    assert.equal(
+      h.audio.reduce((n, a) => n + a.plays, 0),
+      old ? 2 : 1
+    )
+    assertClean(h)
+  })
+}
+
+test('a fresh click does not join a cancelled pre-ack click or bypass source revocation', async () => {
+  const rows = makeRows('retry', 4)
+  const h = createHarness({rows})
+  const start = () => stagedRpc(h, 'player.playList', {snapshot: 'rank', sourceEntryId: rows[0].sourceEntryId})
+  const rpc = start()
+  const position = await rpc.result
+  const early = h.engine.select(position.current)
+  rpc.cancel()
+  const retry = h.engine.select(position.current)
+  assert.equal(await early, false)
+  assert.equal(await retry, true)
+  assert.deepEqual(h.playedIds, [expectedTrackId(rows[0])])
+  assertClean(h)
+  const other = createHarness({rows})
+  const cancelled = stagedRpc(other, 'player.playList', {snapshot: 'rank', sourceEntryId: rows[0].sourceEntryId})
+  const seed = await cancelled.result
+  cancelled.cancel()
+  other.registry.reconcile([])
+  assert.equal(await other.engine.select(seed.current), false)
+  assert.deepEqual(other.simulator.calls, [])
+  assert.deepEqual(other.playedIds, [])
+})
