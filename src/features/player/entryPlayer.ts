@@ -51,12 +51,16 @@ export class EntryPlayer {
   private readonly order = new OrderWindow()
   private readonly matches = new Matches()
   private intent = 0
+  private pauseRevision = 0
   constructor(private ports: Ports) {}
   get queue() {
     return this.ports.read().occurrences
   }
   get resolving() {
     return !!this.action
+  }
+  get pauseCount() {
+    return this.pauseRevision
   }
   stop(keep?: string) {
     ++this.intent
@@ -68,6 +72,7 @@ export class EntryPlayer {
     this.action = undefined
   }
   pause() {
+    ++this.pauseRevision
     this.stop()
     this.ports.paused?.()
     const q = this.queue
@@ -343,39 +348,50 @@ export class EntryPlayer {
       if (this.action === action) this.action = undefined
     }
   }
-  hydrate(queueId: string, sourceId: string, nextQueue: EntryQueue, adapter: QueueSourceAdapter, selectedSourceEntryId: string): string | undefined {
-    const active = this.queue
-    if (!active || active.queueId !== queueId) return undefined
-    const activeCurrent = active.current ? active.entries.find(row => row.queueEntryId === active.current) : undefined
+  private mergeHydratedRows(active: EntryQueue, sourceId: string, nextEntries: readonly Occurrence[]) {
     const remaining = new Map<string, Occurrence[]>()
     for (const row of active.entries) {
+      if (row.sourceId !== sourceId) continue
       const list = remaining.get(row.sourceEntryId) ?? []
       list.push(row)
       remaining.set(row.sourceEntryId, list)
     }
-    const entries = nextQueue.entries.map(row => {
+    return nextEntries.map(row => {
       const prior = remaining.get(row.sourceEntryId)?.shift()
       let merged: Occurrence = {...row, sourceId}
-      if (prior) {
-        merged = {...merged, queueEntryId: prior.queueEntryId}
-        if (prior.track) merged = {...merged, track: prior.track, status: 'ready', bindingVersion: prior.bindingVersion}
-        if (prior.manual) merged = {...merged, manual: true}
-        if (prior.hidden) merged = {...merged, hidden: true}
-        if (prior.sourceHidden) merged = {...merged, sourceHidden: true}
-        if (merged.content === undefined && prior.content) merged = {...merged, content: prior.content}
-      }
+      if (!prior) return merged
+      merged = {...merged, queueEntryId: prior.queueEntryId}
+      if (prior.track) merged = {...merged, track: prior.track, status: 'ready', bindingVersion: prior.bindingVersion}
+      if (prior.manual) merged = {...merged, manual: true}
+      if (prior.hidden) merged = {...merged, hidden: true}
+      if (prior.sourceHidden) merged = {...merged, sourceHidden: true}
+      if (merged.content === undefined && prior.content) merged = {...merged, content: prior.content}
       return merged
     })
-    let preservedCurrent: string | undefined
-    const hydratedCurrent = activeCurrent && entries.find(row => row.queueEntryId === activeCurrent.queueEntryId)
-    if (hydratedCurrent) preservedCurrent = hydratedCurrent.queueEntryId
-    else {
-      const selected = entries.find(row => row.sourceEntryId === selectedSourceEntryId)
-      if (selected) {
-        if (activeCurrent && activeCurrent.sourceEntryId === selectedSourceEntryId) selected.queueEntryId = activeCurrent.queueEntryId
-        preservedCurrent = selected.queueEntryId
-      }
+  }
+  private resolveHydratedCurrent(activeCurrent: Occurrence | undefined, sourceId: string, hydratedSourceRows: Occurrence[], entries: Occurrence[], selectedSourceEntryId?: string) {
+    if (activeCurrent && activeCurrent.sourceId !== sourceId) return activeCurrent.queueEntryId
+    const hydratedCurrent = activeCurrent && hydratedSourceRows.find(row => row.queueEntryId === activeCurrent.queueEntryId)
+    if (hydratedCurrent) return hydratedCurrent.queueEntryId
+    const selected = selectedSourceEntryId ? hydratedSourceRows.find(row => row.sourceEntryId === selectedSourceEntryId) : undefined
+    if (selected) {
+      if (activeCurrent && activeCurrent.sourceEntryId === selectedSourceEntryId) selected.queueEntryId = activeCurrent.queueEntryId
+      return selected.queueEntryId
     }
+    if (activeCurrent && entries.some(row => row.queueEntryId === activeCurrent.queueEntryId)) return activeCurrent.queueEntryId
+    return undefined
+  }
+  hydrate(queueId: string, sourceId: string, nextQueue: EntryQueue, adapter: QueueSourceAdapter, selectedSourceEntryId?: string): string | undefined {
+    const active = this.queue
+    if (!active || active.queueId !== queueId || !Object.prototype.hasOwnProperty.call(active.sources, sourceId)) return undefined
+    const firstIdx = active.entries.findIndex(row => row.sourceId === sourceId)
+    if (firstIdx < 0) return undefined
+    const activeCurrent = active.current ? active.entries.find(row => row.queueEntryId === active.current) : undefined
+    const hydratedSourceRows = this.mergeHydratedRows(active, sourceId, nextQueue.entries)
+    const before = active.entries.slice(0, firstIdx)
+    const rest = active.entries.slice(firstIdx).filter(row => row.sourceId !== sourceId)
+    const entries = [...before, ...hydratedSourceRows, ...rest]
+    const preservedCurrent = this.resolveHydratedCurrent(activeCurrent, sourceId, hydratedSourceRows, entries, selectedSourceEntryId)
     const entryIds = new Set(entries.map(row => row.queueEntryId))
     const requested = active.requested?.filter(id => entryIds.has(id))
     this.sources.set(sourceId, adapter)
@@ -389,6 +405,9 @@ export class EntryPlayer {
       revision: active.revision + 1
     })
     return preservedCurrent
+  }
+  reportFailure(queueId: string, error: unknown): void {
+    if (this.queue?.queueId === queueId) this.ports.stopped(error)
   }
   failHydration(queueId: string, error: unknown): void {
     if (this.queue?.queueId !== queueId) return
@@ -416,7 +435,8 @@ export class EntryPlayer {
     const extra = await source.more(this.metadata.signal)
     const active = this.queue
     if (!id || !active?.sources[id] || active.queueId !== q.queueId || !extra.length || source.signal.aborted) return
-    this.change({kind: 'insert', where: 'last', rows: extra, sources: {[id]: source.origin}})
+    const rows = extra.map(row => (row.sourceId === id ? row : {...row, sourceId: id}))
+    this.change({kind: 'insert', where: 'last', rows, sources: {[id]: source.origin}})
   }
   private async extendTail(q: EntryQueue) {
     if (q.current !== q.entries.at(-1)?.queueEntryId || this.ports.read().repeatMode === 'one') return true
