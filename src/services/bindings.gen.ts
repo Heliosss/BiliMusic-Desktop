@@ -1196,6 +1196,8 @@ export type DispatchCallContext_Deserialize = {
 	traceId?: string | null,
 	callerInstance?: string | null,
 	authVersion?: string | null,
+	expectedInstance?: string | null,
+	registrationId?: string | null,
 };
 
 export type DispatchCallContext_Serialize = {
@@ -1205,6 +1207,8 @@ export type DispatchCallContext_Serialize = {
 	traceId: string | null,
 	callerInstance: string | null,
 	authVersion: string | null,
+	expectedInstance: string | null,
+	registrationId: string | null,
 };
 
 export type Domain = "library" | "statistics";

@@ -19,6 +19,7 @@ import {musicHandlers, playerSnapshot, trackInfo, type Handler} from './music'
 import {downloadInfo, libraryHandlers} from './library'
 import {audioCaptureAvailable, disconnectedAccountView, ioHandlers} from './io'
 import {appearance, createApplicationHandlers, disposeHostedState, reconcileScheduledTasks, suspendScheduledTasks} from './workspace'
+import {declaredProviderRecords, invalidateDeclaredPlugin, invalidateProviderScope, providerScope} from './providerGenerations'
 import {notificationHandlers} from './notifications'
 import {requestSystemNotificationPermission, systemNotificationPermission} from '../../services/systemNotifications'
 import {checkCall, failure, PluginCallError, PluginSession, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest} from './context'
@@ -101,7 +102,7 @@ function dispose(instance: string) {
   useDesktopExtensions.setState(state => ({slots: Object.fromEntries(Object.entries(state.slots).filter(([key]) => !key.startsWith(`${session.manifest.id}:`)))}))
 }
 
-const platformHandlers: Record<string, Handler> = {
+export const platformHandlers: Record<string, Handler> = {
   async 'host.getInfo'(session, call) {
     const snapshot = usePluginStore.getState().snapshot ?? (await readPluginSnapshot())
     session.check()
@@ -203,7 +204,8 @@ const ports = {
   run: invokeExtension,
   contentProviders,
   installed: () => useDesktopExtensions.getState().extensions,
-  isInstalled: (id: string) => useDesktopExtensions.getState().extensions.some(item => item.manifest.id === id)
+  isInstalled: (id: string) => useDesktopExtensions.getState().extensions.some(item => item.manifest.id === id),
+  sessionInstance: (plugin: string) => [...sessions.values()].find(item => item.manifest.id === plugin && !item.signal.aborted)?.instance
 }
 type StorageChange = 'write' | 'delete' | 'quota' | 'cleanup' | 'gc' | 'migration'
 type StorageBatch = {next?: StorageChange}
@@ -390,6 +392,7 @@ export function installExtensionHost() {
   let snapshot = 0
   let recoverySnapshot = 0
   let accountChanging = false
+  let installedSnapshot = new Map<string, string>()
   const taskPorts: Parameters<typeof reconcileScheduledTasks>[1] = {
     run: ports.run,
     changed(plugin, event, taskAccount) {
@@ -401,6 +404,11 @@ export function installExtensionHost() {
   const refresh = () => {
     const current = ++snapshot
     const pluginSnapshot = usePluginStore.getState().snapshot
+    const nextInstalled = new Map((pluginSnapshot?.installed ?? []).map(row => [row.package.id, JSON.stringify([row.enabled, row.revoked, row.compatible, row.trusted, row.package.version, row.authorityIssue ?? null, row.grants ?? null])]))
+    for (const id of installedSnapshot.keys()) {
+      if (nextInstalled.get(id) !== installedSnapshot.get(id)) invalidateDeclaredPlugin(providerScope(ports), id)
+    }
+    installedSnapshot = nextInstalled
     const selection = pluginSnapshot?.selectedIconTheme
     const selected = selection && pluginSnapshot.installed.find(row => row.package.id === selection.plugin)
     icons.refresh(selection && selected && isPluginActive(selected) && selected.manifest?.contributes?.iconThemes?.some(theme => theme.id === selection.id) ? {...selection, version: selected.package.version} : undefined)
@@ -410,6 +418,8 @@ export function installExtensionHost() {
         const previous = useDesktopExtensions.getState().extensions
         if (!accountChanging) contentProviders.reconcile(extensions)
         useDesktopExtensions.setState({extensions})
+        if (accountChanging) invalidateProviderScope(providerScope(ports))
+        else declaredProviderRecords(providerScope(ports), extensions)
         appearanceReady = true
         themes.refresh()
         if (!accountChanging) reconcileScheduledTasks(extensions, taskPorts)
@@ -520,6 +530,7 @@ export function installExtensionHost() {
     suspendScheduledTasks()
     for (const pending of inFlight.values()) pending.controller.abort()
     for (const id of sessions.keys()) stopInstance(id)
+    invalidateProviderScope(providerScope(ports))
     cancelled.clear()
     void invoke('extension_stop_all', {reason}).catch(() => undefined)
   }
@@ -553,6 +564,7 @@ export function installExtensionHost() {
   document.addEventListener('visibilitychange', visibility)
   const refreshSafeMode = () => {
     contentProviders.clear()
+    invalidateProviderScope(providerScope(ports))
     icons.refresh()
     refresh()
   }

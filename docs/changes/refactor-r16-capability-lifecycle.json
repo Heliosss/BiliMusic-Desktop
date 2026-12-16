@@ -2,5 +2,5 @@
   "kind": "internal",
   "platforms": ["all"],
   "summary": "统一插件能力选择、授权隔离与执行时效校验，并清零全部 6 条插件状态直写架构例外。",
-  "detail": "新增 src/features/plugins/capabilitySelection.ts 区分能力可用、已授权与执行时仍有效三态，确保提供者选择优先用户选择再按默认值且与注册顺序无关；加固 workspace.ts 中 extensions.list 稳定排序与 extensions.call 升级/撤权/重注册后置校验；在 pluginRegistry.ts 暴露 clearError、reportError 与 applyRecoveredSnapshot 用例方法，移除 host.ts、ExtensionsSettings.tsx 与 PluginInstallPlan.tsx 的 6 处跨模块直写。"
+  "detail": "新增 src/features/plugins/capabilitySelection.ts 区分能力可用、已授权与执行时仍有效三态，确保提供者选择优先用户选择再按默认值且与注册顺序无关；workspace.ts 与 providerGenerations.ts 引入受 ports 作用域隔离的单调代际注册表，覆盖声明式与旧版动态提供者的移除、恢复、同名重注册及实例替换，并通过 CallContext 向 Rust extension_dispatch / call_provider 传递 expectedInstance、registrationId 与包含摘要和授权指纹的 authVersion，派发前与提交前双重校验；将能力选择、访问评估与执行守卫真实接入歌词提供者与 statistics.query 业务链路；在 pluginRegistry.ts 暴露 clearError、reportError 与 applyRecoveredSnapshot 用例方法，移除 host.ts、ExtensionsSettings.tsx 与 PluginInstallPlan.tsx 的 6 处跨模块直写。"
 }

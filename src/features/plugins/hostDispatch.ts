@@ -67,7 +67,14 @@ export function createExtensionInvoker(invokeFn: InvokeFn): ExtensionDispatchFn 
       callContext.signal?.addEventListener('abort', onAbort, {once: true})
       const run = async () => {
         try {
-          const value = await invokeFn('extension_dispatch', {pluginId: plugin, kind, payload, callerRequest, callContext: wire})
+          const value = await invokeFn('extension_dispatch', {
+            pluginId: plugin,
+            kind,
+            payload,
+            callerRequest,
+            callContext: wire,
+            ...(wire.expectedInstance ? {expectedInstance: wire.expectedInstance} : {})
+          })
           finish(() => resolve(value))
         } catch (error) {
           finish(() => reject(normalizeHostError(error)))
