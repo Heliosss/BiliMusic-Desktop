@@ -194,8 +194,11 @@ test('M5 acceptance Node layer passes all seven automated checks and never claim
     guide: 'docs/M5_ACCEPTANCE.md',
     sample: 'packages/plugin-tools/examples/r18-independent-sample'
   })
-  assert.equal(report.realDeviceVerification.status, 'pending')
-  assert.deepEqual(report.realDeviceVerification.targets, ['macOS', 'Windows', 'Linux', 'Android', 'iOS', 'Car/LargeScreen'])
+  const expectedDevices = {status: 'pending', targets: ['macOS', 'Windows', 'Linux', 'Android', 'iOS', 'Car/LargeScreen', 'HarmonyOS']}
+  assert.deepEqual(report.realDeviceVerification, expectedDevices)
+  assert.deepEqual(report.pendingExternalChecks.realDeviceVerification, expectedDevices)
+  const deviceCheck = report.pendingExternalChecks.items.find(item => item.id === 'multiPlatformRealDeviceAcceptance')
+  assert.deepEqual(deviceCheck, {id: 'multiPlatformRealDeviceAcceptance', ...expectedDevices})
 })
 
 test('M5 acceptance Cargo failures report exit code 101 and zero matched tests with diagnostics', async () => {

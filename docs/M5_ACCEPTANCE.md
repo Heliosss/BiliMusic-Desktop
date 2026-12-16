@@ -122,23 +122,34 @@ node packages/plugin-tools/dist/cli.mjs build /tmp/r18-independent-author --outp
 
 ## 4. R15–R18 最小回退集与逆序回退演练
 
-R15–R18 不引入新的数据库 schema 变更；回退代码时应保留用户资料目录与数据库原样，先备份再操作。最小回退集按交付批次划分：
+R15–R18 没有引入数据库结构变更。演练只回退代码，保留用户资料和数据库。先在仓库外保存本节和每个 PR 的合入记录，回退 R18 后本手册也会移除。
 
-| 批次 | 提交 | 最小回退集（源码 / 文档 / 测试） |
+### 4.1 确定回退范围
+
+在工作区干净的临时分支或副本中演练。用 `git log --first-parent --oneline origin/main` 对照 GitHub 合入记录，逐个记录 PR 合入前的主线提交 `before` 和合入后的主线提交 `after`。用 `git diff --stat "$before" "$after"` 核对范围，包含该 PR 全部修复，排除上游已合入的变更。若范围夹有无关提交，先拆清归属再操作。
+
+按实际合入顺序逆序回退，需要保留的上游批次不动。通常先退 #235，再退 #234，最后按 #232、#233 实际合入顺序倒序处理。每批只选下面一种方式，变量均使用已核对的主线 SHA。
+
+| 合入方式 | 范围确认 | 在临时分支执行 |
 | --- | --- | --- |
-| R18 | 本次独立替换交付 | 新增 `packages/plugin-tools/examples/r18-independent-sample/`、`scripts/plugins/m5-acceptance.mjs`、`tests/r18-independent-replacement.test.mjs`、`docs/M5_ACCEPTANCE.md`、`docs/changes/refactor-r18-independent-replacement.json`；删除无调用方转发文件 `src/app/localPlayback.ts` |
-| R17 | `f54323c8` | `src-tauri/src/infrastructure/plugins/platform_adapter.rs` 及对应测试、`scripts/plugins/m5-compat-matrix.mjs`、`docs/plugin-platform/M5_COMPATIBILITY_MATRIX.md`、`tests/r17-platform-compat-matrix.test.mjs`、`docs/changes/refactor-r17-platform-compat-matrix.json` 及关联的 Rust/TS 辅助提取 |
-| R16 | `66f21f8f` | `src/features/plugins/capabilitySelection.ts`、`workspace.ts` / `pluginRegistry.ts` / `host.ts` 撤权与状态写入用例改动、`ExtensionsSettings.tsx`、`PluginInstallPlan.tsx`、`tests/r16-capability-lifecycle.test.mjs`、`docs/changes/refactor-r16-capability-lifecycle.json` |
-| R15 | `ed8bd7bb` | `src/runtime/bootAssembly.ts`、`src/runtime/recovery.ts`、`src/runtime/RecoveryShell.tsx`、大屏入口装配改动、Rust `startup_recovery` 及测试、`tests/r15-minimal-boot-recovery.test.mjs`、`docs/changes/refactor-r15-minimal-boot-recovery.json` |
+| Merge commit | `after` 是合并提交，第一父提交等于 `before` | `git revert --no-commit -m 1 "$after"` |
+| Squash | `after` 是压缩后的单个提交，父提交等于 `before` | `git revert --no-commit "$after"` |
+| Rebase | `before..after` 仅含该 PR 连续的线性提交，含全部修订 | `git revert --no-commit "$before..$after"` |
 
-逆序回退演练步骤（演练前记录当前 `HEAD` 与工作区状态，确认没有未提交改动；以下以临时分支或可恢复副本执行，不直接重写共享历史）：
+### 4.2 每批核对与验证
 
-1. **回退 R18（R18 → R17）**：删除 R18 新增的样本包、`scripts/plugins/m5-acceptance.mjs`、`tests/r18-independent-replacement.test.mjs`、`docs/M5_ACCEPTANCE.md` 与 R18 变更条目，或对 R18 交付提交执行 `git revert --no-commit` 后检查工作区。验证：`npm run format:check`、`python3 scripts/release_changelog.py --check`、`node --test tests/architecture-boundaries.test.mjs tests/architecture-guards.test.mjs`，确认回到 R17 基线且兼容条目仍为 8 条、架构例外为 0。
-2. **回退 R17（R17 → R16）**：恢复 R17 提交涉及的矩阵脚本、文档、样本适配器与测试，或 `git revert --no-commit f54323c8`。验证：`node --test tests/architecture-boundaries.test.mjs tests/architecture-guards.test.mjs`、`npm run architecture:baseline:check`（若基线快照包含 R17 条目需按回退后状态一致处理）、`python3 scripts/release_changelog.py --check`；确认无残留的平台适配器注册或上游 `#220/#222` 占位记录。
-3. **回退 R16（R16 → R15）**：恢复 R16 的能力选择、撤权隔离与插件状态写入用例改动，或 `git revert --no-commit 66f21f8f`。验证：`node --test tests/r16-capability-lifecycle.test.mjs tests/architecture-guards.test.mjs`（该测试在 R16 引入，回退时同步移除）与其余插件/播放回归；确认不遗留半套 `capabilitySelection` 引用。
-4. **回退 R15（R15 → 回退前）**：最后按需恢复 R15 启动装配、恢复入口与 Rust `startup_recovery`，或 `git revert --no-commit ed8bd7bb`。验证：`node --test tests/r15-minimal-boot-recovery.test.mjs tests/main-window-runtime.test.mjs`（随回退同步调整测试集）、`npm run format:check` 与相关启动/恢复回归；确认普通版与大屏入口仍能按旧装配启动且数据库不被清理。
+以下是重点核对项。以主线实际差异为准，避免手动删文件遗漏配套改动。
 
-每一步都记录回退后的 `git status --short`、测试命令输出与实际的架构例外统计；任一步失败时停止并回到上一步检查点，不跳过验证继续回退。
+| 批次 | 回退后应看到的结果 | 专项验证 |
+| --- | --- | --- |
+| R18 · #235 | `.github/workflows/build.yml` 移除调用 `scripts/plugins/m5-acceptance.mjs` 的步骤，保留原有 Rust 与绑定检查。恢复 `src/app/localPlayback.ts`，移除 R18 样本、验收脚本、测试、手册和变更条目。 | `node scripts/plugins/m5-compat-matrix.mjs --check` 和 `node --test tests/entry-playback.test.mjs` |
+| R17 · #234 | 平台适配样本、注册位置、兼容矩阵、冻结锁、文档和测试一起退回，保留 R15、R16。 | `node --test tests/plugin-runtime-platform.test.mjs` |
+| R16 · #233 | 提供者注册、撤权和能力选择连同 SDK 源码、生成物与宿主接口一起退回。 | `node --test tests/plugin-runtime-platform.test.mjs tests/entry-playback.test.mjs` |
+| R15 · #232 | 普通与大屏入口、原生恢复状态、绑定和构建配置恢复至该批合入前的状态。 | `node --test tests/main-window-runtime.test.mjs`，检查普通与大屏启动，保留原数据库。 |
+
+每批执行 `git diff --cached --stat` 和 `git diff --cached --check`。若从该批合入后的精确文件树开始演练，`git diff --cached --exit-code "$before" --` 应返回 0。若需保留主线后续改动，逐项核对差异，避免覆盖无关工作。
+
+运行该批专项验证，再运行 `npm run architecture:baseline:check`、`node --test tests/architecture-boundaries.test.mjs tests/architecture-guards.test.mjs` 和 `python3 scripts/release_changelog.py --check`。保存结果与架构例外数，按回退目标原有基线核对。遇到冲突或验证失败就停止，保留现场。通过后在临时分支提交该批回退并确认工作区干净，再处理下一批。
 
 ## 5. 多端真机验收待验清单
 

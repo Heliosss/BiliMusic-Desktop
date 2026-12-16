@@ -20,7 +20,7 @@ import {collectCompatMatrix, compareCompatLock, validateCompatMatrix, verifyCata
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const SAMPLE_RELATIVE = 'packages/plugin-tools/examples/r18-independent-sample'
 const PENDING_GUIDE = 'docs/M5_ACCEPTANCE.md'
-const DEVICE_TARGETS = ['macOS', 'Windows', 'Linux', 'Android', 'iOS', 'Car/LargeScreen']
+const DEVICE_TARGETS = ['macOS', 'Windows', 'Linux', 'Android', 'iOS', 'Car/LargeScreen', 'HarmonyOS']
 
 function compareText(left, right) {
   if (left < right) return -1
