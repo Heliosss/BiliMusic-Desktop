@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises'
 import test from 'node:test'
 import {createContext, runInContext} from 'node:vm'
 
-const source = await readFile('src-tauri/src/plugin_runtime/platform.js', 'utf8')
+const source = await readFile('packages/plugin-platform/platform.js', 'utf8')
 
 function platform() {
   const context = createContext({})

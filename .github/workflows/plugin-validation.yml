@@ -2,9 +2,9 @@ name: plugin-registry-validation
 on:
   workflow_dispatch:
   push:
-    paths: ['plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
+    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
   pull_request:
-    paths: ['plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
+    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
 permissions:
   contents: read
 jobs:
@@ -29,3 +29,21 @@ jobs:
       - run: node scripts/plugins/generate-limits.mjs --check
       - run: node scripts/plugins/catalog.mjs validate
       - run: node --test scripts/tests/test_plugin_catalog.mjs scripts/tests/test_plugin_submission.mjs scripts/tests/test_npm_pack.mjs packages/plugin-sdk/sdk.test.mjs packages/plugin-sdk/contract.test.mjs packages/plugin-sdk/webview.test.mjs packages/plugin-tools/*.test.mts tests/permissions-generator.test.mjs tests/limits-generator.test.mjs tests/plugin-protocols.test.mjs
+
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: cargo test --manifest-path crates/plugin-platform-codec/Cargo.toml
+      - run: cargo run --manifest-path crates/plugin-platform-codec/Cargo.toml --features specta-export --bin export-codec-types -- --check packages/plugin-platform/src/generated/rust-globals.ts
+      - run: npm run check:generated -w @bilimusic/plugin-platform
+      - run: npm run typecheck -w @bilimusic/plugin-platform
+      - run: npm test -w @bilimusic/plugin-platform

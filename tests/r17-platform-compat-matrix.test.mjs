@@ -27,7 +27,14 @@ const REPO_FILES = [
   'scripts/plugins/catalog.mjs',
   'scripts/plugins/schema.mjs',
   'tests/fixtures/ui-plugin/protocols.json',
-  'tests/fixtures/refactor-samples.json'
+  'tests/fixtures/refactor-samples.json',
+  'crates/plugin-platform-codec/Cargo.toml',
+  'packages/plugin-platform/platform.js',
+  'packages/plugin-platform/fixtures/codec-conformance.json',
+  'packages/plugin-platform/globals.d.mts',
+  'packages/plugin-platform/logic.d.mts',
+  'packages/plugin-platform/standard.d.mts',
+  'packages/plugin-platform/package.json'
 ]
 const baselineSha = 'a'.repeat(40)
 const {outputFiles: registryOutput} = await build({
@@ -96,17 +103,18 @@ test('compatibility matrix reads aligned real versions, digests and is determini
   assert.deepEqual(Object.keys(packages['@bilimusic/plugin-ui'].exports).toSorted(), ['.', './preact'])
   assert.deepEqual(Object.keys(packages['@bilimusic/plugin-tools'].exports).toSorted(), ['.', './core'])
 
-  assert.equal(matrix.upstream.pluginPlatformCodec.status, 'pending_upstream_pr')
+  assert.equal(matrix.upstream.pluginPlatformCodec.status, 'present')
   assert.equal(matrix.upstream.pluginPlatformCodec.pr, '#220')
   assert.equal(matrix.upstream.pluginPlatformCodec.owner, 'Sunsy30')
-  assert.equal(matrix.upstream.pluginPlatform.status, 'pending_upstream_pr')
+  assert.equal(matrix.upstream.pluginPlatform.status, 'present')
   assert.equal(matrix.upstream.pluginPlatform.pr, '#220')
   assert.equal(matrix.upstream.runtimeFix.status, 'present')
   assert.equal(matrix.upstream.runtimeFix.pr, '#222')
   assert.equal(matrix.upstream.runtimeFix.owner, 'Sunsy30')
 
   const contractFiles = Object.keys(matrix.contracts.digests)
-  assert.equal(contractFiles.length, 6)
+  assert.equal(contractFiles.length, 12)
+  assert.ok(contractFiles.includes('packages/plugin-platform/platform.js'))
   for (const [file, entry] of Object.entries(matrix.contracts.digests)) {
     assert.match(entry.sha256, /^[0-9a-f]{64}$/, file)
     const actual = createHash('sha256')

@@ -7,6 +7,22 @@
     "hostApiVersion": 2
   },
   "packages": {
+    "@bilimusic/plugin-platform": {
+      "version": "0.1.0",
+      "exports": {
+        "./globals": {
+          "types": "./globals.d.mts"
+        },
+        "./logic": {
+          "types": "./logic.d.mts"
+        },
+        "./standard": {
+          "types": "./standard.d.mts"
+        }
+      },
+      "dependencies": {},
+      "peerDependencies": {}
+    },
     "@bilimusic/plugin-sdk": {
       "version": "1.7.0",
       "exports": {
@@ -78,6 +94,30 @@
   },
   "contracts": {
     "digests": {
+      "crates/plugin-platform-codec/Cargo.toml": {
+        "sha256": "b530820a953c4ac0b7c69ededce35e1e1d2c3e0a36ceb4b786a8f9fc484bd8cb",
+        "bytes": 767
+      },
+      "packages/plugin-platform/fixtures/codec-conformance.json": {
+        "sha256": "f294d533d8800319b4aca84b7f7a6549799288e58bdce16c27723bab2ddc4a6f",
+        "bytes": 65552
+      },
+      "packages/plugin-platform/globals.d.mts": {
+        "sha256": "5f004912f8b11d91d9eac7662ceb9d467c46b3a04b88353240d3d9e5fc4c2efa",
+        "bytes": 8473
+      },
+      "packages/plugin-platform/logic.d.mts": {
+        "sha256": "75d58c8eebe728bab6b3331d99501f04fc4a1f6a16438ee6d311309b91c3b05b",
+        "bytes": 917
+      },
+      "packages/plugin-platform/platform.js": {
+        "sha256": "640051b70d0238eba2683561a4a4dff8244af799f410e5ca12a48ee2a744a8e0",
+        "bytes": 10780
+      },
+      "packages/plugin-platform/standard.d.mts": {
+        "sha256": "7a1e426d2fad487eda8b76b86ce80dfa6dbd7c40c8e01c09332860696ad27306",
+        "bytes": 454
+      },
       "packages/plugin-sdk/limits.json": {
         "sha256": "2df2f5e6e9a7dcae21266d7d8e78f482e7bf8d7873764da1d02da3493e58815f",
         "bytes": 186

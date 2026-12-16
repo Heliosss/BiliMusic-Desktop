@@ -18,8 +18,8 @@
 | --- | --- | --- | --- |
 | 应用基础版本 | `package.json`、`src-tauri/Cargo.toml` | `0.6.2` | 两端版本必须一致；脚本校验 `versionsAligned`。 |
 | 宿主 API 版本 | `packages/plugin-sdk/contract.mjs` | `HOST_API_VERSION = 2` | 清单 `hostApiVersion` 仅接受 `1` 或当前宿主版本；新增字段依赖最低应用版本与能力探测。 |
-| Rust 共享编解码 crate | `crates/plugin-platform-codec` | `pending_upstream_pr`（`pending_pr_220`），PR `#220`，维护者 Sunsy30 | 尚未合入，R17 不重复创建。合入后由宿主、安装器和 CLI 共同引用，并在此矩阵补充摘要与版本。 |
-| 环境类型包 | `packages/plugin-platform` | `pending_upstream_pr`（`pending_pr_220`），PR `#220`，维护者 Sunsy30 | 尚未合入，R17 不重复创建。合入后由 `@bilimusic/plugin-sdk` 与 `@bilimusic/plugin-tools` 声明同版本依赖。 |
+| Rust 共享编解码 crate | `crates/plugin-platform-codec` | `present`（`pr_220`），PR `#220`，维护者 Sunsy30 | 0.1.0，锁定 Cargo 清单与共享样本，独立验证编解码行为。 |
+| 环境类型包 | `packages/plugin-platform` | `present`（`pr_220`），PR `#220`，维护者 Sunsy30 | 0.1.0，私有 workspace，宿主嵌入生成脚本，类型按入口引入。 |
 | #207 运行时修复 | #222 | `present`（`pr_222`） | SDK 分块解码与 worker 错误归因，真实 worker 和存储分别验证 1 MiB。 |
 | `@bilimusic/plugin-sdk` | `packages/plugin-sdk/package.json` | `1.7.0` | 导出 `.`、`./view`、`./contract`、`./theme`、`./permissions`、`./limits`。 |
 | `@bilimusic/plugin-ui` | `packages/plugin-ui/package.json` | `1.2.0` | 导出 `.`、`./preact`；与 SDK 和宿主渲染协议保持同一发布波次。 |
@@ -80,7 +80,7 @@ node scripts/plugins/m5-compat-matrix.mjs --check
 node scripts/plugins/m5-compat-matrix.mjs --check --lock <lock.json>
 ```
 
-冻结清单锁定 `host.packageVersion`、`host.cargoPackageVersion`、`host.hostApiVersion`、三个插件包的版本 / 导出表 / 依赖、六个契约与样本文件的真实 `sha256` 与 `bytes`，以及传入外部输入时可选的外部签名目录文件摘要与签名包摘要。`--check` 逐项比对实时计算结果，任一条目（哪怕改动 1 个字节的契约/样本文件或只修改包版本号）都会失败并输出 `字段: expected ..., actual ...` 差异。脚本导出 `createCompatLock(matrix)` 与 `compareCompatLock(matrix, lock)` 供回归测试和后续 R18 复用；`--root <dir>` 可指向临时副本做隔离验证。
+冻结清单锁定 `host.packageVersion`、`host.cargoPackageVersion`、`host.hostApiVersion`、四个插件包的版本 / 导出表 / 依赖、十二个契约与样本文件的真实 `sha256` 与 `bytes`，以及传入外部输入时可选的外部签名目录文件摘要与签名包摘要。`--check` 逐项比对实时计算结果，任一条目（哪怕改动 1 个字节的契约/样本文件或只修改包版本号）都会失败并输出 `字段: expected ..., actual ...` 差异。脚本导出 `createCompatLock(matrix)` 与 `compareCompatLock(matrix, lock)` 供回归测试和后续 R18 复用；`--root <dir>` 可指向临时副本做隔离验证。
 
 ## 签名目录与实包校验
 
@@ -113,4 +113,4 @@ npm run architecture:baseline:check
 python3 scripts/release_changelog.py --check
 ```
 
-`--check` 校验版本对齐、上游待合入状态、导出表、六个契约文件摘要、基于 `cargo metadata --offline --no-deps` 结构化根包直接依赖读取的平台 `cfg` 全量求值与依赖隔离、四组兼容场景，并对照冻结清单输出差异；`--json` 输出可重复的完整矩阵记录与校验结果；`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试使用临时副本固化 `cfg(...)` 越界与锁文件差异负向用例，并通过 `scripts/plugins/catalog.mjs` 真实签发流程构造签名目录与 `.bmplugin` 实包，校验新旧宿主选包、必需/可选能力回退与 1 字节篡改拒装，同时核对架构例外清单已全量清零。
+`--check` 校验版本对齐、上游组件状态、导出表、十二个契约文件摘要、基于 `cargo metadata --offline --no-deps` 结构化根包直接依赖读取的平台 `cfg` 全量求值与依赖隔离、四组兼容场景，并对照冻结清单输出差异；`--json` 输出可重复的完整矩阵记录与校验结果；`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试使用临时副本固化 `cfg(...)` 越界与锁文件差异负向用例，并通过 `scripts/plugins/catalog.mjs` 真实签发流程构造签名目录与 `.bmplugin` 实包，校验新旧宿主选包、必需/可选能力回退与 1 字节篡改拒装，同时核对架构例外清单已全量清零。

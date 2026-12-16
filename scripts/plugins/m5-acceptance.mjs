@@ -975,8 +975,8 @@ async function evaluateCompatibilityLock(rootDir, matrix) {
     comparison = compareCompatLock(matrix, lock)
     recorder.assert('frozen R17 compatibility lock matches live matrix', comparison.ok === true && comparison.differences.length === 0, {problems: comparison.problems})
     recorder.assert(
-      'lock records all six contract digests',
-      Object.keys(lock.contracts?.digests ?? {}).length === 6 && Object.keys(lock.contracts.digests).every(file => lock.contracts.digests[file].sha256 === matrix.contracts.digests[file]?.sha256 && lock.contracts.digests[file].bytes === matrix.contracts.digests[file]?.bytes)
+      'lock records all contract digests',
+      Object.keys(lock.contracts?.digests ?? {}).length === Object.keys(matrix.contracts.digests).length && Object.keys(lock.contracts.digests).every(file => lock.contracts.digests[file].sha256 === matrix.contracts.digests[file]?.sha256 && lock.contracts.digests[file].bytes === matrix.contracts.digests[file]?.bytes)
     )
   } catch (error) {
     recorder.assert('compatibility lock comparison completed', false, {error: error instanceof Error ? error.message : String(error)})

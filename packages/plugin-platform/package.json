@@ -1,0 +1,42 @@
+{
+  "name": "@bilimusic/plugin-platform",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "BiliMusic plugin sandbox globals types for plugin authors",
+  "license": "MIT",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    "./globals": {
+      "types": "./globals.d.mts"
+    },
+    "./logic": {
+      "types": "./logic.d.mts"
+    },
+    "./standard": {
+      "types": "./standard.d.mts"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/licpp/BiliMusic-Desktop.git",
+    "directory": "packages/plugin-platform"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "files": [
+    "globals.d.mts",
+    "logic.d.mts",
+    "standard.d.mts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/generate.mjs",
+    "check:generated": "node scripts/generate.mjs --check",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs"
+  }
+}

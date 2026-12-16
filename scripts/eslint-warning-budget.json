@@ -5,5 +5,5 @@
   "react-hooks/set-state-in-effect": 61,
   "react-refresh/only-export-components": 31,
   "sonarjs/cognitive-complexity": 167,
-  "sonarjs/no-nested-conditional": 471
+  "sonarjs/no-nested-conditional": 470
 }

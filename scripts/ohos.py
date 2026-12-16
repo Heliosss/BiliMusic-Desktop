@@ -115,6 +115,7 @@ def overlay():
     for name in ('src', 'build.rs', 'icons'):
         link(ROOT / 'src-tauri' / name, APP / name)
     link(ROOT / 'src', APP.parent / 'src')
+    link(ROOT / 'packages/plugin-platform', APP.parent / 'packages/plugin-platform')
     link(ROOT / 'packages/plugin-sdk', APP.parent / 'packages/plugin-sdk')
     link(BASE / 'frontend', APP.parent / 'dist')
     manifest = (ROOT / 'src-tauri/Cargo.toml').read_text(encoding='utf-8')

@@ -15,14 +15,29 @@ import {readPluginArchive} from '../../packages/plugin-tools/dist/archive.js'
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const UPSTREAM_OWNER = 'Sunsy30'
 const UPSTREAM_PRS = ['#220', '#222']
-const CONTRACT_FILES = ['packages/plugin-sdk/permissions.json', 'packages/plugin-sdk/limits.json', 'scripts/plugins/catalog.mjs', 'scripts/plugins/schema.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'tests/fixtures/refactor-samples.json']
+const CONTRACT_FILES = [
+  'packages/plugin-sdk/permissions.json',
+  'packages/plugin-sdk/limits.json',
+  'scripts/plugins/catalog.mjs',
+  'scripts/plugins/schema.mjs',
+  'tests/fixtures/ui-plugin/protocols.json',
+  'tests/fixtures/refactor-samples.json',
+  'crates/plugin-platform-codec/Cargo.toml',
+  'packages/plugin-platform/platform.js',
+  'packages/plugin-platform/fixtures/codec-conformance.json',
+  'packages/plugin-platform/globals.d.mts',
+  'packages/plugin-platform/logic.d.mts',
+  'packages/plugin-platform/standard.d.mts'
+]
 const DEFAULT_LOCK_PATH = 'docs/plugin-platform/m5-compat-lock.json'
 const PACKAGE_FILES = {
+  '@bilimusic/plugin-platform': 'packages/plugin-platform/package.json',
   '@bilimusic/plugin-sdk': 'packages/plugin-sdk/package.json',
   '@bilimusic/plugin-ui': 'packages/plugin-ui/package.json',
   '@bilimusic/plugin-tools': 'packages/plugin-tools/package.json'
 }
 const EXPECTED_EXPORTS = {
+  '@bilimusic/plugin-platform': ['./logic', './globals', './standard'],
   '@bilimusic/plugin-sdk': ['.', './view', './contract', './theme', './permissions', './limits'],
   '@bilimusic/plugin-ui': ['.', './preact'],
   '@bilimusic/plugin-tools': ['.', './core']
@@ -967,15 +982,11 @@ function collectDigests(rootDir) {
   )
 }
 
-function pendingMarker(pr) {
-  return pr === '#220' ? 'pending_pr_220' : 'pending_pr_222'
-}
-
 function upstreamComponent(rootDir, path, pr, integration) {
   return {
     path,
-    status: existsSync(join(rootDir, path)) ? 'present' : 'pending_upstream_pr',
-    marker: pendingMarker(pr),
+    status: existsSync(join(rootDir, path)) ? 'present' : 'missing',
+    marker: `pr_${pr.slice(1)}`,
     pr,
     owner: UPSTREAM_OWNER,
     integration
@@ -1016,8 +1027,8 @@ export function collectCompatMatrix(rootDir = ROOT, options = {}) {
       hostApiVersion: readHostApiVersion(root)
     },
     upstream: {
-      pluginPlatformCodec: upstreamComponent(root, 'crates/plugin-platform-codec', '#220', 'Rust 共享编解码 crate；合入后由宿主、安装器与 CLI 共同引用'),
-      pluginPlatform: upstreamComponent(root, 'packages/plugin-platform', '#220', '环境类型包；合入后由 plugin-sdk 与 plugin-tools 声明同版本依赖'),
+      pluginPlatformCodec: upstreamComponent(root, 'crates/plugin-platform-codec', '#220', 'Rust 共享编解码 crate；独立校验，共享样本锁定行为'),
+      pluginPlatform: upstreamComponent(root, 'packages/plugin-platform', '#220', '环境类型包；宿主嵌入生成脚本，类型按入口引入'),
       runtimeFix: {
         issue: '#207',
         status: 'present',
@@ -1146,9 +1157,9 @@ function validateUpstream(matrix, problems) {
       problems.push(`upstream.${key} is required`)
       continue
     }
-    if (!['present', 'pending_upstream_pr'].includes(entry.status)) problems.push(`upstream.${key}.status is unsupported`)
+    if (entry.status !== 'present') problems.push(`upstream.${key}.status is unsupported`)
     if (entry.pr !== pr) problems.push(`upstream.${key}.pr must reference ${pr}`)
-    const marker = entry.status === 'present' ? `pr_${pr.slice(1)}` : pendingMarker(pr)
+    const marker = `pr_${pr.slice(1)}`
     if (entry.marker !== marker) problems.push(`upstream.${key}.marker must be ${marker}`)
     if (entry.owner !== UPSTREAM_OWNER) problems.push(`upstream.${key}.owner must be ${UPSTREAM_OWNER}`)
   }
