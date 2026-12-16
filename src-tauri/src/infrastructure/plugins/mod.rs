@@ -72,6 +72,7 @@ pub use service::{
 };
 pub use settings::{Configuration, SettingsSnapshot, SettingsUpdate};
 pub use statistics::{MarketStats, Rated};
+pub(crate) use statistics::{plugin_statistics_authorized, plugin_statistics_available};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PluginError {
@@ -202,6 +203,10 @@ pub struct PluginRegistry {
 }
 
 impl PluginRegistry {
+    pub(crate) fn plugin_statistics_available(&self) -> bool {
+        plugin_statistics_available(self.platform)
+    }
+
     pub fn new(path: PathBuf, version: Version, identifier: &str) -> Self {
         let platform = if identifier == "app.bilimusic.large" {
             Platform::Car

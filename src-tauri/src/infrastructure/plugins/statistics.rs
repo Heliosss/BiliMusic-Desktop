@@ -1,8 +1,19 @@
-use super::{Installed, PluginError, PluginRegistry, bounded_response};
+use super::{Grant, Installed, PluginError, PluginRegistry, bounded_response};
 use semver::Version;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use uuid::Uuid;
+
+/// Whether this build and platform expose listening statistics to plugins.
+pub(crate) fn plugin_statistics_available(platform: super::Platform) -> bool {
+    super::executable_package::platform_permission("statistics.read", platform)
+}
+
+/// Explicit grant check: a plugin only reads statistics with its own
+/// `statistics.read` grant; permissions of other plugins are never inherited.
+pub(crate) fn plugin_statistics_authorized(grants: &[Grant]) -> bool {
+    grants.iter().any(|grant| grant.name == "statistics.read")
+}
 
 const MAX_PENDING_DOWNLOADS: usize = 256;
 const DOWNLOAD_BATCH: usize = 20;

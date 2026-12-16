@@ -1,15 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {createHash, generateKeyPairSync} from 'node:crypto'
+import {appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
+import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
-import {collectCompatMatrix, validateCompatMatrix} from '../scripts/plugins/m5-compat-matrix.mjs'
-import {HOST_API_VERSION, PluginError, validateManifest} from '../packages/plugin-sdk/contract.mjs'
+import {collectCompatMatrix, compareCompatLock, createCompatLock, evaluateCfgExpression, validateCompatMatrix, verifyCatalogAndInstallerMatrix} from '../scripts/plugins/m5-compat-matrix.mjs'
+import {buildCatalog} from '../scripts/plugins/catalog.mjs'
+import {HOST_API_VERSION, PLUGIN_PLATFORMS, PluginError, validateManifest} from '../packages/plugin-sdk/contract.mjs'
+import {buildPluginArchive} from '../packages/plugin-tools/dist/archive.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+const scriptPath = join(root, 'scripts/plugins/m5-compat-matrix.mjs')
+const REPO_FILES = [
+  'package.json',
+  'src-tauri/Cargo.toml',
+  'packages/plugin-sdk/package.json',
+  'packages/plugin-ui/package.json',
+  'packages/plugin-tools/package.json',
+  'packages/plugin-sdk/contract.mjs',
+  'packages/plugin-sdk/permissions.json',
+  'packages/plugin-sdk/limits.json',
+  'scripts/plugins/catalog.mjs',
+  'scripts/plugins/schema.mjs',
+  'tests/fixtures/ui-plugin/protocols.json',
+  'tests/fixtures/refactor-samples.json'
+]
+const baselineSha = 'a'.repeat(40)
 const {outputFiles: registryOutput} = await build({
   entryPoints: ['src/services/pluginRegistry.ts'],
   bundle: true,
@@ -112,7 +132,7 @@ test('compatibility matrix reads aligned real versions, digests and is determini
 
 test('Cargo platform-only dependencies stay inside their target cfg blocks', () => {
   const matrix = collectCompatMatrix(root)
-  const {globalDependencies, targetBlocks, violations, isolated} = matrix.platformDependencies
+  const {globalDependencies, targetBlocks, violations, isolated, effectiveDependenciesByTarget} = matrix.platformDependencies
   assert.equal(isolated, true)
   assert.deepEqual(violations, [])
 
@@ -134,6 +154,441 @@ test('Cargo platform-only dependencies stay inside their target cfg blocks', () 
   assert.ok(blockHas('android', 'tauri-plugin-android-player'))
   assert.ok(blockHas('ios', 'tauri-plugin-ios-player'))
   assert.ok(blockHas('linux', 'gtk'))
+
+  assert.deepEqual(Object.keys(effectiveDependenciesByTarget).toSorted(), ['android', 'harmony', 'ios', 'linux', 'macos', 'windows'])
+  assert.ok(effectiveDependenciesByTarget.windows.includes('winreg'))
+  assert.ok(!effectiveDependenciesByTarget.linux.includes('winreg'))
+  assert.ok(effectiveDependenciesByTarget.macos.includes('objc2'))
+  assert.ok(!effectiveDependenciesByTarget.windows.includes('objc2'))
+  assert.ok(effectiveDependenciesByTarget.android.includes('tauri-plugin-android-player'))
+  assert.ok(effectiveDependenciesByTarget.linux.includes('gtk'))
+  assert.ok(!effectiveDependenciesByTarget.harmony.includes('gtk'))
+
+  assert.equal(evaluateCfgExpression('all(target_os = "linux", not(target_env = "ohos"))', 'linux'), true)
+  assert.equal(evaluateCfgExpression('all(target_os = "linux", not(target_env = "ohos"))', 'harmony'), false)
+  assert.equal(evaluateCfgExpression('all(target_os = "linux", not(target_env = "ohos"))', 'android'), false)
+  assert.equal(evaluateCfgExpression('any(target_os = "linux", target_env = "ohos")', 'harmony'), true)
+  assert.equal(evaluateCfgExpression('not(any(target_os = "android", target_os = "ios"))', 'macos'), true)
+  assert.equal(evaluateCfgExpression('not(any(target_os = "android", target_os = "ios"))', 'android'), false)
+  assert.equal(evaluateCfgExpression('not(target_os = "android")', 'ios'), true)
+  assert.equal(evaluateCfgExpression('unix', 'macos'), true)
+  assert.equal(evaluateCfgExpression('windows', 'windows'), true)
+  assert.equal(evaluateCfgExpression('desktop', 'linux'), true)
+  assert.equal(evaluateCfgExpression('desktop', 'android'), false)
+  assert.equal(evaluateCfgExpression('mobile', 'ios'), true)
+  assert.equal(evaluateCfgExpression('target_family = "unix"', 'ios'), true)
+  assert.throws(() => evaluateCfgExpression('any(target_os = "linux"', 'linux'))
+})
+
+function makeTempRepo(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'r17-compat-repo-'))
+  t.after(() => rmSync(directory, {recursive: true, force: true}))
+  for (const file of REPO_FILES) {
+    const target = join(directory, file)
+    mkdirSync(dirname(target), {recursive: true})
+    cpSync(join(root, file), target)
+  }
+  const matrix = collectCompatMatrix(directory, {baselineSha})
+  const lock = createCompatLock(matrix)
+  const lockPath = join(directory, 'compat-lock.json')
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+  return {directory, matrix, lock, lockPath}
+}
+
+function runCompatCli(args, cwd = root) {
+  return spawnSync(process.execPath, [scriptPath, ...args], {cwd, encoding: 'utf8'})
+}
+
+test('Cargo cfg expressions are fully evaluated and reject non-target dependency leaks', t => {
+  const cases = []
+
+  // 1. Windows dependency widened to include Linux via any(...).
+  const anyCase = makeTempRepo(t)
+  const anyCargo = readFileSync(join(anyCase.directory, 'src-tauri/Cargo.toml'), 'utf8')
+  writeFileSync(join(anyCase.directory, 'src-tauri/Cargo.toml'), anyCargo.replace(`[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]`))
+  const anyMatrix = collectCompatMatrix(anyCase.directory, {baselineSha})
+  const anyValidation = validateCompatMatrix(anyMatrix)
+  assert.equal(anyValidation.ok, false)
+  assert.ok(anyValidation.problems.some(problem => problem.includes('winreg') && problem.includes('cfg(any(target_os = "windows", target_os = "linux"))') && problem.includes('linux')))
+  assert.equal(anyMatrix.platformDependencies.isolated, false)
+  assert.ok(anyMatrix.platformDependencies.effectiveDependenciesByTarget.linux.includes('winreg'))
+  assert.equal(anyMatrix.platformDependencies.rejectedByRule.winreg.includes('linux'), true)
+  const anyCli = runCompatCli(['--check', '--root', anyCase.directory, '--lock', anyCase.lockPath, '--baseline', baselineSha])
+  assert.notEqual(anyCli.status, 0)
+  assert.match(anyCli.stderr, /winreg/)
+  assert.match(anyCli.stderr, /linux/)
+  cases.push(anyValidation)
+
+  // 2. not(target_os = "macos") must not carry winreg to Linux/Android/iOS/Harmony.
+  const notCase = makeTempRepo(t)
+  const notCargo = readFileSync(join(notCase.directory, 'src-tauri/Cargo.toml'), 'utf8')
+  writeFileSync(join(notCase.directory, 'src-tauri/Cargo.toml'), notCargo.replace(`[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(not(target_os = "macos"))'.dependencies]`))
+  const notMatrix = collectCompatMatrix(notCase.directory, {baselineSha})
+  const notValidation = validateCompatMatrix(notMatrix)
+  assert.equal(notValidation.ok, false)
+  const notProblem = notValidation.problems.find(problem => problem.includes('winreg'))
+  assert.ok(notProblem)
+  assert.match(notProblem, /not\(target_os = "macos"\)/)
+  for (const platform of ['linux', 'android', 'ios', 'harmony']) assert.ok(notProblem.includes(platform))
+  const notCli = runCompatCli(['--check', '--root', notCase.directory, '--lock', notCase.lockPath, '--baseline', baselineSha])
+  assert.notEqual(notCli.status, 0)
+  assert.match(notCli.stderr, /winreg/)
+  assert.match(notCli.stderr, /harmony/)
+  cases.push(notValidation)
+
+  // 3. gtk leaks into harmony without the explicit not(target_env = "ohos") guard.
+  const harmonyCase = makeTempRepo(t)
+  const harmonyCargo = readFileSync(join(harmonyCase.directory, 'src-tauri/Cargo.toml'), 'utf8')
+  writeFileSync(join(harmonyCase.directory, 'src-tauri/Cargo.toml'), harmonyCargo.replace(`[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]`, `[target.'cfg(target_os = "linux")'.dependencies]`))
+  const harmonyMatrix = collectCompatMatrix(harmonyCase.directory, {baselineSha})
+  const harmonyValidation = validateCompatMatrix(harmonyMatrix)
+  assert.equal(harmonyValidation.ok, false)
+  const harmonyProblem = harmonyValidation.problems.find(problem => problem.includes('gtk'))
+  assert.ok(harmonyProblem)
+  assert.match(harmonyProblem, /harmony/)
+  assert.ok(harmonyMatrix.platformDependencies.effectiveDependenciesByTarget.harmony.includes('gtk'))
+  assert.equal(harmonyMatrix.platformDependencies.effectiveDependenciesByTarget.linux.includes('gtk'), true)
+  const harmonyCli = runCompatCli(['--check', '--root', harmonyCase.directory, '--lock', harmonyCase.lockPath, '--baseline', baselineSha])
+  assert.notEqual(harmonyCli.status, 0)
+  assert.match(harmonyCli.stderr, /gtk/)
+  assert.match(harmonyCli.stderr, /harmony/)
+  cases.push(harmonyValidation)
+
+  // 4. any(target_os = "linux", target_env = "ohos") also leaks gtk into harmony.
+  const anyOhosCase = makeTempRepo(t)
+  const anyOhosCargo = readFileSync(join(anyOhosCase.directory, 'src-tauri/Cargo.toml'), 'utf8')
+  writeFileSync(join(anyOhosCase.directory, 'src-tauri/Cargo.toml'), anyOhosCargo.replace(`[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]`, `[target.'cfg(any(target_os = "linux", target_env = "ohos"))'.dependencies]`))
+  const anyOhosMatrix = collectCompatMatrix(anyOhosCase.directory, {baselineSha})
+  const anyOhosValidation = validateCompatMatrix(anyOhosMatrix)
+  assert.equal(anyOhosValidation.ok, false)
+  assert.ok(anyOhosValidation.problems.some(problem => problem.includes('gtk') && problem.includes('harmony')))
+  cases.push(anyOhosValidation)
+
+  // 5. An unparseable cfg expression is rejected immediately.
+  const brokenCase = makeTempRepo(t)
+  const brokenCargo = readFileSync(join(brokenCase.directory, 'src-tauri/Cargo.toml'), 'utf8')
+  writeFileSync(join(brokenCase.directory, 'src-tauri/Cargo.toml'), brokenCargo.replace(`[target.'cfg(target_os = "windows")'.dependencies]`, `[target.'cfg(any(target_os = "windows")'.dependencies]`))
+  const brokenMatrix = collectCompatMatrix(brokenCase.directory, {baselineSha})
+  const brokenValidation = validateCompatMatrix(brokenMatrix)
+  assert.equal(brokenValidation.ok, false)
+  assert.ok(brokenValidation.problems.some(problem => problem.includes('winreg') && problem.includes('cannot be parsed')))
+  cases.push(brokenValidation)
+
+  assert.equal(cases.length, 5)
+})
+
+test('frozen compatibility lock detects any contract or version change with exact expected/actual fields', t => {
+  const {directory, matrix, lock, lockPath} = makeTempRepo(t)
+  assert.equal(lock.schemaVersion, 1)
+  assert.equal(lock.task, 'R17')
+  assert.equal(lock.host.packageVersion, matrix.host.packageVersion)
+  assert.equal(lock.host.hostApiVersion, HOST_API_VERSION)
+  assert.equal(lock.packages['@bilimusic/plugin-sdk'].version, matrix.packages['@bilimusic/plugin-sdk'].version)
+  assert.equal(lock.packages['@bilimusic/plugin-ui'].version, matrix.packages['@bilimusic/plugin-ui'].version)
+  assert.equal(lock.packages['@bilimusic/plugin-tools'].version, matrix.packages['@bilimusic/plugin-tools'].version)
+  for (const [file, digest] of Object.entries(lock.contracts.digests)) {
+    assert.match(digest.sha256, /^[0-9a-f]{64}$/, file)
+    assert.ok(Number.isInteger(digest.bytes) && digest.bytes > 0, file)
+  }
+
+  const cleanComparison = compareCompatLock(matrix, lock)
+  assert.equal(cleanComparison.ok, true)
+  assert.deepEqual(cleanComparison.differences, [])
+  assert.deepEqual(cleanComparison.problems, [])
+
+  const freezeCli = runCompatCli(['--freeze', 'generated-lock.json', '--root', directory, '--baseline', baselineSha])
+  assert.equal(freezeCli.status, 0, freezeCli.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, 'generated-lock.json'), 'utf8')), lock)
+  const cleanCli = runCompatCli(['--check', '--root', directory, '--lock', lockPath, '--baseline', baselineSha])
+  assert.equal(cleanCli.status, 0, cleanCli.stderr)
+
+  const permissionsPath = join(directory, 'packages/plugin-sdk/permissions.json')
+  const originalPermissions = readFileSync(permissionsPath)
+  appendFileSync(permissionsPath, ' ')
+  const changedMatrix = collectCompatMatrix(directory, {baselineSha})
+  assert.equal(validateCompatMatrix(changedMatrix).ok, true)
+  const changedComparison = compareCompatLock(changedMatrix, lock)
+  assert.equal(changedComparison.ok, false)
+  const digestDifference = changedComparison.differences.find(difference => difference.field === 'contracts.digests["packages/plugin-sdk/permissions.json"].sha256')
+  assert.ok(digestDifference)
+  assert.equal(digestDifference.expected, lock.contracts.digests['packages/plugin-sdk/permissions.json'].sha256)
+  assert.equal(digestDifference.actual, changedMatrix.contracts.digests['packages/plugin-sdk/permissions.json'].sha256)
+  assert.notEqual(digestDifference.expected, digestDifference.actual)
+  const byteDifference = changedComparison.differences.find(difference => difference.field === 'contracts.digests["packages/plugin-sdk/permissions.json"].bytes')
+  assert.ok(byteDifference)
+  assert.equal(byteDifference.actual, byteDifference.expected + 1)
+  assert.ok(changedComparison.problems.some(problem => problem.includes('expected') && problem.includes('actual') && problem.includes('contracts.digests')))
+  const changedCli = runCompatCli(['--check', '--root', directory, '--lock', lockPath, '--baseline', baselineSha])
+  assert.notEqual(changedCli.status, 0)
+  assert.match(changedCli.stderr, /contracts\.digests\["packages\/plugin-sdk\/permissions\.json"\]/)
+  assert.match(changedCli.stderr, /expected/)
+  assert.match(changedCli.stderr, /actual/)
+  writeFileSync(permissionsPath, originalPermissions)
+
+  const pluginUiPath = join(directory, 'packages/plugin-ui/package.json')
+  const pluginUi = JSON.parse(readFileSync(pluginUiPath, 'utf8'))
+  const originalUi = readFileSync(pluginUiPath)
+  pluginUi.version = '1.2.1'
+  writeFileSync(pluginUiPath, `${JSON.stringify(pluginUi, null, 2)}\n`)
+  const versionMatrix = collectCompatMatrix(directory, {baselineSha})
+  assert.equal(validateCompatMatrix(versionMatrix).ok, true)
+  const versionComparison = compareCompatLock(versionMatrix, lock)
+  assert.equal(versionComparison.ok, false)
+  const versionDifference = versionComparison.differences.find(difference => difference.field === 'packages["@bilimusic/plugin-ui"].version')
+  assert.ok(versionDifference)
+  assert.equal(versionDifference.expected, '1.2.0')
+  assert.equal(versionDifference.actual, '1.2.1')
+  const versionCli = runCompatCli(['--check', '--root', directory, '--lock', lockPath, '--baseline', baselineSha])
+  assert.notEqual(versionCli.status, 0)
+  assert.match(versionCli.stderr, /packages\["@bilimusic\/plugin-ui"\]\.version: expected "1\.2\.0", actual "1\.2\.1"/)
+  writeFileSync(pluginUiPath, originalUi)
+})
+
+function writeFixtureArchive(target, manifest) {
+  const bytes = buildPluginArchive(
+    new Map([
+      ['manifest.json', Buffer.from(JSON.stringify(manifest))],
+      ['code/main.js', Buffer.from('export default {}\n')]
+    ])
+  )
+  writeFileSync(target, bytes)
+  return bytes
+}
+
+function fixtureManifest(id, version, minAppVersion, permissions = []) {
+  return {
+    format: 'bmplugin/1',
+    id,
+    version,
+    hostApiVersion: 2,
+    minAppVersion,
+    platforms: [...PLUGIN_PLATFORMS],
+    entry: 'code/main.js',
+    permissions
+  }
+}
+
+function fixtureRelease(manifest, changelog) {
+  return {
+    format: manifest.format,
+    hostApiVersion: manifest.hostApiVersion,
+    version: manifest.version,
+    minAppVersion: manifest.minAppVersion,
+    platforms: [...manifest.platforms],
+    permissions: structuredClone(manifest.permissions),
+    changelog: [changelog]
+  }
+}
+
+async function createSignedCatalogFixture(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'r17-signed-catalog-'))
+  t.after(() => rmSync(directory, {recursive: true, force: true}))
+  const source = join(directory, 'source')
+  mkdirSync(join(source, 'authors'), {recursive: true})
+  mkdirSync(join(source, 'packages'), {recursive: true})
+  writeFileSync(join(source, 'registry.json'), `${JSON.stringify({schemaVersion: 1, revoked: []}, null, 2)}\n`)
+  writeFileSync(join(source, 'authors/fixture.json'), `${JSON.stringify({id: 'fixture', name: 'Fixture Author', description: 'Compatibility matrix integration fixture.'}, null, 2)}\n`)
+  const {privateKey, publicKey} = generateKeyPairSync('ed25519')
+  const privateKeyPath = join(directory, 'private.pem')
+  const publicKeyPath = join(directory, 'public.pem')
+  writeFileSync(privateKeyPath, privateKey.export({type: 'pkcs8', format: 'pem'}), {mode: 0o600})
+  writeFileSync(publicKeyPath, publicKey.export({type: 'spki', format: 'pem'}))
+
+  const packages = {}
+  const legacyManifest = fixtureManifest('fixture.legacy-probe', '1.0.0', '0.6.0')
+  const modernOldManifest = fixtureManifest('fixture.modern-probe', '1.0.0', '0.5.2')
+  const modernNewManifest = fixtureManifest('fixture.modern-probe', '2.0.0', '0.6.2', [
+    {name: 'files.read', required: true},
+    {name: 'views.open', required: false}
+  ])
+  const definitions = [
+    {
+      id: 'fixture.legacy-probe',
+      name: '旧版兼容探针',
+      description: '验证旧包在新宿主下仍可按签名目录安装。',
+      releases: [{manifest: legacyManifest, changelog: '旧版兼容探针首次发布。'}]
+    },
+    {
+      id: 'fixture.modern-probe',
+      name: '新版能力探针',
+      description: '验证新旧宿主选包、必需与可选能力降级。',
+      releases: [
+        {manifest: modernNewManifest, changelog: '新版能力探针发布。'},
+        {manifest: modernOldManifest, changelog: '旧宿主兼容版本。'}
+      ]
+    }
+  ]
+  for (const definition of definitions) {
+    const packageDir = join(source, 'packages', definition.id)
+    mkdirSync(packageDir, {recursive: true})
+    const releases = definition.releases.map(item => fixtureRelease(item.manifest, item.changelog))
+    writeFileSync(
+      join(packageDir, 'plugin.json'),
+      `${JSON.stringify(
+        {
+          id: definition.id,
+          name: definition.name,
+          description: definition.description,
+          author: 'fixture',
+          category: 'tool',
+          keywords: [],
+          releases
+        },
+        null,
+        2
+      )}\n`
+    )
+    for (const {manifest} of definition.releases) {
+      const bytes = writeFixtureArchive(join(packageDir, `${manifest.version}.bmplugin`), manifest)
+      packages[`${manifest.id}@${manifest.version}`] = {path: join(packageDir, `${manifest.version}.bmplugin`), bytes}
+    }
+  }
+  const catalogDir = join(directory, 'catalog')
+  await buildCatalog({
+    source,
+    output: catalogDir,
+    privateKey: privateKeyPath,
+    revision: 1,
+    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    firstRelease: true,
+    desktopOnly: true
+  })
+  return {directory, source, catalogDir, privateKeyPath, publicKeyPath, packages}
+}
+
+test('signed catalog, real packages and installer selection cover old/new host compatibility', async t => {
+  const fixture = await createSignedCatalogFixture(t)
+  const newPackagePath = fixture.packages['fixture.modern-probe@2.0.0'].path
+  const report = await verifyCatalogAndInstallerMatrix(root, {
+    catalog: fixture.catalogDir,
+    package: newPackagePath,
+    publicKey: fixture.publicKeyPath,
+    desktopOnly: true,
+    platform: 'android'
+  })
+  assert.equal(report.ok, true, JSON.stringify(report.problems))
+  assert.equal(report.catalog.status, 'verified')
+  assert.equal(report.catalog.pluginCount, 2)
+  assert.equal(report.package.status, 'verified')
+  assert.equal(report.package.id, 'fixture.modern-probe')
+  assert.equal(report.package.version, '2.0.0')
+  assert.equal(report.package.catalogMatch, true)
+  assert.equal(report.package.sha256, createHash('sha256').update(fixture.packages['fixture.modern-probe@2.0.0'].bytes).digest('hex'))
+  assert.equal(report.tamper.status, 'verified')
+  for (const scenario of report.scenarios) {
+    assert.equal(scenario.status, 'verified', `${scenario.id}: ${JSON.stringify(scenario.problems)}`)
+  }
+  const oldHostScenario = report.scenarios.find(scenario => scenario.id === 'old-host-compatible-catalog')
+  assert.ok(oldHostScenario.checks.some(check => check.id === 'fixture.modern-probe-old-host' && check.status === 'verified'))
+  assert.ok(oldHostScenario.checks.some(check => check.id === 'fixture.legacy-probe-old-host-reject' && check.status === 'verified'))
+  const newHostScenario = report.scenarios.find(scenario => scenario.id === 'new-package-new-host')
+  assert.ok(newHostScenario.checks.some(check => check.id === 'fixture.modern-probe@2.0.0-required-files.read' && check.status === 'verified'))
+  assert.ok(newHostScenario.checks.some(check => check.id === 'fixture.modern-probe@2.0.0-optional-views.open' && check.status === 'verified'))
+
+  assert.equal(report.officialRelease.status, 'pending')
+  assert.equal(report.officialRelease.id, 'licpp.music-charts')
+  assert.equal(report.officialRelease.version, '0.2.4')
+  assert.equal(report.officialRelease.expectedSha256, '5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff')
+  assert.match(report.officialRelease.hint, /--package/)
+
+  const legacyReport = await verifyCatalogAndInstallerMatrix(root, {
+    catalog: fixture.catalogDir,
+    package: fixture.packages['fixture.legacy-probe@1.0.0'].path,
+    publicKey: fixture.publicKeyPath,
+    desktopOnly: true,
+    platform: 'android'
+  })
+  assert.equal(legacyReport.ok, true, JSON.stringify(legacyReport.problems))
+  assert.equal(legacyReport.package.id, 'fixture.legacy-probe')
+  assert.equal(legacyReport.package.version, '1.0.0')
+  const legacyScenario = legacyReport.scenarios.find(scenario => scenario.id === 'old-package-new-host')
+  assert.ok(legacyScenario.checks.some(check => check.id === 'fixture.legacy-probe@1.0.0' && check.status === 'verified'))
+  assert.ok(legacyScenario.checks.some(check => check.id === 'package-digest-match' && check.status === 'verified'))
+
+  const externalRepo = makeTempRepo(t)
+  const externalFreeze = runCompatCli(['--freeze', 'external-lock.json', '--root', externalRepo.directory, '--baseline', baselineSha, '--catalog', fixture.catalogDir, '--package', newPackagePath, '--public-key', fixture.publicKeyPath, '--desktop-only'])
+  assert.equal(externalFreeze.status, 0, externalFreeze.stderr)
+  const externalLock = JSON.parse(readFileSync(join(externalRepo.directory, 'external-lock.json'), 'utf8'))
+  assert.equal(externalLock.external.package.sha256, report.package.sha256)
+  assert.equal(externalLock.external.package.bytes, report.package.bytes)
+  assert.equal(externalLock.external.package.id, 'fixture.modern-probe')
+  assert.match(externalLock.external.catalog.files['catalog-v3.json'].sha256, /^[0-9a-f]{64}$/)
+  const externalCheck = runCompatCli(['--check', '--root', externalRepo.directory, '--lock', join(externalRepo.directory, 'external-lock.json'), '--baseline', baselineSha, '--catalog', fixture.catalogDir, '--package', newPackagePath, '--public-key', fixture.publicKeyPath, '--desktop-only'])
+  assert.equal(externalCheck.status, 0, externalCheck.stderr)
+})
+
+test('tampered package content or catalog signature is strictly rejected', async t => {
+  const fixture = await createSignedCatalogFixture(t)
+  const packagePath = fixture.packages['fixture.modern-probe@2.0.0'].path
+  const original = readFileSync(packagePath)
+
+  const rawTampered = Buffer.from(original)
+  rawTampered[rawTampered.length - 1] ^= 0x01
+  const tamperedPackagePath = join(fixture.directory, 'tampered.bmplugin')
+  writeFileSync(tamperedPackagePath, rawTampered)
+  const tamperedPackageReport = await verifyCatalogAndInstallerMatrix(root, {
+    catalog: fixture.catalogDir,
+    package: tamperedPackagePath,
+    publicKey: fixture.publicKeyPath,
+    desktopOnly: true,
+    platform: 'android'
+  })
+  assert.equal(tamperedPackageReport.ok, false)
+  assert.equal(tamperedPackageReport.package.status, 'failed')
+  assert.ok(tamperedPackageReport.problems.some(problem => problem.includes('package verification failed')))
+
+  const manifest = fixtureManifest('fixture.modern-probe', '2.0.0', '0.6.2', [
+    {name: 'files.read', required: true},
+    {name: 'views.open', required: false}
+  ])
+  const validArchive = buildPluginArchive(
+    new Map([
+      ['manifest.json', Buffer.from(JSON.stringify(manifest))],
+      ['code/main.js', Buffer.from('export default { }\n')]
+    ])
+  )
+  const mutatedContentPath = join(fixture.directory, 'mutated-content.bmplugin')
+  writeFileSync(mutatedContentPath, validArchive)
+  const mutatedContentReport = await verifyCatalogAndInstallerMatrix(root, {
+    catalog: fixture.catalogDir,
+    package: mutatedContentPath,
+    publicKey: fixture.publicKeyPath,
+    desktopOnly: true,
+    platform: 'android'
+  })
+  assert.equal(mutatedContentReport.ok, false)
+  assert.ok(mutatedContentReport.problems.some(problem => problem.includes('digest mismatch')))
+
+  const tamperedCatalogDir = join(fixture.directory, 'tampered-catalog')
+  cpSync(fixture.catalogDir, tamperedCatalogDir, {recursive: true})
+  const signedCatalogPath = join(tamperedCatalogDir, 'catalog-v3.json')
+  const signedBytes = readFileSync(signedCatalogPath)
+  signedBytes[signedBytes.length - 1] ^= 0x01
+  writeFileSync(signedCatalogPath, signedBytes)
+  const tamperedCatalogReport = await verifyCatalogAndInstallerMatrix(root, {
+    catalog: tamperedCatalogDir,
+    package: packagePath,
+    publicKey: fixture.publicKeyPath,
+    desktopOnly: true,
+    platform: 'android'
+  })
+  assert.equal(tamperedCatalogReport.ok, false)
+  assert.equal(tamperedCatalogReport.catalog.status, 'failed')
+  assert.ok(tamperedCatalogReport.problems.some(problem => problem.includes('catalog verification failed')))
+})
+
+test('verifyCatalogAndInstallerMatrix reports pending official artifact without external package input', async () => {
+  const report = await verifyCatalogAndInstallerMatrix(root, {})
+  assert.equal(report.ok, true)
+  assert.equal(report.catalog.status, 'pending')
+  assert.equal(report.package.status, 'pending')
+  assert.equal(report.officialRelease.status, 'pending')
+  assert.equal(report.officialRelease.expectedSha256, '5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff')
+  assert.match(report.officialRelease.hint, /--package <path>/)
+  assert.equal(
+    report.scenarios.every(scenario => scenario.status === 'pending'),
+    true
+  )
 })
 
 test('required capabilities block incompatible platforms while optional capabilities degrade without blocking install', () => {

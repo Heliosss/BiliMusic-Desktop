@@ -12,6 +12,7 @@ const runtimeBundle = await build({
     contents: `
       export * from './src/runtime/bootAssembly'
       export * from './src/runtime/recovery'
+      export {installMainWindowRuntime} from './src/app/mainWindowRuntime'
       export {RecoveryShell} from './src/runtime/RecoveryShell'
     `,
     resolveDir: process.cwd()
@@ -44,24 +45,31 @@ const runtimeBundle = await build({
         })
         builder.onLoad({filter: /.*/, namespace: 'r15-dep'}, ({path}) => {
           const name = path.split('/').at(-1)
+          const exports = [
+            'startAutomaticLyrics',
+            'startFloatingLyrics',
+            'startCreatorQueue',
+            'startListeningStatistics',
+            'startPreloadingNextTrack',
+            'installExtensionHost',
+            'installSafeAreaPlugins',
+            'startCloudSync',
+            'startFeedbackUpdateChecks',
+            'startMusicLexiconChecks',
+            'installPluginMaintenance',
+            'installAccountQueryScope',
+            'startUpdateChecks',
+            'installLocalPlayback'
+          ]
           return {
             loader: 'js',
             contents: `
-              const noop = () => () => {}
-              export const startAutomaticLyrics = noop
-              export const startFloatingLyrics = noop
-              export const startCreatorQueue = noop
-              export const startListeningStatistics = noop
-              export const startPreloadingNextTrack = noop
-              export const installExtensionHost = noop
-              export const installSafeAreaPlugins = noop
-              export const startCloudSync = noop
-              export const startFeedbackUpdateChecks = noop
-              export const startMusicLexiconChecks = noop
-              export const installPluginMaintenance = noop
-              export const installAccountQueryScope = noop
-              export const startUpdateChecks = noop
-              export const installLocalPlayback = noop
+              const start = (name, args) => {
+                const test = globalThis.r15Test
+                if (test && typeof test.startModule === 'function') return test.startModule(name, args)
+                return () => {}
+              }
+              ${exports.map(symbol => `export const ${symbol} = (...args) => start(${JSON.stringify(symbol)}, args)`).join('\n')}
               export const __depName = ${JSON.stringify(name)}
             `
           }
@@ -140,6 +148,83 @@ test('plugin startup exception is isolated without aborting core runtime or reco
   installed.stop()
   installed.stop()
   assert.deepEqual(stopped, [...started].reverse())
+})
+
+test('normal window entry isolates synchronous extensionHost failure before createRoot and cleans all started services', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const started = []
+  const stopped = []
+  const faults = []
+  globalThis.r15Test = {
+    startModule(name) {
+      if (name === 'installExtensionHost') throw new Error('extension host crashed synchronously')
+      started.push(name)
+      return () => stopped.push(name)
+    }
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  const testing = await import('@testing-library/react')
+  const stop = runtime.installMainWindowRuntime({}, {onFault: fault => faults.push(fault)})
+  assert.equal(typeof stop, 'function')
+  assert.deepEqual(
+    faults.map(fault => fault.module),
+    ['extensionHost']
+  )
+  assert.match(faults[0].message, /extension host crashed synchronously/)
+  assert.equal(stop.faults.length, 1)
+  assert.deepEqual(started, [
+    'installAccountQueryScope',
+    'installLocalPlayback',
+    'startUpdateChecks',
+    'startMusicLexiconChecks',
+    'startFeedbackUpdateChecks',
+    'installSafeAreaPlugins',
+    'installPluginMaintenance',
+    'startCloudSync',
+    'startAutomaticLyrics',
+    'startListeningStatistics',
+    'startPreloadingNextTrack',
+    'startCreatorQueue',
+    'startFloatingLyrics'
+  ])
+  const view = testing.render(createElement('main', null, '可用界面'))
+  assert.match(view.container.textContent, /可用界面/)
+  view.unmount()
+  stop()
+  stop()
+  assert.deepEqual(stopped, [...started].reverse())
+})
+
+test('required runtime module failure rolls back previously started services in reverse order', t => {
+  const started = []
+  const stopped = []
+  const faults = []
+  globalThis.r15Test = {
+    startModule(name) {
+      if (name === 'installLocalPlayback') throw new Error('local playback unavailable')
+      started.push(name)
+      return () => stopped.push(name)
+    }
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  let error
+  try {
+    runtime.installMainWindowRuntime({}, {onFault: fault => faults.push(fault)})
+  } catch (cause) {
+    error = cause
+  }
+  assert.match(error?.message ?? '', /local playback unavailable/)
+  assert.deepEqual(started, ['installAccountQueryScope'])
+  assert.deepEqual(stopped, ['installAccountQueryScope'])
+  assert.deepEqual(
+    faults.map(fault => fault.module),
+    ['localPlayback']
+  )
 })
 
 test('corrupt extension theme snapshot in boot.js is rejected and stripped without breaking default boot', async () => {
@@ -308,6 +393,127 @@ test('recovery shell works offline without plugins on database open failure and 
   testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
   assert.equal(retried, 1)
   view.unmount()
+})
+
+test('startup status read failures stay unknown and never render as healthy', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async () => null,
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+
+  const failed = await runtime.fetchStartupBootStatus(async () => {
+    throw new Error('ipc denied')
+  }, true)
+  assert.equal(failed.recoveryRequired, true)
+  assert.equal(failed.databaseOk, false)
+  assert.equal(runtime.resolveDatabaseStatus(failed), 'unknown')
+  assert.equal(failed.statusReadError, 'ipc denied')
+  const failedSummary = runtime.buildRecoverySummary(failed)
+  assert.match(failedSummary, /数据库状态：状态读取失败/)
+  assert.match(failedSummary, /ipc denied/)
+  assert.doesNotMatch(failedSummary, /数据库状态：正常/)
+
+  const malformed = await runtime.fetchStartupBootStatus(async () => null, true)
+  assert.equal(malformed.recoveryRequired, true)
+  assert.equal(malformed.databaseOk, false)
+  assert.equal(malformed.databaseStatus, 'unknown')
+  assert.match(malformed.statusReadError, /格式无效/)
+  assert.doesNotMatch(runtime.buildRecoverySummary(malformed), /数据库状态：正常/)
+
+  const preview = await runtime.fetchStartupBootStatus(async () => null, false)
+  assert.equal(preview.recoveryRequired, false)
+  assert.equal(runtime.resolveDatabaseStatus(preview), 'ok')
+
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: failed}))
+  assert.match(view.container.textContent, /状态读取失败/)
+  assert.match(view.container.textContent, /ipc denied/)
+  assert.ok(view.getByRole('button', {name: '开启插件安全模式'}))
+  assert.ok(view.getByRole('button', {name: '重置扩展主题'}))
+  assert.ok(view.getByRole('button', {name: '复制恢复摘要'}))
+  assert.ok(view.getByRole('button', {name: '重新尝试启动'}))
+  view.unmount()
+})
+
+test('startup retry uses the real database retry command and requires restart when optional services were skipped', async t => {
+  const dom = installDom()
+  t.after(() => removeDom(dom))
+  const testing = await import('@testing-library/react')
+  const calls = []
+  const status = {
+    recoveryRequired: false,
+    databaseOk: true,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: null,
+    code: null,
+    detail: null,
+    preservedDatabasePath: null
+  }
+  const result = await runtime.retryStartupDatabaseOpen(async (command, args) => {
+    calls.push([command, args])
+    return {recovered: true, restartRequired: true, status}
+  }, true)
+  assert.deepEqual(calls, [['startup_retry_database_open', undefined]])
+  assert.equal(result.recovered, true)
+  assert.equal(result.restartRequired, true)
+  assert.equal(runtime.resolveDatabaseStatus(result.status), 'ok')
+  await assert.rejects(
+    runtime.retryStartupDatabaseOpen(async () => ({recovered: true}), true),
+    /无效/
+  )
+  assert.equal(await runtime.retryStartupDatabaseOpen(async () => null, false), null)
+
+  globalThis.r15Test = {
+    isTauri: () => true,
+    invoke: async command => {
+      assert.equal(command, 'startup_retry_database_open')
+      return {recovered: true, restartRequired: true, status}
+    },
+    copyText: async () => {}
+  }
+  t.after(() => {
+    delete globalThis.r15Test
+  })
+  const failedStatus = {
+    recoveryRequired: true,
+    databaseOk: false,
+    databaseDeleted: false,
+    safeMode: false,
+    stage: 'database',
+    code: 'database_open_failed',
+    detail: 'file is not a database',
+    preservedDatabasePath: null
+  }
+  const view = testing.render(createElement(runtime.RecoveryShell, {status: failedStatus}))
+  await testing.act(async () => {
+    testing.fireEvent.click(view.getByRole('button', {name: '重新尝试启动'}))
+  })
+  assert.match(view.container.textContent, /完全退出并重新打开 BiliMusic/)
+  assert.doesNotMatch(view.container.textContent, /状态读取失败/)
+  view.unmount()
+})
+
+test('recovery shell scrolls in short viewports and uses typography tokens', async () => {
+  const css = await readFile('src/runtime/recovery.css', 'utf8')
+  assert.match(css, /\.recovery-shell\s*\{[^}]*height:\s*100%;/)
+  assert.match(css, /\.recovery-shell\s*\{[^}]*overflow-y:\s*auto;/)
+  assert.doesNotMatch(css, /\.recovery-shell\s*\{[^}]*position:\s*fixed;/)
+  assert.match(css, /\.recovery-shell\s*\{[^}]*-webkit-overflow-scrolling:\s*touch;/)
+  assert.match(css, /\.recovery-card\s*\{[^}]*margin:\s*auto;/)
+  assert.doesNotMatch(css, /\binset:/)
+  assert.doesNotMatch(css, /100vh/)
+  assert.doesNotMatch(css, /\bmin\(/)
+  assert.deepEqual(
+    css.split('\n').filter(line => line.includes('font-size:') && line.includes('px')),
+    []
+  )
 })
 
 test('R15 clears the last direction exception and large-screen no longer imports src/app', async () => {

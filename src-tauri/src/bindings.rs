@@ -241,6 +241,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::sync::sync_status,
             crate::interface::diagnostics::diagnostic_environment,
             crate::interface::diagnostics::startup_boot_status,
+            crate::interface::diagnostics::startup_retry_database_open,
             crate::interface::diagnostics::diagnostics_clear,
             crate::interface::diagnostics::diagnostics_ready,
             crate::interface::diagnostics::diagnostics_recent,
