@@ -6,9 +6,10 @@ import {dirname, join, relative, resolve} from 'node:path'
 import {performance} from 'node:perf_hooks'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
+import {Window as RemoteDomWindow} from '@remote-dom/polyfill'
 import {build} from 'esbuild'
 import ts from 'typescript'
-import {HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, PluginError, permissionsForCall, validateManifest, validateRequest} from '@bilimusic/plugin-sdk/contract'
+import {HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, PluginError, permissionsForCall, validateManifest, validateProtocolPayload, validateRequest} from '@bilimusic/plugin-sdk/contract'
 import {createSdk, decodeSdkValue} from '../../packages/plugin-sdk/sdk.mjs'
 import {buildPluginArchive, readPluginArchive, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import {validateArchitectureExceptions, verifyArchitectureGuards} from '../architecture-guards.mjs'
@@ -131,42 +132,241 @@ async function bundleModule(rootDir, contents, stubs = {}, options = {}) {
   return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
 }
 
-async function loadHostModules(rootDir) {
-  const stubs = {
-    '@tauri-apps/api/core': 'export const isTauri = () => false; export const invoke = (...args) => globalThis.__m5Host?.invoke?.(...args) ?? null',
-    '@tauri-apps/api/event': 'export const listen = async () => () => {}; export const emit = async () => {}',
-    '@tauri-apps/plugin-dialog': 'export const ask = async () => false; export const open = async () => null; export const save = async () => null',
-    '../../services/accountScope': 'export const accountEpoch = () => globalThis.__m5Host?.accountEpoch?.() ?? 0; export function advanceAccountEpoch() { globalThis.__m5Host?.advanceAccountEpoch?.() }',
-    '../../services/desktopApi': 'export const listPlaylists = async () => []; export const commandErrorMessage = error => String(error?.message || error); export const searchLyrics = async () => ({candidates: []})',
-    './host': 'export const dispatchProviderExtension = async () => []; export const useDesktopExtensions = {getState: () => ({extensions: []}), subscribe: () => () => {}}; export const contentProviders = {}',
-    './music': 'export const queueNextFromWorkspace = () => null; export const musicHandlers = {}',
-    './library': 'export const libraryHandlers = {}; export const playlistInfo = null; export const pluginPlaylistTracks = null'
+function createAcceptanceEnvironment() {
+  const listeners = new Map()
+  const storage = new Map()
+  const sessionStorage = new Map()
+  const audio = []
+  const audioPlayLog = []
+  const addListener = (type, callback) => {
+    if (!listeners.has(type)) listeners.set(type, new Set())
+    listeners.get(type).add(callback)
   }
-  return bundleModule(
-    rootDir,
-    `
-      export * from './src/features/plugins/capabilitySelection'
-      export {createApplicationHandlers, disposeHostedState, providesContract} from './src/features/plugins/workspace'
-      export {PluginSession, PluginCallError, requireAction, failure, record, string, integer, list} from './src/features/plugins/context'
-      export {createLyricProviderRegistry, subscribeLyricProviders, lyricProviderListenerCount, mapPluginLyricCandidates} from './src/features/plugins/lyricProviders'
-      export {ContentDirectory, ContentBindings, orderDigest} from './src/features/plugins/content'
-      export {createContentRegistry} from './src/features/plugins/contentProviders'
-      export {useStandardPages, openStandard, findStandard, discardStandard, StandardPage} from './src/features/plugins/standardPages'
-      export * from './src/features/plugins/providerGenerations'
-    `,
-    stubs
-  )
+  const removeListener = (type, callback) => {
+    listeners.get(type)?.delete(callback)
+  }
+  const localStorage = {
+    get length() {
+      return storage.size
+    },
+    key: index => [...storage.keys()][index] ?? null,
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, String(value)),
+    removeItem: key => storage.delete(key),
+    clear: () => storage.clear()
+  }
+  const remoteWindow = new RemoteDomWindow()
+  const document = remoteWindow.document
+  document.hidden = false
+  document.visibilityState = 'visible'
+  document.activeElement = null
+  if (document.documentElement && !document.documentElement.dataset) document.documentElement.dataset = {}
+  const windowObject = {
+    addEventListener: addListener,
+    removeEventListener: removeListener,
+    dispatchEvent(event) {
+      for (const callback of [...(listeners.get(event?.type) ?? [])]) callback(event)
+      return true
+    },
+    setInterval: () => 0,
+    clearInterval() {},
+    setTimeout,
+    clearTimeout,
+    location: {search: ''},
+    matchMedia: () => ({matches: false, addEventListener() {}, removeEventListener() {}}),
+    localStorage
+  }
+  windowObject.document = document
+  class FakeAudio {
+    src = ''
+    currentTime = 0
+    volume = 1
+    muted = false
+    duration = 120
+    playbackRate = 1
+    paused = true
+    ended = false
+    seeking = false
+    readyState = 3
+    error = null
+    plays = 0
+    preload = 'metadata'
+    handlers = new Map()
+    callbacks = {}
+    constructor() {
+      audio.push(this)
+    }
+    addEventListener(name, callback) {
+      if (!this.handlers.has(name)) this.handlers.set(name, new Set())
+      this.handlers.get(name).add(callback)
+      this.callbacks[name] = () => {
+        for (const handler of [...(this.handlers.get(name) ?? [])]) handler()
+      }
+    }
+    removeEventListener(name, callback) {
+      this.handlers.get(name)?.delete(callback)
+    }
+    pause() {
+      if (this.paused) return
+      this.paused = true
+      this.callbacks.pause?.()
+    }
+    load() {}
+    removeAttribute(name) {
+      if (name === 'src') this.src = ''
+    }
+    async play() {
+      this.paused = false
+      this.plays++
+      audioPlayLog.push({src: this.src, at: audioPlayLog.length + 1})
+      this.callbacks.playing?.()
+    }
+  }
+  const HTMLElement = remoteWindow.HTMLElement
+  return {
+    window: windowObject,
+    document,
+    localStorage,
+    sessionStorage,
+    audio,
+    audioPlayLog,
+    FakeAudio,
+    HTMLElement,
+    customElements: remoteWindow.customElements,
+    addListener,
+    removeListener
+  }
 }
 
-async function loadPlayerModules(rootDir) {
-  return bundleModule(
-    rootDir,
-    `
-      export {EntryPlayer} from './src/features/player/entryPlayer'
-      export {pendingListEntry, trackListEntry} from './src/features/player/listPlayback'
-      export {admitCatalogSnapshot, createBuiltInCatalogAdapter} from './src/features/player/catalogResolution'
-    `
-  )
+function installAcceptanceEnvironment(hostState) {
+  const keys = ['window', 'document', 'localStorage', 'sessionStorage', 'Audio', 'HTMLElement', 'requestAnimationFrame', 'customElements']
+  const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+  const environment = createAcceptanceEnvironment()
+  globalThis.window = environment.window
+  globalThis.document = environment.document
+  globalThis.customElements = environment.customElements
+  globalThis.localStorage = environment.localStorage
+  globalThis.sessionStorage = {
+    getItem: key => environment.sessionStorage.get(key) ?? null,
+    setItem: (key, value) => environment.sessionStorage.set(key, String(value)),
+    removeItem: key => environment.sessionStorage.delete(key)
+  }
+  globalThis.Audio = environment.FakeAudio
+  globalThis.HTMLElement = environment.HTMLElement
+  globalThis.requestAnimationFrame = callback => {
+    callback?.(0)
+    return 0
+  }
+  hostState.audio = environment.audio
+  hostState.audioPlayLog = environment.audioPlayLog
+  return {
+    environment,
+    restore() {
+      for (const key of keys) {
+        const descriptor = previous.get(key)
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else delete globalThis[key]
+      }
+    }
+  }
+}
+
+const acceptanceStubs = {
+  '@tauri-apps/api/core': `
+    export const isTauri = () => false
+    export const invoke = (...args) => {
+      const host = globalThis.__m5Host
+      return Promise.resolve(host?.invoke ? host.invoke(...args) : null)
+    }
+    export const addPluginListener = async () => ({unregister: async () => {}})
+    export class Channel { onmessage = null }
+  `,
+  '@tauri-apps/api/event': 'export const listen = async () => () => {}; export const emit = async () => {}',
+  '@tauri-apps/plugin-dialog': 'export const ask = async () => false; export const open = async () => null; export const save = async () => null',
+  '../../services/accountScope': 'export const accountEpoch = () => globalThis.__m5Host?.accountEpoch?.() ?? 0; export function advanceAccountEpoch() { globalThis.__m5Host?.advanceAccountEpoch?.() }',
+  '../../services/platform':
+    'export const isLargeScreen = false; export const isMobile = false; export const isIOS = false; export const isAndroid = false; export const isOHOS = false; export const externalDesktopPlugins = false; export const supportsSafeAreaTweak = false; export const needsDecodedFrameBeforeVideoSeek = false',
+  '../../services/desktopApi': `
+    export const inDesktopShell = true
+    export const FAVORITES_PLAYLIST_ID = 'system:favorites'
+    export const listPlaylists = async () => []
+    export const commandErrorMessage = error => String(error?.message || error)
+    export const searchLyrics = async () => ({candidates: []})
+    export const searchMetadataCatalog = async () => null
+    export const loadRecognitionUploaderAffinities = async () => globalThis.__m5Host?.uploaderAffinities ?? new Map()
+    export const getVideoParts = bvid => {
+      const host = globalThis.__m5Host
+      return Promise.resolve(host?.getVideoParts ? host.getVideoParts(bvid) : null)
+    }
+    export const toTrackInput = track => track
+    export const fromStoredTrack = track => track
+    export const lyricMatchVersion = async () => 'first'
+    export const configureLoudnessMode = async () => ({gainDb: 0})
+    export const getTrackPlaybackPlan = async track => ({
+      url: globalThis.__m5Host?.playbackUrl?.(track.id) ?? 'm5-audio://' + encodeURIComponent(track.id),
+      loudnessGainDb: 0,
+      source: 'online',
+      requestedQuality: 0,
+      actualQuality: 0,
+      codec: 'aac'
+    })
+    export const getTrackPlaybackUrl = async track => globalThis.__m5Host?.playbackUrl?.(track.id) ?? 'm5-audio://' + encodeURIComponent(track.id)
+    export const recordPlayedTrack = async track => (globalThis.__m5Host?.recordPlayedTrack ? globalThis.__m5Host.recordPlayedTrack(track) : track)
+    export const getVideoSource = async () => ({videoUrl: '', mimeType: '', codecs: '', bandwidth: 0})
+    export const getPlaybackSource = async () => ({qualityId: 0, audioUrl: '', backupUrls: [], mimeType: '', codecs: '', bandwidth: 0})
+    export const searchBilibili = async () => ({items: [], pageSize: 20, total: 0})
+  `,
+  './host': 'export const dispatchProviderExtension = async () => []; export const useDesktopExtensions = {getState: () => ({extensions: []}), subscribe: () => () => {}}; export const contentProviders = {}',
+  './library': 'export const libraryHandlers = {}; export const playlistInfo = null; export const pluginPlaylistTracks = null',
+  '../library/demoTracks': 'export const demoTracks = []',
+  '../../services/mediaSources': 'export const getSeason = () => null; export const seasonTracks = () => []; export const videoDetailFromTrack = () => ({parts: []}); export const favoriteVideoTrack = () => null; export const seasonCollection = () => null',
+  '../../services/playlistImport': 'export const findImportCandidates = async () => []; export const searchReplacementVideos = async () => ({items: [], pageSize: 20, total: 0})',
+  '../../services/playbackChapters': 'export const listOfficialChapters = async () => []; export const readSavedChapters = async () => ({revision: "", chapters: []}); export const writeSavedChapters = async () => {}',
+  '../../services/videoPages': 'export const getVideoPages = async () => []'
+}
+
+let hostBundleCounter = 0
+
+async function loadHostModules(rootDir, options = {}) {
+  const result = await build({
+    absWorkingDir: rootDir,
+    stdin: {
+      contents: `
+        export const __m5AcceptanceBundleNonce = ${++hostBundleCounter}
+        export * from './src/features/plugins/capabilitySelection'
+        export {createApplicationHandlers, disposeHostedState, providesContract} from './src/features/plugins/workspace'
+        export {PluginSession, PluginCallError, requireAction, failure, record, string, integer, list} from './src/features/plugins/context'
+        export {createLyricProviderRegistry, subscribeLyricProviders, lyricProviderListenerCount, mapPluginLyricCandidates} from './src/features/plugins/lyricProviders'
+        export {ContentDirectory, ContentBindings, orderDigest} from './src/features/plugins/content'
+        export {createContentRegistry} from './src/features/plugins/contentProviders'
+        export {useStandardPages, openStandard, findStandard, discardStandard, StandardPage} from './src/features/plugins/standardPages'
+        export * from './src/features/plugins/providerGenerations'
+        export {entryHandlers} from './src/features/plugins/entryHandlers'
+        export {musicHandlers} from './src/features/plugins/music'
+        export {usePlayerStore, entryPlayer} from './src/features/player/playerStore'
+        export {EntryPlayer} from './src/features/player/entryPlayer'
+        export {pendingListEntry, trackListEntry} from './src/features/player/listPlayback'
+        export {admitCatalogSnapshot, createBuiltInCatalogAdapter} from './src/features/player/catalogResolution'
+      `,
+      resolveDir: rootDir
+    },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'm5-host-boundary',
+        setup(builder) {
+          builder.onResolve({filter: /.*/}, args => (Object.hasOwn(acceptanceStubs, args.path) ? {path: args.path, namespace: 'r18-m5-stub'} : null))
+          builder.onLoad({filter: /.*/, namespace: 'r18-m5-stub'}, ({path}) => ({loader: 'js', contents: acceptanceStubs[path]}))
+        }
+      },
+      ...(options.buildPlugins ?? [])
+    ]
+  })
+  return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'))
 }
 
 async function loadRuntimeModules(rootDir) {
@@ -1760,12 +1960,23 @@ function runRustRollbackHostTests(rootDir) {
     const result = spawnSync('cargo', rustTestArgs([filter]), {cwd: rootDir, encoding: 'utf8', env: rustTestEnv(), timeout: 180_000})
     const stdout = String(result.stdout ?? '')
     const stderr = String(result.stderr ?? '')
-    const ran = /running 1 test/.test(stdout) && /test result: ok\. 1 passed/.test(stdout)
+    const runningMatch = /running (\d+) tests?/.exec(stdout)
+    const summaryMatch = /test result: ok\. (\d+) passed; (\d+) failed/.exec(stdout)
+    const runningCount = Number(runningMatch?.[1] ?? 0)
+    const passedCount = Number(summaryMatch?.[1] ?? 0)
+    const failedCount = Number(summaryMatch?.[2] ?? 0)
+    const matchedTargets = stdout.split('\n').filter(line => line.startsWith('test ') && line.endsWith(' ... ok') && line.includes(filter))
+    const ran = !result.error && result.status === 0 && runningCount >= 1 && passedCount >= 1 && failedCount === 0 && matchedTargets.length >= 1
     return {
       filter,
       status: result.status,
       passed: !result.error && result.status === 0 && ran,
       ran,
+      runningCount,
+      passedCount,
+      failedCount,
+      matchedTests: matchedTargets.length,
+      targetTests: matchedTargets.map(line => line.replace(/^test /, '').replace(/ \.\.\. ok$/, '')),
       error: result.error ? result.error.message : null,
       stdoutTail: stdout.split('\n').slice(-8).join('\n'),
       stderrTail: stderr.split('\n').slice(-4).join('\n')
@@ -2129,18 +2340,6 @@ async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules
   }
 }
 
-function makeTrackFromSource(source, entry, part = 1) {
-  const bvid = source.videoId
-  return {
-    id: `bilibili:${bvid}:${part}`,
-    title: entry.title,
-    artist: entry.artists?.join(' / ') ?? entry.artistCredit ?? '',
-    durationSeconds: Math.round((entry.durationMs ?? 0) / 1000),
-    liked: false,
-    source: {provider: 'bilibili', bvid, cid: 100000 + part, page: part}
-  }
-}
-
 function createPlayerPorts(player, played, errors) {
   return {
     read: () => player,
@@ -2201,7 +2400,25 @@ async function waitFor(predicate, label, timeoutMs = 5000) {
   throw new Error(`Timed out waiting for ${label}`)
 }
 
-async function createSampleRuntime(rootDir, host, packed, hostState) {
+function errorDetails(error) {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return {code: error.code, message: typeof error.message === 'string' && error.message ? error.message : '插件操作失败'}
+  }
+  if (error instanceof Error) return {code: 'internal', message: error.message}
+  return {code: 'internal', message: String(error)}
+}
+
+function normalizeThrownError(error) {
+  if (error && typeof error === 'object' && typeof error.code === 'string' && typeof error.message === 'string') return error
+  const details = errorDetails(error)
+  return Object.assign(new Error(details.message), {code: details.code})
+}
+
+function formatHostError(entry) {
+  return `${entry?.method ?? 'host'}: ${entry?.code ?? 'internal'}: ${entry?.message ?? '未知错误'}`
+}
+
+async function createSampleRuntime(rootDir, host, packed, hostState, options = {}) {
   const {manifest, digest} = packed
   const sdkUrl = pathToFileURL(join(rootDir, 'packages/plugin-sdk/sdk.mjs')).href
   const uiUrl = pathToFileURL(join(rootDir, 'packages/plugin-ui/index.mjs')).href
@@ -2212,23 +2429,45 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
   if (typeof uiFactory !== 'function') throw new Error('Packaged sample standard UI does not export default view factory')
   const uiPackage = await import(uiUrl)
   uiPackage.element('Stack', {})
-  const previousAnimationFrame = globalThis.requestAnimationFrame
-  if (typeof globalThis.requestAnimationFrame !== 'function') globalThis.requestAnimationFrame = () => 0
 
   const instance = `m5-r18-sample-${++sampleInstanceCounter}`
   const grants = manifest.permissions.map(({name, scope}) => ({name, ...(scope ? {scope} : {})}))
   const session = new host.PluginSession(instance, manifest, grants)
   const installed = [{manifest, digest, grants}]
-  const playCalls = []
+  const playListCalls = []
+  const playListFailures = []
+  const hostErrors = []
+  const extensionCalls = []
   const broadcastEvents = []
   const registrationErrors = []
   const registrationTasks = []
+  const activeSubscriptions = new Set()
   const standardWorkers = new Map()
+  const played = []
   const previousInvoke = hostState.invoke
   let sdkRuntime
   let appHandlers
   let requestSequence = 0
   let currentContext = {}
+  let initialSource
+  let closed = false
+  let closing = false
+  let sdkDisposed = false
+  let unsubscribePlayback = () => {}
+
+  function recordHostError(method, error, call, stage = 'handler') {
+    if (closing) return
+    const details = errorDetails(error)
+    hostErrors.push({
+      method,
+      stage,
+      request: call?.request ?? null,
+      plugin: call?.plugin ?? manifest.id,
+      code: details.code,
+      message: details.message,
+      context: call?.context && typeof call.context === 'object' ? {...call.context} : {}
+    })
+  }
 
   async function invokePlugin(method, payload) {
     if (!sdkRuntime) throw new PluginError('cancelled', '插件尚未启动')
@@ -2245,6 +2484,14 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
   const contentRegistry = host.createContentRegistry(
     async (plugin, _kind, payload) => {
       if (plugin !== manifest.id) throw new PluginError('not_found', '未知插件')
+      extensionCalls.push({
+        plugin,
+        method: payload?.method ?? null,
+        contract: payload?.contract ?? null,
+        id: payload?.id ?? null,
+        directory: payload?.input?.directory ?? null,
+        sourceEntryId: payload?.input?.sourceEntryId ?? null
+      })
       return invokePlugin('extension', payload)
     },
     () => hostState.accountEpoch()
@@ -2267,18 +2514,28 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
 
   async function routeHostCall(call) {
     const handler = appHandlers[call.method]
-    if (!handler) throw new PluginError('unsupported', '当前环境未提供此插件接口')
-    session.check()
-    if (!call.method.startsWith('$')) {
-      validateRequest(call.method, call.args)
-      for (const permission of permissionsForCall(call.method, call.args)) session.grant(permission)
+    if (!handler) {
+      const error = new PluginError('unsupported', '当前环境未提供此插件接口')
+      recordHostError(call.method, error, call)
+      throw normalizeThrownError(error)
     }
-    const result = await handler(session, call)
-    session.check()
-    return result ?? null
+    try {
+      session.check()
+      if (!call.method.startsWith('$')) {
+        validateRequest(call.method, call.args)
+        for (const permission of permissionsForCall(call.method, call.args)) session.grant(permission)
+      }
+      const result = await handler(session, call)
+      session.check()
+      return result ?? null
+    } catch (error) {
+      recordHostError(call.method, error, call)
+      throw normalizeThrownError(error)
+    }
   }
 
   async function hostRequest(method, args, options) {
+    const postComplete = []
     const call = {
       request: `m5-sample-${++requestSequence}`,
       plugin: manifest.id,
@@ -2289,9 +2546,35 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
       context: currentContext && typeof currentContext === 'object' ? currentContext : {},
       manifest,
       grants,
-      signal: options?.signal ?? session.signal
+      signal: options?.signal ?? session.signal,
+      afterComplete(task) {
+        if (typeof task === 'function') postComplete.push(task)
+      }
     }
-    return routeHostCall(call)
+    let result
+    try {
+      result = await routeHostCall(call)
+    } catch (error) {
+      if (method === 'player.playList') {
+        const details = errorDetails(error)
+        playListFailures.push({args, code: details.code, message: details.message})
+      }
+      throw error
+    }
+    if (method === 'player.playList') playListCalls.push({args, result, context: {...call.context}})
+    if (postComplete.length) {
+      const tasks = postComplete.splice(0)
+      setTimeout(() => {
+        for (const task of tasks) {
+          try {
+            task()
+          } catch (error) {
+            recordHostError(method, error, call, 'afterComplete')
+          }
+        }
+      }, 0)
+    }
+    return result
   }
 
   function notifyHost(method, args) {
@@ -2346,29 +2629,40 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
   }
 
   const viewDeclaration = manifest.contributes?.views?.find(item => item.renderer === 'standard')
-  hostState.invoke = async (command, args) => {
-    if (command === 'extension_standard_view') {
-      const {message} = args
-      if (message?.kind === 'dispatch') {
-        const action = typeof message.action === 'string' ? message.action : ''
-        if (!/^[A-Za-z]\w*$/.test(action)) throw new PluginError('stale_context', '动作无效')
-        const userInitiated = ['press', 'select', 'menu', 'selectVideo', 'retry', 'refresh', 'submit', 'change'].includes(message.event)
-        return invokePlugin('view', {
-          id: viewDeclaration?.registration ?? viewDeclaration?.id,
-          action,
-          payload: message.payload ?? null,
-          window: args.page,
-          context: {trigger: 'view', userInitiated, actionAt: Date.now(), view: args.page, sourceEntryId: message.entry}
-        })
-      }
-      return handleStandardView(args)
-    }
+  const gestureEvents = new Set(['press', 'select', 'menu', 'selectVideo', 'retry', 'refresh', 'submit', 'change'])
+  async function handleStandardViewDispatch(args, message) {
+    const action = typeof message.action === 'string' ? message.action : ''
+    if (!/^[A-Za-z]\w*$/.test(action)) throw new PluginError('stale_context', '动作无效')
+    const userInitiated = options.suppressViewGesture ? false : gestureEvents.has(message.event)
+    return invokePlugin('view', {
+      id: viewDeclaration?.registration ?? viewDeclaration?.id,
+      action,
+      payload: message.payload ?? null,
+      window: args.page,
+      context: {trigger: 'view', userInitiated, actionAt: Date.now(), view: args.page, sourceEntryId: message.entry}
+    })
+  }
+  function bridgeHostCommand(command) {
+    if (command === 'content_visibility') return {session: 'm5-acceptance', rules: []}
+    if (command === 'extension_task_scope') return {partition: 'device', session: 'm5-acceptance'}
+    if (command === 'listening_scope') return 'm5-acceptance'
+    if (command === 'account_session') return 'm5-acceptance-account'
     return null
   }
+  hostState.invoke = async (command, args) => {
+    if (command !== 'extension_standard_view') return bridgeHostCommand(command)
+    if (args.message?.kind === 'dispatch') return handleStandardViewDispatch(args, args.message)
+    return handleStandardView(args)
+  }
 
-  appHandlers = host.createApplicationHandlers(ports)
-  appHandlers['host.getInfo'] = async pluginSession => {
+  const runtimeHandlers = {
+    ...host.musicHandlers,
+    ...host.createApplicationHandlers(ports),
+    ...host.entryHandlers(contentRegistry, plugin => (plugin === manifest.id && !session.signal.aborted ? session : undefined))
+  }
+  runtimeHandlers['host.getInfo'] = async pluginSession => {
     pluginSession.check()
+    const supportsQueue = Boolean(runtimeHandlers['player.playList'] && runtimeHandlers['player.getQueueEntries'])
     return {
       platform: 'macos',
       appVersion: '0.6.2',
@@ -2378,64 +2672,56 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
         ...HOST_CONTRACTS,
         'standard-ui': PROTOCOL_VERSIONS['standard-ui'],
         'standard-navigation': PROTOCOL_VERSIONS['standard-navigation'],
-        'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']
+        ...(supportsQueue ? {'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']} : {})
       },
       components: Object.keys(STANDARD_COMPONENTS),
-      features: ['host.getInfo', 'views.open', 'views.post', 'player.playList', 'extensions.provide'],
+      features: Object.keys(runtimeHandlers).filter(key => !key.startsWith('$')),
       capabilities: {},
       limits: {fileChunkBytes: 512 * 1024, audioDurationMs: 15000}
     }
   }
-  appHandlers['player.playList'] = async (pluginSession, call) => {
-    host.requireAction(call)
-    pluginSession.allow('player.control', 'actions', 'play')
-    const input = host.record(call.args[0])
-    const snapshotName = host.string(input.snapshot)
-    const sourceEntryId = host.string(input.sourceEntryId)
-    const owner = contentRegistry.forPlugin(manifest.id)
-    const directory = owner.open({directory: snapshotName})
-    const shown = await directory.ensure({signal: call.signal})
-    const entry = shown.items.get(sourceEntryId)
-    if (!entry) throw new PluginError('stale_context', '列表已更新')
-    if (!entry.playback || entry.playback.kind !== 'resolve') throw new PluginError('invalid_argument', '条目缺少解析器')
-    const resolved = await directory.resolve(shown, entry.playback.resolver, entry, 'play', {signal: call.signal})
-    if (resolved.kind === 'unavailable') throw new PluginError('not_found', '没有可用的候选源')
-    const choice = resolved.kind === 'candidates' ? resolved.items[0] : resolved
-    if (!choice || choice.kind !== 'source') throw new PluginError('not_found', '没有可用的候选源')
-    const track = makeTrackFromSource(choice.source, entry, choice.source.part ?? 1)
-    playCalls.push({snapshot: snapshotName, sourceEntryId, trackId: track.id, directoryIds: [...shown.ids]})
-    return {queueId: 'm5-r18-sample-queue', revision: 'm5-r18-sample-queue/1', current: sourceEntryId, trackId: track.id}
-  }
-  appHandlers.$register = (pluginSession, call) => {
+  runtimeHandlers.$register = (pluginSession, call) => {
     const [kind, raw] = call.args
-    if (kind === 'extension') return appHandlers.$registerExtension(pluginSession, call)
+    if (kind === 'extension') return runtimeHandlers.$registerExtension(pluginSession, call)
     if (kind === 'command' && manifest.contributes?.commands?.some(item => item.id === raw)) return null
     if (kind === 'view' && manifest.contributes?.views?.some(item => item.id === raw)) return null
     throw new PluginError('permission_denied', '请先在插件清单中声明入口')
   }
-  const baseUnregister = appHandlers.$unregister
-  appHandlers.$unregister = (pluginSession, call) => {
+  const baseUnregister = runtimeHandlers.$unregister
+  runtimeHandlers.$unregister = (pluginSession, call) => {
     if (call.args[0] !== 'extension') return null
     return baseUnregister ? baseUnregister(pluginSession, call) : null
   }
-  appHandlers.$subscribe = () => null
-  appHandlers.$unsubscribe = () => null
+  runtimeHandlers.$subscribe = (pluginSession, call) => {
+    if (typeof call.args[0] === 'string') activeSubscriptions.add(`${instance}:${call.args[0]}`)
+    return null
+  }
+  runtimeHandlers.$unsubscribe = (pluginSession, call) => {
+    if (typeof call.args[0] === 'string') activeSubscriptions.delete(`${instance}:${call.args[0]}`)
+    return null
+  }
+  appHandlers = runtimeHandlers
 
-  try {
-    await entryModule.activate(sdkRuntime.sdk)
-  } catch (error) {
-    throw new Error(`Sample activate(sdk) failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
-  }
-  await Promise.allSettled(registrationTasks)
-  if (registrationErrors.length) {
-    const error = registrationErrors[0]
-    throw new Error(`Sample provider registration failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
-  }
-  contentRegistry.reconcile(installed)
-  const dynamicProviders = host.dynamicProviderRecords(host.providerScope(ports))
-  const providerContracts = dynamicProviders.map(provider => provider.contract).sort(compareText)
+  unsubscribePlayback = host.usePlayerStore.subscribe((state, previous) => {
+    const current = state.current
+    if (!current) return
+    if (state.status === 'playing' && (previous.status !== 'playing' || previous.current?.id !== current.id)) {
+      played.push({
+        id: current.id,
+        title: current.title,
+        bvid: current.source?.bvid ?? null,
+        cid: current.source?.cid ?? null,
+        page: current.source?.page ?? null
+      })
+    }
+  })
 
   async function close() {
+    if (closed) return
+    closed = true
+    closing = true
+    unsubscribePlayback()
+    unsubscribePlayback = () => {}
     for (const [page, handler] of [...standardWorkers]) {
       standardWorkers.delete(page)
       try {
@@ -2445,13 +2731,63 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
       }
     }
     session.stop()
-    host.disposeHostedState(session, ports)
-    contentRegistry.clear()
-    sdkRuntime.dispose()
+    try {
+      host.disposeHostedState(session, ports)
+    } catch {
+      // Continue releasing the hosted session state.
+    }
+    try {
+      contentRegistry.clear()
+    } catch {
+      // Continue clearing the content registry.
+    }
+    if (sdkRuntime) {
+      try {
+        sdkRuntime.dispose()
+        sdkDisposed = true
+      } catch {
+        // Continue restoring the bridge.
+      }
+    }
+    await Promise.allSettled(registrationTasks)
     hostState.invoke = previousInvoke
-    if (previousAnimationFrame === undefined) delete globalThis.requestAnimationFrame
-    else globalThis.requestAnimationFrame = previousAnimationFrame
   }
+
+  function cleanupState() {
+    return {
+      closed,
+      sessionAborted: session.signal.aborted,
+      standardPages: host.useStandardPages.getState().pages.filter(page => page.session === session).length,
+      standardWorkers: standardWorkers.size,
+      activeSubscriptions: activeSubscriptions.size,
+      invokeRestored: hostState.invoke === previousInvoke,
+      sdkDisposed,
+      contentSourceAborted: initialSource ? initialSource.signal.aborted : true
+    }
+  }
+
+  try {
+    try {
+      await entryModule.activate(sdkRuntime.sdk)
+    } catch (error) {
+      throw new Error(`Sample activate(sdk) failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
+    }
+    await Promise.allSettled(registrationTasks)
+    if (registrationErrors.length) {
+      const error = registrationErrors[0]
+      throw new Error(`Sample provider registration failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
+    }
+    contentRegistry.reconcile(installed)
+    initialSource = contentRegistry.forPlugin(manifest.id)
+  } catch (error) {
+    await close()
+    const wrapped = error instanceof Error ? error : new Error(String(error))
+    wrapped.m5Cleanup = cleanupState()
+    throw wrapped
+  }
+
+  const dynamicProviders = host.dynamicProviderRecords(host.providerScope(ports))
+  const providerContracts = dynamicProviders.map(provider => provider.contract).sort(compareText)
 
   return {
     manifest,
@@ -2462,72 +2798,36 @@ async function createSampleRuntime(rootDir, host, packed, hostState) {
     grants,
     contentRegistry,
     ports,
-    playCalls,
+    playListCalls,
+    playListFailures,
+    hostErrors,
+    extensionCalls,
     broadcastEvents,
     providerContracts,
+    played,
+    audioPlayLog: hostState.audioPlayLog ?? [],
     directoryName: 'r18-sample-chart',
     invokePlugin,
     async openDirectory() {
       const owner = contentRegistry.forPlugin(manifest.id)
       return owner.open({directory: 'r18-sample-chart'})
     },
-    close
+    get engine() {
+      return host.entryPlayer
+    },
+    get store() {
+      return host.usePlayerStore
+    },
+    get providerSource() {
+      return initialSource
+    },
+    close,
+    cleanupState
   }
 }
 
-async function buildSampleAdapter(host, directory, snapshot, controller, flow) {
-  return {
-    signal: controller.signal,
-    origin: {
-      plugin: 'bilimusic-examples.r18-independent-sample',
-      digest: 'sample-digest-1',
-      query: directory.query,
-      listRevision: snapshot.revision,
-      orderDigest: await host.orderDigest(snapshot.ids),
-      continuous: false
-    },
-    resolutionOwner: 'plugin',
-    async details(ids) {
-      return ids.map(id => snapshot.items.get(id)).filter(Boolean)
-    },
-    async resolve(entry, cancel) {
-      flow.resolveCalls++
-      const result = await directory.resolve(snapshot, 'sources', entry, 'play', {signal: cancel})
-      if (result.kind === 'unavailable') return undefined
-      const choice = result.kind === 'candidates' ? result.items[0] : result
-      if (!choice || choice.kind !== 'source') return undefined
-      return makeTrackFromSource(choice.source, entry, choice.source.part ?? 1)
-    }
-  }
-}
-
-async function runSampleDelayedQueueStep(host, playerModules, runtime, controller, flow, recorder, cleanups) {
-  const directory = await runtime.openDirectory()
-  const snapshot = await directory.ensure()
-  const adapter = await buildSampleAdapter(host, directory, snapshot, controller, flow)
-  const entries = snapshot.ids.map(id => playerModules.pendingListEntry(id, snapshot.items.get(id)))
-  const built = playerModules.admitCatalogSnapshot({
-    entries,
-    selection: {kind: 'sourceEntry', sourceEntryId: 'sample-1'},
-    sourceId: 'sample-src',
-    origin: adapter.origin,
-    mode: 'play'
-  })
-  const player = {current: null, queue: [], shuffled: false, repeatMode: 'off', occurrences: undefined}
-  const played = []
-  const errors = []
-  const engine = new playerModules.EntryPlayer(createPlayerPorts(player, played, errors))
-  cleanups.push(() => engine.reset())
-  engine.admit(built.queue, {sourceId: 'sample-src', source: adapter})
-  const pendingBeforeResolve = engine.queue.entries.filter(row => !row.track).length
-  await engine.select(built.queue.current)
-  recorder.assert('sample directory snapshot from real provider enters queue with delayed resolution', snapshot.ids.length === 3 && pendingBeforeResolve === 3 && played.length === 1, {pendingBeforeResolve, resolveCalls: flow.resolveCalls})
-  recorder.assert('delayed resolution plays sample candidate source through registered resolve provider', played[0]?.id === 'bilibili:BV1r18samp01:1' && flow.resolveCalls === 1, {playedId: played[0]?.id, resolveCalls: flow.resolveCalls})
-  return {directory, engine, played}
-}
-
-async function runManualReplacementStep(engine, played, flow, recorder) {
-  const manualRow = engine.queue.entries[1]
+async function runManualReplacementStep(runtime, resolveCount, recorder) {
+  const engine = runtime.engine
   const manualTrack = {
     id: 'bilibili:BV1MANUAL001:900001',
     title: '手动替换视频版本',
@@ -2536,16 +2836,123 @@ async function runManualReplacementStep(engine, played, flow, recorder) {
     liked: false,
     source: {provider: 'bilibili', bvid: 'BV1MANUAL001', cid: 900001, page: 1}
   }
-  engine.rebind(engine.queue.queueId, manualRow.queueEntryId, manualTrack, true)
-  const resolveCallsBeforeManualSelect = flow.resolveCalls
-  await engine.select(manualRow.queueEntryId)
-  const manualRowAfterSelect = engine.queue.entries.find(row => row.queueEntryId === manualRow.queueEntryId)
-  recorder.assert('manual video binding takes precedence over automatic resolution', played.at(-1)?.id === manualTrack.id && flow.resolveCalls === resolveCallsBeforeManualSelect && manualRowAfterSelect?.manual === true, {
-    playedId: played.at(-1)?.id,
-    resolveCallsBeforeManualSelect,
-    resolveCalls: flow.resolveCalls
+  const initialQueue = engine.queue
+  const manualRowBefore = initialQueue.entries.find(row => row.sourceEntryId === 'sample-2') ?? initialQueue.entries[1]
+  const indexBefore = initialQueue.entries.findIndex(row => row.queueEntryId === manualRowBefore.queueEntryId)
+  const before = {
+    queueId: initialQueue.queueId,
+    queueEntryId: manualRowBefore.queueEntryId,
+    sourceEntryId: manualRowBefore.sourceEntryId,
+    index: indexBefore,
+    manual: Boolean(manualRowBefore.manual),
+    trackId: manualRowBefore.track?.id ?? null,
+    resolveCalls: resolveCount(),
+    playedCount: runtime.played.length,
+    lastPlayedId: runtime.played.at(-1)?.id ?? null
+  }
+  engine.rebind(before.queueId, manualRowBefore.queueEntryId, manualTrack, true)
+  const reboundRow = engine.queue.entries.find(row => row.queueEntryId === manualRowBefore.queueEntryId)
+  await engine.select(manualRowBefore.queueEntryId)
+  await waitFor(() => runtime.played.length > before.playedCount && runtime.played.at(-1)?.id === manualTrack.id, 'manual replacement playback on the button-created queue')
+  const afterQueue = engine.queue
+  const afterRow = afterQueue.entries.find(row => row.queueEntryId === manualRowBefore.queueEntryId)
+  const after = {
+    queueId: afterQueue.queueId,
+    queueEntryId: afterRow?.queueEntryId ?? null,
+    sourceEntryId: afterRow?.sourceEntryId ?? null,
+    index: afterQueue.entries.findIndex(row => row.queueEntryId === afterRow?.queueEntryId),
+    manual: afterRow?.manual === true,
+    trackId: afterRow?.track?.id ?? null,
+    resolveCalls: resolveCount(),
+    playedCount: runtime.played.length,
+    lastPlayedId: runtime.played.at(-1)?.id ?? null
+  }
+  const sameQueueIdentity = before.queueId === after.queueId && before.queueEntryId === after.queueEntryId && after.queueId === engine.queue.queueId
+  recorder.assert('manual replacement keeps the button-created queue and entry identity', sameQueueIdentity, {before, after, rebindManual: reboundRow?.manual === true})
+  const manualPrecedence = after.manual === true && after.trackId === manualTrack.id && after.lastPlayedId === manualTrack.id && after.resolveCalls === before.resolveCalls
+  recorder.assert('manual video binding takes precedence over automatic resolution', manualPrecedence, {
+    playedId: after.lastPlayedId,
+    resolveCallsBeforeManualSelect: before.resolveCalls,
+    resolveCalls: after.resolveCalls,
+    manualRow: afterRow && {manual: afterRow.manual, trackId: afterRow.track?.id}
   })
-  return {manualRow, manualTrack}
+  return {
+    manualRow: {queueEntryId: after.queueEntryId, sourceEntryId: after.sourceEntryId},
+    manualTrack,
+    before,
+    after,
+    resolveDelta: after.resolveCalls - before.resolveCalls
+  }
+}
+
+async function runQueueAdvanceStep(runtime, resolveCount, manual, expected, recorder) {
+  const engine = runtime.engine
+  const thirdTrackId = `bilibili:${expected.thirdBvid}:${expected.thirdCid}`
+  const beforeQueue = engine.queue
+  const beforeIndex = beforeQueue.entries.findIndex(row => row.queueEntryId === beforeQueue.current)
+  const before = {
+    queueId: beforeQueue.queueId,
+    queueEntryId: beforeQueue.current,
+    sourceEntryId: beforeQueue.entries[beforeIndex]?.sourceEntryId ?? null,
+    index: beforeIndex,
+    resolveCalls: resolveCount(),
+    playedCount: runtime.played.length,
+    lastPlayedId: runtime.played.at(-1)?.id ?? null
+  }
+  await engine.advance(1, true)
+  await waitFor(() => runtime.played.length > before.playedCount && runtime.played.at(-1)?.id === thirdTrackId, 'queue next via engine.advance')
+  const nextQueue = engine.queue
+  const nextIndex = nextQueue.entries.findIndex(row => row.queueEntryId === nextQueue.current)
+  const nextRow = nextQueue.entries[nextIndex]
+  const nextPlayedId = runtime.played.at(-1)?.id ?? null
+  const resolveAfterNext = resolveCount()
+  await engine.advance(-1, true)
+  await waitFor(() => runtime.played.at(-1)?.id === manual.manualTrack.id && runtime.engine.queue.current === manual.manualRow.queueEntryId, 'queue previous via engine.advance')
+  const returnedQueue = engine.queue
+  const returnedIndex = returnedQueue.entries.findIndex(row => row.queueEntryId === returnedQueue.current)
+  const returnedRow = returnedQueue.entries[returnedIndex]
+  const resolveAfterReturn = resolveCount()
+  const next = {
+    queueId: nextQueue.queueId,
+    queueEntryId: nextRow?.queueEntryId ?? null,
+    sourceEntryId: nextRow?.sourceEntryId ?? null,
+    index: nextIndex,
+    playedId: nextPlayedId,
+    resolveCalls: resolveAfterNext,
+    resolveDelta: resolveAfterNext - before.resolveCalls
+  }
+  const previous = {
+    queueId: returnedQueue.queueId,
+    queueEntryId: returnedRow?.queueEntryId ?? null,
+    sourceEntryId: returnedRow?.sourceEntryId ?? null,
+    index: returnedIndex,
+    manual: returnedRow?.manual === true,
+    trackId: returnedRow?.track?.id ?? null,
+    playedId: runtime.played.at(-1)?.id ?? null,
+    resolveCalls: resolveAfterReturn,
+    resolveDelta: resolveAfterReturn - resolveAfterNext
+  }
+  const singleStepNext = nextQueue.queueId === before.queueId && nextQueue.queueId === manual.after.queueId && nextIndex === 2 && nextRow?.sourceEntryId === 'sample-3' && nextPlayedId === thirdTrackId && resolveAfterNext - before.resolveCalls === 1
+  const returnPreservesManual =
+    returnedQueue.queueId === before.queueId &&
+    returnedQueue.queueId === manual.after.queueId &&
+    returnedIndex === 1 &&
+    returnedRow?.queueEntryId === manual.manualRow.queueEntryId &&
+    returnedRow?.sourceEntryId === manual.manualRow.sourceEntryId &&
+    returnedRow?.manual === true &&
+    returnedRow?.track?.id === manual.manualTrack.id &&
+    runtime.played.at(-1)?.id === manual.manualTrack.id &&
+    resolveAfterReturn === resolveAfterNext
+  const methodNote = '队列前后切换（engine.advance）；真实锁屏/系统媒体键联动仍待真机验证'
+  recorder.assert('queue next via engine.advance advances exactly one track', singleStepNext, {method: 'engine.advance', methodNote, before, next})
+  recorder.assert('queue previous via engine.advance preserves manual video binding', returnPreservesManual, {
+    method: 'engine.advance',
+    methodNote,
+    before,
+    next,
+    previous
+  })
+  return {method: 'engine.advance', methodNote, queueId: before.queueId, before, next, previous, singleStepNext, returnPreservesManual}
 }
 
 function toCapabilityDescriptor(provider) {
@@ -2593,22 +3000,6 @@ async function runLyricSwitchStep(host, getEpoch, recorder) {
     staleLookupStatus: staleLookup.status
   })
   return {lyricRegistry, selectedB, staleChoice}
-}
-
-async function runLockScreenStep(engine, played, flow, manualRow, manualTrack, recorder) {
-  const resolveBefore = flow.resolveCalls
-  await engine.advance(1, true)
-  const nextIndex = engine.queue.entries.findIndex(row => row.queueEntryId === engine.queue.current)
-  const nextPlayedId = played.at(-1)?.id
-  const resolveAfterNext = flow.resolveCalls
-  await engine.advance(-1, true)
-  const returnedIndex = engine.queue.entries.findIndex(row => row.queueEntryId === engine.queue.current)
-  const returnedRow = engine.queue.entries[returnedIndex]
-  const singleStepNext = nextIndex === 2 && nextPlayedId === 'bilibili:BV1r18samp03:1' && resolveAfterNext - resolveBefore === 1
-  const returnPreservesManual = returnedIndex === 1 && returnedRow?.queueEntryId === manualRow.queueEntryId && returnedRow?.manual === true && returnedRow?.track?.id === manualTrack.id && played.at(-1)?.id === manualTrack.id && flow.resolveCalls === resolveAfterNext
-  recorder.assert('lock-screen next advances exactly one track', singleStepNext, {nextIndex, nextPlayedId, resolveDelta: resolveAfterNext - resolveBefore})
-  recorder.assert('returning to original track preserves manual video binding', returnPreservesManual, {returnedIndex, returnedManual: returnedRow?.manual, returnedTrackId: returnedRow?.track?.id, playedId: played.at(-1)?.id})
-  return {singleStepNext, returnPreservesManual}
 }
 
 function probeSourceAvailability(registry, pluginId) {
@@ -2686,13 +3077,279 @@ async function runDisabledExtensionsStep(host, playerModules, runtimeModule, hos
   }
 }
 
+async function waitForStandardAction(predicate, page, runtime, label, timeoutMs = 5000) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const value = await predicate()
+    if (value) return value
+    if (runtime.hostErrors.length) throw new Error(`standard page action failed: ${formatHostError(runtime.hostErrors.at(-1))}`)
+    if (page.status.getState().error) throw new Error(`standard page action failed: ${runtime.hostErrors.length ? formatHostError(runtime.hostErrors.at(-1)) : 'page status error'}`)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+function summarizeQueue(queue) {
+  if (!queue) return null
+  return {
+    queueId: queue.queueId,
+    revision: queue.revision,
+    current: queue.current,
+    entries: queue.entries.map((row, index) => ({
+      index,
+      queueEntryId: row.queueEntryId,
+      sourceEntryId: row.sourceEntryId,
+      sourceId: row.sourceId ?? null,
+      title: row.content?.title ?? row.track?.title ?? null,
+      status: row.status,
+      manual: Boolean(row.manual),
+      trackId: row.track?.id ?? null,
+      trackBvid: row.track?.source?.bvid ?? null
+    }))
+  }
+}
+
+async function openSampleStandardPage(host, runtime, expected, recorder) {
+  const pagesBeforeOpen = host.useStandardPages.getState().pages.length
+  const openedPageId = await runtime.invokePlugin('command', {id: 'open', args: null, context: {trigger: 'menu', userInitiated: true, actionAt: Date.now()}})
+  const page = await waitFor(() => {
+    const candidate = host.useStandardPages.getState().pages.find(item => item.session === runtime.session && item.id === openedPageId)
+    if (!candidate) return undefined
+    const state = candidate.status.getState()
+    if (state.error) throw new Error('standard page rendering failed')
+    if (candidate.runtime.tree.roots.length > 0 && state.loading === false) return candidate
+    return undefined
+  }, 'sample standard page render')
+  const nodes = collectStandardNodes(page.runtime.tree)
+  const heading = nodes.find(node => node.component === 'Text' && node.props.value === expected.heading)
+  const summary = nodes.find(node => node.component === 'Text' && node.props.value === expected.readySummary)
+  const trackList = nodes.find(node => node.component === 'TrackList' && node.props.snapshot === 'r18-sample-chart' && node.props.ranked === true)
+  const refreshButton = nodes.find(node => node.component === 'Button' && node.props.label === '刷新榜单')
+  const playButton = nodes.find(node => node.component === 'Button' && node.props.label === '播放第一首')
+  recorder.assert(
+    'sdk.commands.bind open executes host views.open and renders packaged ui.js standard page',
+    host.useStandardPages.getState().pages.length === pagesBeforeOpen + 1 && typeof openedPageId === 'string' && Boolean(heading) && Boolean(summary) && Boolean(trackList) && Boolean(refreshButton) && Boolean(playButton),
+    {openedPageId, nodeCount: nodes.length, components: nodes.map(node => node.component)}
+  )
+  await page.event(refreshButton.id, 'press')
+  await waitFor(() => !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === expected.refreshedSummary), 'standard page refresh update')
+  recorder.assert('standard page refresh event invokes sdk.views.handle and updates rendered state', !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === expected.refreshedSummary), {
+    pageError: page.status.getState().error,
+    summary: expected.refreshedSummary
+  })
+  return page
+}
+
+async function clickStandardPagePlay(page, runtime, expected, recorder) {
+  const playNode = collectStandardNodes(page.runtime.tree).find(node => node.component === 'Button' && node.props.label === '播放第一首')
+  await page.event(playNode.id, 'press')
+  try {
+    await waitForStandardAction(
+      () => {
+        const updated = collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === expected.playPrompt)
+        return updated && runtime.playListCalls.length >= 1
+      },
+      page,
+      runtime,
+      'standard page play update'
+    )
+  } catch (error) {
+    recorder.assert('standard page play event invokes real entryHandlers player.playList and returns the actual EntryPlayer queue', false, {
+      error: errorMessage(error),
+      hostErrors: runtime.hostErrors.map(entry => ({...entry})),
+      pageError: page.status.getState().error
+    })
+    throw error
+  }
+}
+
+async function captureAndAssertButtonQueue(runtime, page, expected, initialSnapshot, videoRequests, firstTrackId, resolveCalls, resolveRequests, recorder) {
+  await waitFor(() => {
+    const queue = runtime.engine.queue
+    const current = queue?.entries.find(row => row.queueEntryId === queue.current)
+    return runtime.playListCalls.length === 1 && runtime.played.length >= 1 && queue?.entries.length === 3 && current?.status === 'ready'
+  }, 'button-created queue playback')
+  const rawPosition = runtime.playListCalls[0].result
+  const position = validateProtocolPayload('QueuePosition', rawPosition)
+  const queue = runtime.engine.queue
+  const currentRow = queue.entries.find(row => row.queueEntryId === queue.current)
+  const queueEntries = queue.entries.map((row, index) => ({
+    index,
+    queueEntryId: row.queueEntryId,
+    sourceEntryId: row.sourceEntryId,
+    title: row.content?.title ?? row.track?.title ?? null,
+    status: row.status,
+    manual: Boolean(row.manual),
+    trackId: row.track?.id ?? null,
+    trackBvid: row.track?.source?.bvid ?? null
+  }))
+  const firstPlayed = runtime.played[0] ?? null
+  const resolveBeforeQueue = resolveRequests()
+  const queueFromButton = {
+    position: rawPosition,
+    queueId: queue.queueId,
+    queueEntryId: currentRow?.queueEntryId ?? null,
+    sourceEntryId: currentRow?.sourceEntryId ?? null,
+    queueEntryIds: queue.entries.map(row => row.queueEntryId),
+    sourceEntryIds: queue.entries.map(row => row.sourceEntryId),
+    titles: queue.entries.map((row, index) => row.content?.title ?? row.track?.title ?? `#${index + 1}`),
+    entries: queueEntries,
+    queueIdMatchesStore: runtime.store.getState().occurrences?.queueId === queue.queueId,
+    playedTracks: runtime.played.map(track => ({...track})),
+    resolveRequests: resolveBeforeQueue.map(call => ({...call})),
+    videoDetailRequests: [...videoRequests]
+  }
+  const queueIdentityMatches = position.queueId === queue.queueId && position.current === queue.current && runtime.store.getState().occurrences?.queueId === queue.queueId && runtime.engine.queue.queueId === position.queueId
+  recorder.assert('standard page play event invokes real entryHandlers player.playList and returns the actual EntryPlayer queue', queueIdentityMatches && runtime.playListCalls.length === 1, {
+    position: rawPosition,
+    queueId: queue.queueId,
+    engineQueue: summarizeQueue(queue),
+    storeQueueId: runtime.store.getState().occurrences?.queueId ?? null,
+    playListCalls: runtime.playListCalls.length,
+    playListFailures: runtime.playListFailures,
+    hostErrors: runtime.hostErrors.map(entry => ({...entry})),
+    pageError: page.status.getState().error
+  })
+  const queueOrderMatches =
+    queue.entries.map(row => row.sourceEntryId).join(',') === initialSnapshot.ids.join(',') &&
+    new Set(queue.entries.map(row => row.queueEntryId)).size === queue.entries.length &&
+    currentRow?.sourceEntryId === 'sample-1' &&
+    currentRow?.queueEntryId === position.current &&
+    queue.entries[0]?.content?.title === expected.firstTitle
+  recorder.assert('button-created queue keeps snapshot order, first item and sourceEntryId/queueEntryId', queueOrderMatches, {
+    queueEntryIds: queue.entries.map(row => row.queueEntryId),
+    sourceEntryIds: queue.entries.map(row => row.sourceEntryId),
+    titles: queueEntries.map(row => row.title),
+    position: rawPosition,
+    expected
+  })
+  const initialResolveOk =
+    resolveCalls() === 1 &&
+    resolveBeforeQueue.length === 1 &&
+    resolveBeforeQueue[0].sourceEntryId === 'sample-1' &&
+    videoRequests.includes(expected.firstBvid) &&
+    currentRow?.track?.id === firstTrackId &&
+    currentRow?.track?.source?.bvid === expected.firstBvid &&
+    firstPlayed?.id === firstTrackId &&
+    firstPlayed?.bvid === expected.firstBvid
+  recorder.assert('first track resolves through registered resolve provider with the expected candidate video', initialResolveOk, {
+    resolveCalls: resolveCalls(),
+    resolveRequests: resolveRequests(),
+    videoDetailRequests: videoRequests,
+    currentTrack: currentRow?.track ? {id: currentRow.track.id, bvid: currentRow.track.source?.bvid} : null,
+    firstPlayed,
+    expected
+  })
+  const audioLog = runtime.audioPlayLog.map(entry => ({...entry}))
+  const playbackOk = runtime.store.getState().current?.id === firstTrackId && runtime.store.getState().status === 'playing' && audioLog.some(entry => entry.src.includes(encodeURIComponent(firstTrackId)))
+  recorder.assert('real usePlayerStore and replaced audio output play the queued track', playbackOk, {
+    storeCurrent: runtime.store.getState().current?.id ?? null,
+    storeStatus: runtime.store.getState().status,
+    audioPlayLog: audioLog,
+    firstTrackId
+  })
+  return queueFromButton
+}
+
+const ACCEPTANCE_SUBSTITUTION_BOUNDARY = Object.freeze([
+  '真实路径：样本打包/解包、SDK/UI 模块加载、生产 workspace/context/contentProviders/standardPages、生产 entryHandlers、生产 usePlayerStore/entryPlayer/EntryPlayer/queueJournal 与内容列表播放适配',
+  '音频设备输出：替换 globalThis.Audio，仅记录实际播放调用并触发 media 事件',
+  '网络与媒体回复：替换 desktopApi.getVideoParts、getTrackPlaybackPlan/configureLoudnessMode、playlistImport/mediaSources 等外部读取',
+  '系统桥接：替换 Tauri invoke/event/dialog、标准页 UI worker 桥接、accountEpoch；内容可见性通过 content_visibility 回复空规则',
+  '时间：使用真实 Date/setTimeout，仅以等待条件推进异步完成，不伪造时钟'
+])
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function prepareSampleExpectations(options) {
+  const videoDetails = options.videoDetails ?? {}
+  const expected = {
+    heading: '独立替换样本',
+    readySummary: '静态榜单已就绪',
+    refreshedSummary: '已刷新 3 首曲目',
+    firstTitle: '独立样本 第一首',
+    thirdTitle: '独立样本 第三首',
+    firstBvid: 'BV1r18samp01',
+    thirdBvid: 'BV1r18samp03',
+    playPrompt: '已交给播放器：sample-1',
+    ...(options.sampleExpectations ?? {})
+  }
+  const cidFor = bvid => videoDetails[bvid]?.cid ?? 1
+  expected.thirdCid = cidFor(expected.thirdBvid)
+  return {videoDetails, expected, firstTrackId: `bilibili:${expected.firstBvid}:${cidFor(expected.firstBvid)}`}
+}
+
+function installVideoDetailResponder(hostState, videoDetails, videoRequests) {
+  hostState.getVideoParts = bvid => {
+    videoRequests.push(bvid)
+    const spec = videoDetails[bvid] ?? {}
+    const cid = spec.cid ?? 1
+    const page = spec.page ?? 1
+    return {
+      bvid,
+      aid: spec.aid ?? 1,
+      title: spec.title ?? `样本视频 ${bvid}`,
+      coverUrl: '',
+      uploaderId: spec.uploaderId ?? 1,
+      uploaderName: spec.uploaderName ?? '样本UP',
+      parts: [{cid, page, title: spec.partTitle ?? '正片', durationSeconds: spec.durationSeconds ?? 120, coverUrl: ''}],
+      publishedAt: 0,
+      playCount: 0
+    }
+  }
+}
+
+async function runEndToEndCleanups(cleanups) {
+  for (const cleanup of cleanups.reverse()) {
+    try {
+      await cleanup()
+    } catch {
+      // Continue releasing the rest of the end-to-end resources.
+    }
+  }
+}
+
+function recordCleanupResult(cleanupReport, recorder, extra) {
+  if (!cleanupReport) return extra
+  const clean =
+    cleanupReport.closed === true && cleanupReport.sessionAborted === true && cleanupReport.standardPages === 0 && cleanupReport.standardWorkers === 0 && cleanupReport.activeSubscriptions === 0 && cleanupReport.invokeRestored === true && cleanupReport.sdkDisposed === true && cleanupReport.contentSourceAborted === true
+  recorder.assert('end-to-end session, standard page, subscriptions and globals are released without leaks', clean, cleanupReport)
+  return {...extra, cleanup: cleanupReport}
+}
+
+function collectEndToEndRuntimeDiagnostics(extra, runtime, videoRequests) {
+  if (!runtime) return extra
+  return {
+    ...extra,
+    hostErrors: runtime.hostErrors.map(entry => ({...entry})),
+    playListFailures: [...runtime.playListFailures],
+    playListCalls: runtime.playListCalls.length,
+    acceptedPlayListCalls: runtime.playListCalls.length,
+    playedTracks: runtime.played.map(track => ({...track})),
+    audioPlayLog: runtime.audioPlayLog.map(entry => ({...entry})),
+    extensionRequests: runtime.extensionCalls.map(call => ({...call})),
+    videoDetailRequests: [...videoRequests]
+  }
+}
+
 async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hostState, options = {}) {
   const recorder = createRecorder()
   let epoch = 0
   hostState.accountEpoch = () => epoch
-  const controller = new AbortController()
-  const cleanups = [() => controller.abort()]
-  const flow = {resolveCalls: 0}
+  const cleanups = []
+  const videoRequests = []
+  const {videoDetails, expected, firstTrackId} = prepareSampleExpectations(options)
+  installVideoDetailResponder(hostState, videoDetails, videoRequests)
+  hostState.uploaderAffinities = hostState.uploaderAffinities ?? new Map()
+  const substitutionBoundary = [...ACCEPTANCE_SUBSTITUTION_BOUNDARY]
+  let runtime
+  let cleanupReport = null
+  let extra = {}
+  const resolveCalls = () => (runtime ? runtime.extensionCalls.filter(call => call.method === 'resolve').length : 0)
+  const resolveRequests = () => (runtime ? runtime.extensionCalls.filter(call => call.method === 'resolve') : [])
+  const serializedHostErrors = () => (runtime ? runtime.hostErrors.map(entry => ({...entry})) : [])
   try {
     const sampleDirectory = options.sampleDirectory ? resolve(options.sampleDirectory) : join(rootDir, SAMPLE_RELATIVE)
     const packed = await readPackagedSample(sampleDirectory)
@@ -2700,7 +3357,7 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
       archiveFiles: packed.archiveFiles,
       archiveSha256: packed.digest
     })
-    const runtime = await createSampleRuntime(rootDir, host, packed, hostState)
+    runtime = await createSampleRuntime(rootDir, host, packed, hostState, options)
     cleanups.push(() => runtime.close())
     recorder.assert(
       'packaged sample activate(sdk) runs and registers browse/resolve providers through hosted runtime',
@@ -2713,90 +3370,66 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
 
     const directory = await runtime.openDirectory()
     const initialSnapshot = await directory.ensure()
-    recorder.assert('registered browse provider returns static chart data through real ContentDirectory', initialSnapshot.ids.length === 3 && initialSnapshot.items.get('sample-1')?.title === '独立样本 第一首' && initialSnapshot.items.get('sample-3')?.title === '独立样本 第三首', {
-      ids: [...initialSnapshot.ids],
-      titles: [...initialSnapshot.items.values()].map(item => item.title)
-    })
-
-    const pagesBeforeOpen = host.useStandardPages.getState().pages.length
-    const openedPageId = await runtime.invokePlugin('command', {id: 'open', args: null, context: {trigger: 'menu', userInitiated: true, actionAt: Date.now()}})
-    const page = await waitFor(() => {
-      const candidate = host.useStandardPages.getState().pages.find(item => item.session === runtime.session && item.id === openedPageId)
-      if (!candidate) return undefined
-      const state = candidate.status.getState()
-      if (state.error) throw new Error('standard page rendering failed')
-      if (candidate.runtime.tree.roots.length > 0 && state.loading === false) return candidate
-      return undefined
-    }, 'sample standard page render')
-    const nodes = collectStandardNodes(page.runtime.tree)
-    const heading = nodes.find(node => node.component === 'Text' && node.props.value === '独立替换样本')
-    const summary = nodes.find(node => node.component === 'Text' && node.props.value === '静态榜单已就绪')
-    const trackList = nodes.find(node => node.component === 'TrackList' && node.props.snapshot === 'r18-sample-chart' && node.props.ranked === true)
-    const refreshButton = nodes.find(node => node.component === 'Button' && node.props.label === '刷新榜单')
-    const playButton = nodes.find(node => node.component === 'Button' && node.props.label === '播放第一首')
     recorder.assert(
-      'sdk.commands.bind open executes host views.open and renders packaged ui.js standard page',
-      host.useStandardPages.getState().pages.length === pagesBeforeOpen + 1 && typeof openedPageId === 'string' && Boolean(heading) && Boolean(summary) && Boolean(trackList) && Boolean(refreshButton) && Boolean(playButton),
+      'registered browse provider returns chart data through real ContentDirectory',
+      initialSnapshot.ids.length === 3 && initialSnapshot.ids.join(',') === 'sample-1,sample-2,sample-3' && initialSnapshot.items.get('sample-1')?.title === expected.firstTitle && initialSnapshot.items.get('sample-3')?.title === expected.thirdTitle,
       {
-        openedPageId,
-        nodeCount: nodes.length,
-        components: nodes.map(node => node.component)
+        ids: [...initialSnapshot.ids],
+        titles: [...initialSnapshot.items.values()].map(item => item.title),
+        expected
       }
     )
 
-    await page.event(refreshButton.id, 'press')
-    await waitFor(() => !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已刷新 3 首曲目'), 'standard page refresh update')
-    recorder.assert('standard page refresh event invokes sdk.views.handle and updates rendered state', !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已刷新 3 首曲目'), {
-      pageError: page.status.getState().error
-    })
+    const page = await openSampleStandardPage(host, runtime, expected, recorder)
+    await clickStandardPagePlay(page, runtime, expected, recorder)
+    const queueFromButton = await captureAndAssertButtonQueue(runtime, page, expected, initialSnapshot, videoRequests, firstTrackId, resolveCalls, resolveRequests, recorder)
 
-    const playNode = collectStandardNodes(page.runtime.tree).find(node => node.component === 'Button' && node.props.label === '播放第一首')
-    await page.event(playNode.id, 'press')
-    await waitFor(() => !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已交给播放器：sample-1'), 'standard page play update')
-    recorder.assert(
-      'standard page play event invokes sdk.player.playList and host resolves candidate source',
-      runtime.playCalls.length === 1 && runtime.playCalls[0].sourceEntryId === 'sample-1' && runtime.playCalls[0].trackId === 'bilibili:BV1r18samp01:1' && runtime.playCalls[0].directoryIds.length === 3 && !page.status.getState().error,
-      {
-        playCalls: runtime.playCalls,
-        pageError: page.status.getState().error
-      }
-    )
-
-    const queueStep = await runSampleDelayedQueueStep(host, playerModules, runtime, controller, flow, recorder, cleanups)
-    const manualStep = await runManualReplacementStep(queueStep.engine, queueStep.played, flow, recorder)
+    const manualStep = await runManualReplacementStep(runtime, resolveCalls, recorder)
     const lyricStep = await runLyricSwitchStep(host, () => epoch, recorder)
-    const lockStep = await runLockScreenStep(queueStep.engine, queueStep.played, flow, manualStep.manualRow, manualStep.manualTrack, recorder)
-    const disabledStep = await runDisabledExtensionsStep(host, playerModules, runtimeModule, hostState, runtime, lyricStep.lyricRegistry, () => epoch, recorder, cleanups)
-    return finishCheck(recorder, {
+    const queueAdvance = await runQueueAdvanceStep(runtime, resolveCalls, manualStep, expected, recorder)
+    const disabledStep = await runDisabledExtensionsStep(host, playerModules ?? host, runtimeModule, hostState, runtime, lyricStep.lyricRegistry, () => epoch, recorder, cleanups)
+    extra = {
       sampleTracks: initialSnapshot.ids.length,
       archiveSha256: packed.digest,
       providerContracts: runtime.providerContracts,
       standardPageOpened: true,
       standardPageRefreshHandled: true,
-      playListCalls: runtime.playCalls.length,
-      resolveCalls: flow.resolveCalls,
-      manualReplacementRetained: lockStep.returnPreservesManual,
+      playListCalls: runtime.playListCalls.length,
+      acceptedPlayListCalls: runtime.playListCalls.length,
+      playListFailures: [...runtime.playListFailures],
+      resolveCalls: resolveCalls(),
+      manualReplacementRetained: queueAdvance.returnPreservesManual,
       lyricProviderSwitchedToAuthorB: lyricStep.selectedB.status === 'selected' && lyricStep.selectedB.provider.provider === 'author.b',
       lyricSilentFallback: lyricStep.staleChoice.status !== 'unavailable',
-      singleStepAdvance: lockStep.singleStepNext,
+      singleStepAdvance: queueAdvance.singleStepNext,
       builtInPlaybackAvailable: disabledStep.builtInPlaybackAvailable,
       recoveryEntryAvailable: disabledStep.recoveryEntryAvailable,
       disabledAllSources: disabledStep.sourceRejectedAfterDisable,
-      standardPagesClosed: disabledStep.standardPagesClosed
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    recorder.assert('end-to-end M1..M5 flow completed', false, {error: message})
-    return finishCheck(recorder, {error: message})
-  } finally {
-    for (const cleanup of cleanups.reverse()) {
-      try {
-        cleanup()
-      } catch {
-        // Continue releasing the rest of the end-to-end resources.
-      }
+      standardPagesClosed: disabledStep.standardPagesClosed,
+      queueFromButton,
+      manualReplacement: manualStep,
+      queueAdvance,
+      queueAdvanceVerification: {
+        method: 'engine.advance',
+        covers: '队列前后切换（engine.advance）',
+        realLockScreenAndMediaKeys: 'pending-real-device',
+        note: queueAdvance.methodNote
+      },
+      expected
     }
+  } catch (error) {
+    const message = errorMessage(error)
+    recorder.assert('end-to-end M1..M5 flow completed', false, {error: message, hostErrors: serializedHostErrors()})
+    if (error && typeof error === 'object' && 'm5Cleanup' in error) cleanupReport = error.m5Cleanup
+    extra = {error: message}
+  } finally {
+    await runEndToEndCleanups(cleanups)
+    if (runtime) cleanupReport = runtime.cleanupState()
   }
+  extra = recordCleanupResult(cleanupReport, recorder, extra)
+  extra = collectEndToEndRuntimeDiagnostics(extra, runtime, videoRequests)
+  extra.substitutionBoundary = substitutionBoundary
+  return finishCheck(recorder, extra)
 }
 
 export async function runR18SampleAcceptance(rootDir = ROOT, options = {}) {
@@ -2810,12 +3443,14 @@ export async function runR18SampleAcceptance(rootDir = ROOT, options = {}) {
     invoke: async () => null
   }
   globalThis.__m5Host = hostState
+  const acceptanceEnvironment = installAcceptanceEnvironment(hostState)
   try {
     const runtimeModule = options.runtimeModule ?? (await loadRuntimeModules(root))
-    const host = options.host ?? (await loadHostModules(root))
-    const playerModules = options.playerModules ?? (await loadPlayerModules(root))
+    const host = options.host ?? (await loadHostModules(root, options))
+    const playerModules = options.playerModules ?? host
     return await evaluateEndToEnd(root, host, playerModules, runtimeModule, hostState, options)
   } finally {
+    acceptanceEnvironment.restore()
     delete globalThis.__m5Host
   }
 }
@@ -2831,10 +3466,11 @@ export async function runM5Acceptance(rootDir = ROOT, options = {}) {
     invoke: async () => null
   }
   globalThis.__m5Host = hostState
+  const acceptanceEnvironment = installAcceptanceEnvironment(hostState)
   try {
     const runtimeModule = await loadRuntimeModules(root)
-    const host = await loadHostModules(root)
-    const playerModules = await loadPlayerModules(root)
+    const host = await loadHostModules(root, options)
+    const playerModules = host
 
     const architectureZeroExceptions = await evaluateArchitectureZeroExceptions(root)
     const compatibilityMatrix = await evaluateCompatibilityMatrix(root, runtimeModule, hostState)
@@ -2942,6 +3578,7 @@ export async function runM5Acceptance(rootDir = ROOT, options = {}) {
       realDeviceVerification: pendingExternalChecks.realDeviceVerification
     }
   } finally {
+    acceptanceEnvironment.restore()
     delete globalThis.__m5Host
   }
 }

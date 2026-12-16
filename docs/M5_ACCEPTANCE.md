@@ -41,11 +41,11 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 
 | 分类 | 含义 | 当前包含 |
 | --- | --- | --- |
-| `realHostChecks` | 通过真实打包、解包加载、宿主处理器、插件运行时激活与真实产品/宿主逻辑得到的自动化结果 | 真实打包并由真实运行时执行 `activate(sdk)` 的样本（`browse`/`resolve` 注册、`commands.bind` 打开标准页、`ui.js` 工厂渲染、刷新与 `player.playList`）、架构例外 0/0、真实 `src-tauri/Cargo.toml` 平台隔离、R17 冻结锁文件 `docs/plugin-platform/m5-compat-lock.json` 比对、真实签名目录与安装器选包/拒装及篡改拒绝、真实 50 轮资源释放、真实撤权/切号/升级/同名重注册零迟到提交、真实临时目录卸载回退（含真实 Rust `PluginRegistry` 用例）与 M1–M5 宿主闭环 |
+| `realHostChecks` | 通过真实打包、解包加载、宿主处理器、插件运行时激活与真实产品/宿主逻辑得到的自动化结果 | 真实打包并由真实运行时执行 `activate(sdk)` 的样本（`browse`/`resolve` 注册、`commands.bind` 打开标准页、`ui.js` 工厂渲染、刷新、按钮经生产 `entryHandlers` 的 `player.playList` 进入同一个真实 `usePlayerStore`/`EntryPlayer` 队列、在该按钮创建队列上人工换源与 `engine.advance` 队列前后切换）、架构例外 0/0、真实 `src-tauri/Cargo.toml` 平台隔离、R17 冻结锁文件 `docs/plugin-platform/m5-compat-lock.json` 比对、真实签名目录与安装器选包/拒装及篡改拒绝、真实 50 轮资源释放、真实撤权/切号/升级/同名重注册零迟到提交、真实临时目录卸载回退（含真实 Rust `PluginRegistry` 用例）与 M1–M5 宿主闭环 |
 | `ruleAndMicroBenchChecks` | 规则级兼容校验与 Node 侧注册表/会话索引微基准 | 冻结矩阵规则校验、旧包/旧宿主兼容规则场景；`idleRegistryMicroBench`（与 `idlePluginsStartupPerf` 同源）**仅衡量 Node 侧宿主注册表与会话索引开销，不代表整机冷启动首帧或常驻原生进程 worker 达标** |
 | `pendingExternalChecks` | 必须在外部环境或真实设备完成、当前明确保持 `status: "pending"` 的项 | 另一位开发者独立替换演练（`docs/M5_ACCEPTANCE.md` 第 3 节）、多端真机验收、整机冷启动首帧与常驻原生 worker 实测、外部官方真实签名原包 `licpp.music-charts@0.2.4` 本地对照、Sunsy30 `#220`/`#222` 合入后联调 |
 
-自动化脚本不会把 `pendingExternalChecks` 标记为通过，也不会用构造样本或 Node 微基准代替真机、整机性能或外部官方原包验证。
+自动化脚本不会把 `pendingExternalChecks` 标记为通过，也不会用构造样本或 Node 微基准代替真机、整机性能或外部官方原包验证。R18 验收只替换音频设备输出、网络媒体回复、系统桥接和内容可见性空回复，已打开标准页的 session、内容注册表、事件上下文、`usePlayerStore`、`EntryPlayer` 与 `entryHandlers` 位于同一个打包模块；结果中的 `substitutionBoundary` 明列这些替身边界。`engine.advance` 只证明队列前后切换，不冒充真实锁屏或系统媒体键验收。
 
 ## 2. 保留兼容适配层清单与移除条件
 
@@ -66,7 +66,7 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 
 ### `src/app/localPlayback.ts` 审计结论
 
-`src/app/localPlayback.ts` 仅转发 `installLocalPlayback` 自 `src/runtime/localPlayback.ts`。当前仍有非测试调用方：`src/app/mainWindowRuntime.ts` 导入并使用 `installLocalPlayback`；`src/runtime/bootAssembly.ts` 直接使用 `runtime/localPlayback`；回归测试 `tests/r15-minimal-boot-recovery.test.mjs` 与 `tests/main-window-runtime.test.mjs` 也覆盖启动装配。因此 R18 保留该转发文件，不删除也不迁移调用方。移除条件：普通版主窗口运行时改为直接使用 `runtime/localPlayback` 且相关启动回归测试同步更新后，再单独审查删除。
+R15 已将 `src/app/mainWindowRuntime.ts` 改为委托 `src/runtime/bootAssembly.ts`，启动装配通过 `bootAssembly.ts` 直接导入 `src/runtime/localPlayback.ts`。R18 再次核对生产静态导入、动态导入、测试和架构清单：没有调用方引用 `src/app/localPlayback.ts`，`tests/main-window-runtime.test.mjs` 与 `tests/r15-minimal-boot-recovery.test.mjs` 验证的是 `bootAssembly` 的 `localPlayback` 模块 id，而非该转发文件。按 #209 的最小兼容面要求已删除这个无调用方的内部转发文件；`src/runtime/localPlayback.ts` 仍由 `bootAssembly` 使用，外部兼容入口不受影响。架构基线文件数与兼容清单不变。
 
 ## 3. 另一位开发者独立替换演练操作手册
 
@@ -110,13 +110,15 @@ node packages/plugin-tools/dist/cli.mjs build /tmp/r18-independent-author --outp
 
 演练结束后在交付记录中填写执行人、日期、冻结提交 SHA、六项契约摘要、两份包 SHA-256、各平台实际结果与未覆盖项。未执行前状态保持 **PENDING**（对应报告中的 `pendingExternalChecks.independentDeveloperDrill` 与 `pendingExternalChecks.officialReleaseComparison`）。
 
+仓库内的 `tests/r18-independent-replacement.test.mjs` 会把样本复制到临时目录修改标题与候选 BV、在外部提供预期值，再执行打包 → 解包 → 激活 → 标准页点击播放，证明修改确实进入按钮创建的真实播放队列；它是仓库内部回归与故障注入自测（含产品 `player.playList` 抛错与无用户手势拒绝），**不计作另一位独立开发者的签收**，不改变上述 PENDING 状态。
+
 ## 4. R15–R18 最小回退集与逆序回退演练
 
 R15–R18 不引入新的数据库 schema 变更；回退代码时应保留用户资料目录与数据库原样，先备份再操作。最小回退集按交付批次划分：
 
 | 批次 | 提交 | 最小回退集（源码 / 文档 / 测试） |
 | --- | --- | --- |
-| R18 | 本次独立替换交付 | 新增 `packages/plugin-tools/examples/r18-independent-sample/`、`scripts/plugins/m5-acceptance.mjs`、`tests/r18-independent-replacement.test.mjs`、`docs/M5_ACCEPTANCE.md`、`docs/changes/refactor-r18-independent-replacement.json` |
+| R18 | 本次独立替换交付 | 新增 `packages/plugin-tools/examples/r18-independent-sample/`、`scripts/plugins/m5-acceptance.mjs`、`tests/r18-independent-replacement.test.mjs`、`docs/M5_ACCEPTANCE.md`、`docs/changes/refactor-r18-independent-replacement.json`；删除无调用方转发文件 `src/app/localPlayback.ts` |
 | R17 | `f54323c8` | `src-tauri/src/infrastructure/plugins/platform_adapter.rs` 及对应测试、`scripts/plugins/m5-compat-matrix.mjs`、`docs/plugin-platform/M5_COMPATIBILITY_MATRIX.md`、`tests/r17-platform-compat-matrix.test.mjs`、`docs/changes/refactor-r17-platform-compat-matrix.json` 及关联的 Rust/TS 辅助提取 |
 | R16 | `66f21f8f` | `src/features/plugins/capabilitySelection.ts`、`workspace.ts` / `pluginRegistry.ts` / `host.ts` 撤权与状态写入用例改动、`ExtensionsSettings.tsx`、`PluginInstallPlan.tsx`、`tests/r16-capability-lifecycle.test.mjs`、`docs/changes/refactor-r16-capability-lifecycle.json` |
 | R15 | `ed8bd7bb` | `src/runtime/bootAssembly.ts`、`src/runtime/recovery.ts`、`src/runtime/RecoveryShell.tsx`、大屏入口装配改动、Rust `startup_recovery` 及测试、`tests/r15-minimal-boot-recovery.test.mjs`、`docs/changes/refactor-r15-minimal-boot-recovery.json` |

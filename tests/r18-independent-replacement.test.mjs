@@ -13,6 +13,29 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const sampleDirectory = join(root, 'packages/plugin-tools/examples/r18-independent-sample')
 const cli = join(root, 'packages/plugin-tools/dist/cli.mjs')
 const checkNames = ['architectureZeroExceptions', 'compatibilityMatrix', 'lifecycleFiftyCycles', 'zeroLateCommits', 'idlePluginsStartupPerf', 'rollbackDrill', 'endToEndM1ToM5']
+const globalKeys = ['__m5Host', 'window', 'document', 'localStorage', 'sessionStorage', 'Audio', 'HTMLElement', 'requestAnimationFrame', 'customElements']
+
+function snapshotGlobals() {
+  return new Map(globalKeys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+}
+
+function assertGlobalsRestored(before) {
+  for (const [key, descriptor] of before) {
+    assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, key), descriptor, `global ${key} must be restored`)
+  }
+}
+
+function assertCleanup(cleanup, label = 'cleanup') {
+  assert.ok(cleanup, `${label} details missing`)
+  assert.equal(cleanup.closed, true, `${label}.closed`)
+  assert.equal(cleanup.sessionAborted, true, `${label}.sessionAborted`)
+  assert.equal(cleanup.standardPages, 0, `${label}.standardPages`)
+  assert.equal(cleanup.standardWorkers, 0, `${label}.standardWorkers`)
+  assert.equal(cleanup.activeSubscriptions, 0, `${label}.activeSubscriptions`)
+  assert.equal(cleanup.invokeRestored, true, `${label}.invokeRestored`)
+  assert.equal(cleanup.sdkDisposed, true, `${label}.sdkDisposed`)
+  assert.equal(cleanup.contentSourceAborted, true, `${label}.contentSourceAborted`)
+}
 
 test('R18 independent sample validates, builds and round-trips through core and CLI', async () => {
   const manifest = JSON.parse(await readFile(join(sampleDirectory, 'manifest.json'), 'utf8'))
@@ -99,7 +122,24 @@ test('M5 acceptance script passes all seven automated checks and keeps external 
   assert.equal(report.endToEndM1ToM5.standardPageOpened, true)
   assert.equal(report.endToEndM1ToM5.standardPageRefreshHandled, true)
   assert.equal(report.endToEndM1ToM5.playListCalls, 1)
+  assert.equal(report.endToEndM1ToM5.acceptedPlayListCalls, 1)
   assert.deepEqual(report.endToEndM1ToM5.providerContracts, ['bilimusic.content.browse', 'bilimusic.content.resolve'])
+  assert.equal(report.endToEndM1ToM5.queueFromButton.sourceEntryIds.join(','), 'sample-1,sample-2,sample-3')
+  assert.equal(report.endToEndM1ToM5.queueFromButton.entries[0].status, 'ready')
+  assert.equal(report.endToEndM1ToM5.queueFromButton.entries[0].trackBvid, 'BV1r18samp01')
+  assert.equal(report.endToEndM1ToM5.manualReplacement.before.queueId, report.endToEndM1ToM5.queueFromButton.queueId)
+  assert.equal(report.endToEndM1ToM5.manualReplacement.after.queueId, report.endToEndM1ToM5.queueFromButton.queueId)
+  assert.equal(report.endToEndM1ToM5.manualReplacement.after.queueEntryId, report.endToEndM1ToM5.manualReplacement.before.queueEntryId)
+  assert.equal(report.endToEndM1ToM5.manualReplacement.after.sourceEntryId, 'sample-2')
+  assert.equal(report.endToEndM1ToM5.manualReplacement.resolveDelta, 0)
+  assert.equal(report.endToEndM1ToM5.queueAdvance.method, 'engine.advance')
+  assert.equal(report.endToEndM1ToM5.queueAdvance.queueId, report.endToEndM1ToM5.queueFromButton.queueId)
+  assert.equal(report.endToEndM1ToM5.queueAdvanceVerification.covers, '队列前后切换（engine.advance）')
+  assert.equal(report.endToEndM1ToM5.queueAdvanceVerification.realLockScreenAndMediaKeys, 'pending-real-device')
+  assert.equal(report.endToEndM1ToM5.manualReplacementRetained, true)
+  assert.equal(report.endToEndM1ToM5.singleStepAdvance, true)
+  assert.ok(report.endToEndM1ToM5.substitutionBoundary.length >= 4)
+  assertCleanup(report.endToEndM1ToM5.cleanup, 'endToEndM1ToM5.cleanup')
 
   assert.equal(report.lifecycleFiftyCycles.passed, true)
   assert.equal(report.lifecycleFiftyCycles.metrics.observedState.workspace.visibleBefore, 1)
@@ -174,10 +214,13 @@ test('R18 deliberate activate(sdk) failure still packages but fails real runtime
     assert.equal(archive.manifest.id, manifest.id)
     assert.match(Buffer.from(archive.files.get('code/main.js')).toString('utf8'), /review deliberate init failure/)
 
+    const globals = snapshotGlobals()
     const result = await runR18SampleAcceptance(root, {sampleDirectory: copied})
+    assertGlobalsRestored(globals)
     assert.equal(result.passed, false)
     assert.match(result.error, /review deliberate init failure/)
     assert.ok(result.assertions.some(assertion => !assertion.passed && JSON.stringify(assertion).includes('review deliberate init failure')))
+    assertCleanup(result.cleanup, 'activate failure cleanup')
   } finally {
     await rm(temporary, {recursive: true, force: true})
   }
@@ -193,10 +236,105 @@ test('R18 faulty standard page factory fails real runtime acceptance', async () 
     const injected = uiSource.replace('export default defineView((root, initial) => {', "export default defineView((root, initial) => {\n  throw new Error('review deliberate ui failure')")
     assert.notEqual(injected, uiSource)
     await writeFile(uiPath, injected, 'utf8')
+    const globals = snapshotGlobals()
     const result = await runR18SampleAcceptance(root, {sampleDirectory: copied})
+    assertGlobalsRestored(globals)
     assert.equal(result.passed, false)
     assert.match(result.error, /standard page rendering failed|review deliberate ui failure/)
+    assertCleanup(result.cleanup, 'ui failure cleanup')
   } finally {
     await rm(temporary, {recursive: true, force: true})
   }
+})
+
+test('R18 modified independent sample title and candidate video enter the real button-created queue', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'bilimusic-r18-modified-sample-'))
+  try {
+    const copied = join(temporary, 'sample')
+    await cp(sampleDirectory, copied, {recursive: true})
+    const mainPath = join(copied, 'code/main.js')
+    const mainSource = await readFile(mainPath, 'utf8')
+    const withTitle = mainSource.replace("title: '独立样本 第一首'", "title: '独立修改样本 新标题'")
+    const withVideo = withTitle.replace("'sample-1': 'BV1r18samp01'", "'sample-1': 'BV1r18mod001'")
+    assert.notEqual(withTitle, mainSource)
+    assert.notEqual(withVideo, withTitle)
+    assert.doesNotMatch(withVideo, /BV1r18samp01/, 'modified sample must not keep the original sample-1 candidate')
+    await writeFile(mainPath, withVideo, 'utf8')
+
+    const globals = snapshotGlobals()
+    const result = await runR18SampleAcceptance(root, {
+      sampleDirectory: copied,
+      sampleExpectations: {firstTitle: '独立修改样本 新标题', firstBvid: 'BV1r18mod001'},
+      videoDetails: {BV1r18mod001: {title: '修改后的候选视频', cid: 7, durationSeconds: 180}}
+    })
+    assertGlobalsRestored(globals)
+    assert.equal(result.passed, true, JSON.stringify(result.assertions.filter(assertion => !assertion.passed)))
+    assert.equal(result.queueFromButton.sourceEntryIds.join(','), 'sample-1,sample-2,sample-3')
+    assert.equal(result.queueFromButton.titles[0], '独立修改样本 新标题')
+    assert.equal(result.queueFromButton.entries[0].title, '独立修改样本 新标题')
+    assert.equal(result.queueFromButton.entries[0].trackBvid, 'BV1r18mod001')
+    assert.equal(result.queueFromButton.entries[0].trackId, 'bilibili:BV1r18mod001:7')
+    assert.equal(result.queueFromButton.position.queueId, result.queueFromButton.queueId)
+    assert.equal(result.queueFromButton.queueEntryId, result.queueFromButton.position.current)
+    assert.equal(result.queueFromButton.resolveRequests.length, 1)
+    assert.equal(result.queueFromButton.resolveRequests[0].sourceEntryId, 'sample-1')
+    assert.deepEqual(result.queueFromButton.videoDetailRequests, ['BV1r18mod001'])
+    assert.equal(result.playedTracks[0].id, 'bilibili:BV1r18mod001:7')
+    assert.equal(result.playedTracks[0].title, '修改后的候选视频')
+    assert.equal(result.playedTracks[0].bvid, 'BV1r18mod001')
+    assert.ok(result.audioPlayLog[0].src.includes(encodeURIComponent('bilibili:BV1r18mod001:7')))
+    assertCleanup(result.cleanup, 'modified sample cleanup')
+  } finally {
+    await rm(temporary, {recursive: true, force: true})
+  }
+})
+
+test('R18 broken production player.playList entry fails acceptance and reports the injected cause', async () => {
+  const sourcePath = join(root, 'src/features/plugins/entryHandlers.ts')
+  const originalSource = await readFile(sourcePath, 'utf8')
+  const injectBrokenPlaylist = {
+    name: 'r18-test-broken-player-play-list',
+    setup(build) {
+      build.onLoad({filter: /src[\\/]features[\\/]plugins[\\/]entryHandlers\.ts$/}, async args => {
+        assert.equal(args.path, sourcePath)
+        const source = await readFile(args.path, 'utf8')
+        const needle = "    'player.playList': (session, call) => {\n"
+        assert.ok(source.includes(needle), 'entryHandlers player.playList anchor must exist')
+        const contents = source.replace(needle, `${needle}      throw new Error('review broken playlist')\n`)
+        return {contents, loader: 'ts'}
+      })
+    }
+  }
+  const globals = snapshotGlobals()
+  const result = await runR18SampleAcceptance(root, {buildPlugins: [injectBrokenPlaylist]})
+  assertGlobalsRestored(globals)
+  assert.equal(await readFile(sourcePath, 'utf8'), originalSource, 'fault injection must stay in memory')
+  assert.equal(result.passed, false)
+  assert.match(result.error, /review broken playlist/)
+  assert.ok(result.assertions.some(assertion => !assertion.passed && assertion.label === 'standard page play event invokes real entryHandlers player.playList and returns the actual EntryPlayer queue' && JSON.stringify(assertion).includes('review broken playlist')))
+  assert.ok(result.hostErrors.some(entry => entry.method === 'player.playList' && entry.stage === 'handler' && entry.message === 'review broken playlist'))
+  assert.equal(result.playListCalls, 0)
+  assert.equal(result.acceptedPlayListCalls, 0)
+  assert.equal(result.playedTracks?.length ?? 0, 0)
+  assertCleanup(result.cleanup, 'broken playlist cleanup')
+})
+
+test('R18 player.playList without a valid user gesture is rejected by real entryHandlers observably', async () => {
+  const globals = snapshotGlobals()
+  const result = await runR18SampleAcceptance(root, {suppressViewGesture: true})
+  assertGlobalsRestored(globals)
+  assert.equal(result.passed, false)
+  assert.match(result.error, /permission_denied/)
+  assert.match(result.error, /主动触发/)
+  const rejected = result.hostErrors?.find(entry => entry.method === 'player.playList' && entry.stage === 'handler')
+  assert.ok(rejected, 'raw host rejection must be observable')
+  assert.equal(rejected.code, 'permission_denied')
+  assert.equal(rejected.message, '需要在使用此插件时主动触发操作')
+  assert.equal(rejected.context.userInitiated, false)
+  assert.ok(result.assertions.some(assertion => !assertion.passed && assertion.label === 'standard page play event invokes real entryHandlers player.playList and returns the actual EntryPlayer queue' && JSON.stringify(assertion).includes('permission_denied')))
+  assert.equal(result.playListCalls, 0)
+  assert.equal(result.acceptedPlayListCalls, 0)
+  assert.equal(result.queueFromButton, undefined)
+  assert.equal(result.playedTracks?.length ?? 0, 0)
+  assertCleanup(result.cleanup, 'gesture rejection cleanup')
 })

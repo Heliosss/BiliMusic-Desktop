@@ -9,6 +9,7 @@
   "permissions": [
     {"name": "views.open", "scope": {"renderers": ["standard"]}},
     {"name": "player.control", "scope": {"actions": ["play"]}},
+    {"name": "catalog.search", "scope": {"providers": ["bilibili"], "kinds": ["video"]}},
     {"name": "extensions.provide", "scope": {"contracts": ["bilimusic.content.browse", "bilimusic.content.resolve"]}}
   ],
   "contributes": {

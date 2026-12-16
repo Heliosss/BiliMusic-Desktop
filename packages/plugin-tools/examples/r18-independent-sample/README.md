@@ -4,7 +4,7 @@
 
 ## 包含内容
 
-- `manifest.json`：`bmplugin/1`、宿主 API v2、最低应用版本 `0.6.2`，声明标准页 `songs`、工具命令 `open`，以及 `bilimusic.content.browse` v1 / `bilimusic.content.resolve` v1 提供者。
+- `manifest.json`：`bmplugin/1`、宿主 API v2、最低应用版本 `0.6.2`，声明标准页 `songs`、工具命令 `open`，以及 `bilimusic.content.browse` v1 / `bilimusic.content.resolve` v1 提供者；`player.control` 用于播放动作，`catalog.search`（`providers: ["bilibili"]`、`kinds: ["video"]`）用于解析候选视频源。
 - `code/main.js`：纯 JavaScript 的 `browse` 静态榜单与 `resolve` 候选视频源处理函数，以及打开页面、刷新状态与 `player.playList` 播放动作。`player.playList` 对应权限表中的 `player.control`（`actions: ["play"]`）。
 - `code/ui.js`：标准页工厂函数，使用 `Stack`、`Text`、`Button`、`TrackList` 展示榜单，并触发刷新与播放动作。
 
