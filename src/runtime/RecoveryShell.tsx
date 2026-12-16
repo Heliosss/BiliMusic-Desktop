@@ -65,6 +65,25 @@ export function RecoveryShell({status, faults = [], onRetry}: {readonly status: 
     }
   }
 
+  const refreshUnknownBootStatus = async (): Promise<boolean> => {
+    const refreshed = await fetchStartupBootStatus()
+    setCurrentStatus(refreshed)
+    const refreshedState = resolveDatabaseStatus(refreshed)
+    if (refreshedState === 'unknown') {
+      const reason = refreshed.statusReadError ?? refreshed.detail
+      setNotice('仍未读取到启动状态，未打开数据库。' + (reason ? '原因：' + reason : ''))
+      return true
+    }
+    if (refreshedState !== 'ok') return false
+    if (isRecoveredPendingRestart(refreshed)) {
+      setNotice('数据库已恢复，请完全退出后重新打开 BiliMusic 以加载完整功能。')
+      return true
+    }
+    setNotice('启动状态正常，正在返回正常入口…')
+    reloadWithoutRecovery()
+    return true
+  }
+
   const handleRetry = async () => {
     if (busy) return
     if (onRetry) {
@@ -74,25 +93,7 @@ export function RecoveryShell({status, faults = [], onRetry}: {readonly status: 
     setBusy(true)
     setNotice('正在重新检查启动状态…')
     try {
-      if (resolveDatabaseStatus(currentStatus) === 'unknown') {
-        const refreshed = await fetchStartupBootStatus()
-        setCurrentStatus(refreshed)
-        const refreshedState = resolveDatabaseStatus(refreshed)
-        if (refreshedState === 'unknown') {
-          const reason = refreshed.statusReadError ?? refreshed.detail
-          setNotice('仍未读取到启动状态，未打开数据库。' + (reason ? '原因：' + reason : ''))
-          return
-        }
-        if (refreshedState === 'ok') {
-          if (isRecoveredPendingRestart(refreshed)) {
-            setNotice('数据库已恢复，请完全退出后重新打开 BiliMusic 以加载完整功能。')
-            return
-          }
-          setNotice('启动状态正常，正在返回正常入口…')
-          reloadWithoutRecovery()
-          return
-        }
-      }
+      if (resolveDatabaseStatus(currentStatus) === 'unknown' && (await refreshUnknownBootStatus())) return
       setNotice('正在重新尝试打开本机数据库…')
       const result = await retryStartupDatabaseOpen()
       if (!result) {
