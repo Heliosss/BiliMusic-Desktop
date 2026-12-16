@@ -1,6 +1,6 @@
 //! Independent, single-writer monthly listening contributions. Never re-publish remote totals.
 use super::{SyncState, active, secret, transport};
-use crate::infrastructure::database::Database;
+use crate::infrastructure::database::{Database, account_session};
 use crate::infrastructure::repositories::auth::AuthRepository;
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -848,7 +848,7 @@ fn selected_config(c: &Connection, uid: &str) -> Result<Option<super::Config>, S
     let cfg: super::Config = serde_json::from_str(&value).map_err(err)?;
     Ok((cfg.uid == uid && (cfg.enabled || cfg.initialized)).then_some(cfg))
 }
-fn account_config(db: &Database) -> Result<Option<super::Config>, String> {
+fn account_config_with_session(db: &Database) -> Result<Option<(super::Config, String)>, String> {
     let uid = std::fs::read_to_string(db.1.join("active-profile")).unwrap_or_default();
     if uid.is_empty() {
         return Ok(None);
@@ -861,7 +861,43 @@ fn account_config(db: &Database) -> Result<Option<super::Config>, String> {
     if meta(&c, "account_sync_paused")?.as_deref() == Some("1") {
         return Ok(None);
     }
-    selected_config(&c, &uid)
+    let Some(cfg) = selected_config(&c, &uid)? else {
+        return Ok(None);
+    };
+    let session = account_session(&c).map_err(err)?;
+    Ok(Some((cfg, session)))
+}
+
+#[cfg(test)]
+fn account_config(db: &Database) -> Result<Option<super::Config>, String> {
+    Ok(account_config_with_session(db)?.map(|(cfg, _)| cfg))
+}
+
+pub(super) fn record_listening_sync_status(
+    db: &Database,
+    cfg: &super::Config,
+    session: &str,
+    result: &Result<(), String>,
+) -> Result<bool, String> {
+    let c = db.0.lock().map_err(err)?;
+    if active(db, &cfg.uid).is_err() {
+        return Ok(false);
+    }
+    if account_session(&c).map_err(err)? != session {
+        return Ok(false);
+    }
+    let target = statistics_endpoint(cfg)?;
+    if meta(&c, "last_target")?.as_deref() != Some(&target) {
+        c.execute("DELETE FROM listening_meta WHERE key='last_success'", [])
+            .map_err(err)?;
+    }
+    put_meta(&c, "last_target", &target)?;
+    let _ = put_meta(
+        &c,
+        "error",
+        &result.as_ref().err().cloned().unwrap_or_default(),
+    );
+    Ok(true)
 }
 
 pub(super) fn pause_account_sync(db: &Database, uid: &str, paused: bool) -> Result<(), String> {
@@ -980,9 +1016,9 @@ async fn listening_sync_inner(
     state: State<'_, SyncState>,
 ) -> Result<bool, String> {
     let _guard = state.statistics_gate.lock().await;
-    let (cfg, cancellation) = {
+    let (cfg, session, cancellation) = {
         let _account = state.account_gate.lock().await;
-        let Some(cfg) = account_config(&database)? else {
+        let Some((cfg, session)) = account_config_with_session(&database)? else {
             return Ok(false);
         };
         if !matches!(cfg.provider.as_str(), "webdav" | "cloud") {
@@ -990,13 +1026,14 @@ async fn listening_sync_inner(
         }
         let cancellation = tokio_util::sync::CancellationToken::new();
         *state.statistics_active.lock().map_err(err)? = Some(cancellation.clone());
-        (cfg, cancellation)
+        (cfg, session, cancellation)
     };
     let operation = async {
         let credentials = account_credentials(&app, &database, &state, &cfg).await?;
         let base = statistics_endpoint(&cfg)?;
         if cfg.provider == "webdav" {
-            super::statistics_v2::exchange(&database, &cfg, &credentials).await
+            super::statistics_v2::exchange_for_session(&database, &cfg, &credentials, &session)
+                .await
         } else {
             exchange_cloud(&database, &cfg, &credentials, &base).await
         }
@@ -1004,22 +1041,9 @@ async fn listening_sync_inner(
     let result =
         tokio::select! {_=cancellation.cancelled()=>Err("统计同步已取消".into()),r=operation=>r};
     let _account = state.account_gate.lock().await;
-    if let Ok(c) = database.0.lock()
-        && active(&database, &cfg.uid).is_ok()
-    {
-        let target = statistics_endpoint(&cfg)?;
-        if meta(&c, "last_target")?.as_deref() != Some(&target) {
-            c.execute("DELETE FROM listening_meta WHERE key='last_success'", [])
-                .map_err(err)?;
-        }
-        put_meta(&c, "last_target", &target)?;
-        let _ = put_meta(
-            &c,
-            "error",
-            &result.as_ref().err().cloned().unwrap_or_default(),
-        );
-    }
+    let status_write = record_listening_sync_status(&database, &cfg, &session, &result);
     *state.statistics_active.lock().map_err(err)? = None;
+    status_write?;
     result.map(|_| true)
 }
 fn statistics_endpoint(cfg: &super::Config) -> Result<String, String> {

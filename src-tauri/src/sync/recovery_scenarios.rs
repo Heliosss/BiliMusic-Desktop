@@ -59,6 +59,16 @@ const ROLLBACK_TABLES: &[&str] = &[
     "sync_scheduler",
 ];
 const LYRIC_TABLES: &[&str] = &["lyrics", "sync_lyric_archive"];
+const STATISTICS_TABLES: &[&str] = &[
+    "listening_meta",
+    "listening_buckets",
+    "listening_source_totals",
+    "listening_sessions",
+];
+
+fn total_changes(db: &Database) -> u64 {
+    db.0.lock().unwrap().total_changes()
+}
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bilimusic-r14-{label}-{}", uuid::Uuid::new_v4()));
@@ -936,9 +946,16 @@ async fn run_account_switch_scenario(aba: bool) {
         db.switch_profile(Some(42), Some("SESSDATA=a"), None)
             .unwrap();
     }
+    let switched_session = {
+        let c = db.0.lock().unwrap();
+        account_session(&c).unwrap()
+    };
+    assert_ne!(switched_session, old_session);
     let before_lyrics = capture_tables(&db, LYRIC_TABLES);
     let before_data = capture_tables(&db, DATA_TABLES);
     let before_rollback = capture_tables(&db, ROLLBACK_TABLES);
+    let before_stats = capture_tables(&db, STATISTICS_TABLES);
+    let before_changes = total_changes(&db);
 
     let stale_input = SaveLyricsInput {
         provider: "lrclib".into(),
@@ -1018,9 +1035,13 @@ async fn run_account_switch_scenario(aba: bool) {
     let old_lyrics_writes = diff_tables(&db, LYRIC_TABLES, &before_lyrics);
     let old_data_writes = diff_tables(&db, DATA_TABLES, &before_data);
     let old_rollback_writes = diff_tables(&db, ROLLBACK_TABLES, &before_rollback);
+    let old_stats_writes = diff_tables(&db, STATISTICS_TABLES, &before_stats);
+    let actual_sql_writes = total_changes(&db) - before_changes;
     assert_eq!(old_lyrics_writes, 0, "aba={aba}");
     assert_eq!(old_data_writes, 0, "aba={aba}");
     assert_eq!(old_rollback_writes, 0, "aba={aba}");
+    assert_eq!(old_stats_writes, 0, "aba={aba}");
+    assert_eq!(actual_sql_writes, 0, "aba={aba}");
 
     let expected_lyrics = if aba { "A switched lyrics" } else { "B lyrics" };
     {
@@ -1033,9 +1054,14 @@ async fn run_account_switch_scenario(aba: bool) {
         assert_eq!(raw, expected_lyrics);
     }
 
-    // Also verify statistics_v2::exchange rejects in-flight account switch without writing to new session.
+    // Also verify statistics_v2::exchange and task-end listening_meta status recording
+    // reject in-flight account switch (A->B and A->B->A) with zero SQLite writes to the new session.
     db.switch_profile(Some(42), Some("SESSDATA=a"), None)
         .unwrap();
+    let stat_old_session = {
+        let c = db.0.lock().unwrap();
+        account_session(&c).unwrap()
+    };
     let stat_entered = Arc::new(Notify::new());
     let stat_release = Arc::new(Notify::new());
     store.lock().unwrap().gate = Some(Gate {
@@ -1044,7 +1070,12 @@ async fn run_account_switch_scenario(aba: bool) {
         entered: stat_entered.clone(),
         release: stat_release.clone(),
     });
-    let mut stat_future = Box::pin(statistics_v2::exchange(&db, &cfg, &secret));
+    let mut stat_future = Box::pin(statistics_v2::exchange_for_session(
+        &db,
+        &cfg,
+        &secret,
+        &stat_old_session,
+    ));
     tokio::time::timeout(Duration::from_secs(10), async {
         tokio::select! {
             _ = stat_entered.notified() => {}
@@ -1059,7 +1090,14 @@ async fn run_account_switch_scenario(aba: bool) {
         db.switch_profile(Some(42), Some("SESSDATA=a"), None)
             .unwrap();
     }
+    let stat_switched_session = {
+        let c = db.0.lock().unwrap();
+        account_session(&c).unwrap()
+    };
+    assert_ne!(stat_switched_session, stat_old_session);
     let before_stat_rollback = capture_tables(&db, ROLLBACK_TABLES);
+    let before_stat_tables = capture_tables(&db, STATISTICS_TABLES);
+    let before_stat_changes = total_changes(&db);
     stat_release.notify_one();
     let stat_err = tokio::time::timeout(Duration::from_secs(10), stat_future)
         .await
@@ -1070,15 +1108,50 @@ async fn run_account_switch_scenario(aba: bool) {
     } else {
         assert!(stat_err.contains("账号") || stat_err.contains("登录"));
     }
+    for outcome in [
+        Ok(()),
+        Err("统计同步网络失败".to_owned()),
+        Err("统计同步已取消".to_owned()),
+    ] {
+        assert!(
+            !statistics::record_listening_sync_status(&db, &cfg, &stat_old_session, &outcome)
+                .unwrap(),
+            "stale listening_meta status write must be skipped for aba={aba}, outcome={outcome:?}"
+        );
+    }
     assert_eq!(
         diff_tables(&db, ROLLBACK_TABLES, &before_stat_rollback),
         0,
         "aba={aba}"
     );
+    assert_eq!(
+        diff_tables(&db, STATISTICS_TABLES, &before_stat_tables),
+        0,
+        "aba={aba}"
+    );
+    assert_eq!(
+        total_changes(&db) - before_stat_changes,
+        0,
+        "actual SQLite writes during stale statistics exit must be 0 (aba={aba})"
+    );
 
-    // The new account session can resume valid synchronization after the stale task is rejected.
+    // Current active session can still record status cleanly and resume synchronization.
     db.switch_profile(Some(42), Some("SESSDATA=a"), None)
         .unwrap();
+    let current_session = {
+        let c = db.0.lock().unwrap();
+        account_session(&c).unwrap()
+    };
+    assert!(
+        statistics::record_listening_sync_status(&db, &cfg, &current_session, &Ok(())).unwrap()
+    );
+    assert_eq!(
+        sync_info_value(&db, "listening_meta", "error").as_deref(),
+        Some("")
+    );
+    assert!(sync_info_value(&db, "listening_meta", "last_target").is_some());
+
+    // The new account session can resume valid synchronization after the stale task is rejected.
     let resumed = run_sync(&db, &cfg, &secret).await;
     assert!(resumed.conflicts.is_empty(), "aba={aba}");
     {
