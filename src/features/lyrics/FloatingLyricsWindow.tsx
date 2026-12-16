@@ -4,7 +4,7 @@ import {listen, emitTo} from '@tauri-apps/api/event'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {LockKeyhole, LockKeyholeOpen, Move, Languages, Palette, Pause, Play, SkipBack, SkipForward, X, Minus, Plus} from '../../shared/icons'
 import type {FloatingFrame} from '../../services/floatingLyrics'
-import {floatingLanguages, readFloatingPreferences, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
+import {applyFloatingPreferencesSnapshot, floatingLanguages, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
 import {FloatingLyricsColors} from './FloatingLyricsColors'
 import {createLyricClock} from './lyricClock'
 import {lyricAt, effectiveFloatingLanguage, floatingDisplaySlots, hasLyricTranslation} from '../../domain/lyricTimeline'
@@ -35,19 +35,14 @@ export function FloatingLyricsWindow() {
       setFrame(value)
       document.documentElement.dataset.theme = value.theme
       if (value.fontSize !== undefined && value.locked !== undefined)
-        useFloatingPreferences.setState(
-          readFloatingPreferences(
-            JSON.stringify({
-              ...useFloatingPreferences.getState(),
-              fontSize: value.fontSize,
-              locked: value.locked,
-              activeColor: value.activeColor ?? useFloatingPreferences.getState().activeColor,
-              inactiveColor: value.inactiveColor ?? useFloatingPreferences.getState().inactiveColor,
-              alignment: value.alignment ?? useFloatingPreferences.getState().alignment,
-              language: value.language ?? useFloatingPreferences.getState().language
-            })
-          )
-        )
+        applyFloatingPreferencesSnapshot({
+          fontSize: value.fontSize,
+          locked: value.locked,
+          ...(value.activeColor !== undefined ? {activeColor: value.activeColor} : {}),
+          ...(value.inactiveColor !== undefined ? {inactiveColor: value.inactiveColor} : {}),
+          ...(value.alignment !== undefined ? {alignment: value.alignment} : {}),
+          ...(value.language !== undefined ? {language: value.language} : {})
+        })
     }
     const listener = listen<FloatingFrame>('floating-lyrics-frame', event => {
       seen = true

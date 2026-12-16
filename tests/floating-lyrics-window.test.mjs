@@ -46,8 +46,14 @@ async function startRuntime(t, {ios = false, lines, pauseFirstUpdate = false}) {
     '../../services/floatingLyricsPreferences': {useFloatingPreferences: createStore(() => ({fontSize: 18}))},
     '../player/playerStore': {
       usePlayerStore: player,
+      logicalPlaybackIdentity: () => 'session',
       playbackClock: () => player.getState().progressSeconds,
       nativeLyricPlaybackSession: () => 'native-session'
+    },
+    '../player/playerShell': {
+      getPlayerReadonlyState: () => player.getState(),
+      subscribePlayerReadonly: listener => player.subscribe((state, previous) => listener(state, previous)),
+      usePlayerReadonly: selector => selector(player.getState())
     },
     './useBiliSubtitles': {subtitleScope: () => 'book-captions', useSubtitleState: subtitle}
   })

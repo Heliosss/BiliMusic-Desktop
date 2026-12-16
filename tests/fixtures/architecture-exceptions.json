@@ -11,38 +11,6 @@
   ],
   "stateWriteExceptions": [
     {
-      "store": "useFloatingLyrics",
-      "file": "src/features/lyrics/floatingLyricsRuntime.ts",
-      "expression": "useFloatingLyrics.setState({enabled: (event as CustomEvent<boolean>).detail})",
-      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R12"
-    },
-    {
-      "store": "useFloatingLyrics",
-      "file": "src/features/lyrics/floatingLyricsRuntime.ts",
-      "expression": "useFloatingLyrics.setState({enabled: false})",
-      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R12"
-    },
-    {
-      "store": "useFloatingPreferences",
-      "file": "src/features/lyrics/FloatingLyricsWindow.tsx",
-      "expression": "useFloatingPreferences.setState( readFloatingPreferences( JSON.stringify({ ...useFloatingPreferences.getState(), fontSize: value.fontSize, locked: value.locked, activeColor: value.activeColor ?? useFloatingPreferences.getState().activeColor, inactiveColor: value.inactiveColor ?? useFloatingPreferences.getState().inactiveColor, alignment: value.alignment ?? useFloatingPreferences.getState().alignment, language: value.language ?? useFloatingPreferences.getState().language }) ) )",
-      "reason": "悬浮歌词窗口直接写入偏好设置，待迁移到设置用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R12"
-    },
-    {
-      "store": "useFloatingLyrics",
-      "file": "src/features/lyrics/LyricsView.tsx",
-      "expression": "useFloatingLyrics.setState({error: ''})",
-      "reason": "歌词界面与悬浮歌词运行时直接写入悬浮歌词状态，待迁移到悬浮歌词用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R12"
-    },
-    {
       "store": "usePluginStore",
       "file": "src/features/plugins/host.ts",
       "expression": "usePluginStore.setState({snapshot: {...result, status}})",

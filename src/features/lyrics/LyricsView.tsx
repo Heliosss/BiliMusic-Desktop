@@ -11,7 +11,6 @@ import {ChapterTrigger} from '../chapters/ChapterTrigger'
 import {ChapterDirectory} from '../chapters/ChapterDirectory'
 import type {PlaybackChapters} from '../chapters/usePlaybackChapters'
 import {ScrollingTrackTitle} from './ScrollingTrackTitle'
-import {knownArtist} from '../../domain/sourceTitle'
 import {bilibiliVideoLink} from '../../domain/bilibili'
 import {copyText} from '../../shared/copyText'
 import {useSourceTitleMetadata} from '../player/useSourceTitleMetadata'
@@ -19,7 +18,7 @@ import {accountQueryKey} from '../../services/queryKeys'
 import {chooseDownload} from '../downloads/downloadRequest'
 import {storedLyricLines} from '../../domain/lyricTimeline'
 import {FloatingLyricsToggle} from './FloatingLyricsToggle'
-import {useFloatingLyrics} from '../../services/floatingLyrics'
+import {clearFloatingLyricsError, useFloatingLyrics} from '../../services/floatingLyrics'
 import {WordLyric} from './WordLyric'
 import {useLyricClockIndex} from './useLyricClockIndex'
 import {touchDirection, type TouchDirection} from '../../shared/touchDirection'
@@ -73,6 +72,7 @@ import {LyricsBiasControl} from './LyricsBiasControl'
 import {useAutoLyricAlignment} from './useAutoLyricAlignment'
 import {createLyricSpringController, lyricAnchorRatio, lyricInterludeState, lyricLineVisual, lyricScrollTarget} from './appleLyricMotion'
 import {useLyricWindow} from './useLyricWindow'
+import {createLyricPresentationActions, resolveLyricTimeline, useLyricPlaybackSnapshot, type LyricPresentationModel, type LyricPresentationRenderer} from './lyricPresentation'
 
 const danmakuDensityLabels = ['1/8', '1/4', '1/2', '全屏']
 
@@ -91,6 +91,7 @@ type Props = {
   readonly onFavorite: () => void
   readonly favoritePending: boolean
   readonly onOpenCollection: (item: Collection) => void
+  readonly renderPresentation?: LyricPresentationRenderer
 }
 
 function VideoFullscreenProgress({duration, trackKey, chapters, onPreview, onSeek}: {readonly duration: number; readonly trackKey: string; readonly chapters: PlaybackChapters['items']; readonly onPreview: (seconds: number | undefined) => void; readonly onSeek: (seconds: number) => void}) {
@@ -103,7 +104,7 @@ function VideoFullscreenProgress({duration, trackKey, chapters, onPreview, onSee
   )
 }
 
-function LyricInterlude({lines, biasMs}: {readonly lines: LyricLine[]; readonly biasMs: number}) {
+function LyricInterlude({lines, biasMs}: {readonly lines: readonly LyricLine[]; readonly biasMs: number}) {
   const seconds = usePlayerStore(state => state.progressSeconds)
   const interlude = lyricInterludeState(lines, seconds * 1000 - biasMs)
   if (!interlude) return null
@@ -116,7 +117,7 @@ function LyricInterlude({lines, biasMs}: {readonly lines: LyricLine[]; readonly 
   )
 }
 
-export function LyricsView({open = true, duplicatePreview, chapters, fullscreenRequested, setVideoFullscreen, inert = false, motionSurface, onSwipeRelease, onMiniPlayer, onOpenSleepTimer, onClose, onFavorite, favoritePending, onOpenCollection}: Props) {
+export function LyricsView({open = true, duplicatePreview, chapters, fullscreenRequested, setVideoFullscreen, inert = false, motionSurface, onSwipeRelease, onMiniPlayer, onOpenSleepTimer, onClose, onFavorite, favoritePending, onOpenCollection, renderPresentation}: Props) {
   const compact = useCompactLayout()
   const tablet = useTabletWidth() && isMobile
   const dockLyrics = !isMobile || !compact || tablet
@@ -134,7 +135,8 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const queryClient = useQueryClient()
   const status = usePlayerStore(state => state.status)
   useKeepScreenAwake(lyricsKeepAwakeActive(open, status))
-  const duration = usePlayerStore(state => state.durationSeconds)
+  const playbackSnapshot = useLyricPlaybackSnapshot({trackProgress: open && status !== 'playing'})
+  const duration = playbackSnapshot.durationSeconds
   const floatingError = useFloatingLyrics(state => state.error)
 
   const [seasonOpen, setSeasonOpen] = useState(false)
@@ -170,8 +172,6 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
   const chapter = chapters.song
   const activeChapterIndex = chapters.duration > 0 && chapters.songLibrary?.query?.data && chapters.activeIndex >= 0 ? chapters.activeIndex : -1
   const editLyrics = () => (activeChapterIndex >= 0 ? setChapterEditor({model: chapters, index: activeChapterIndex}) : setChooserOpen(true))
-  const displayTitle = chapter?.title ?? current?.title ?? ''
-  const displayArtist = chapter?.artist ?? (current ? knownArtist(current) : '')
   if (chapterEditor && (!open || !chapterEditor.model.isCurrent() || chapterEditor.model.origin !== chapters.origin)) setChapterEditor(undefined)
   const [loading, setLoading] = useState(false)
   const subtitles = useBiliSubtitles()
@@ -592,6 +592,18 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
     []
   )
   const syncedLyrics = useMemo(() => chapter?.timed ?? hasTimedLyrics(stored?.rawText), [stored?.rawText, chapter])
+  const timeline = useMemo(
+    () =>
+      resolveLyricTimeline({
+        playback: playbackSnapshot,
+        storedLines: lines,
+        storedBiasMs: stored?.biasMs || 0,
+        syncedLyrics,
+        chapter: chapter ? {index: chapter.index, title: chapter.title, artist: chapter.artist, lines: chapter.lines, timed: chapter.timed, biasDeltaMs: chapterBiasDelta} : undefined,
+        subtitles: {active: subtitles.active, lines: subtitles.lines}
+      }),
+    [playbackSnapshot, lines, stored?.biasMs, syncedLyrics, chapter, chapterBiasDelta, subtitles.active, subtitles.lines]
+  )
   const autoAlignment = useAutoLyricAlignment({
     track: current,
     stored,
@@ -640,25 +652,25 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
     const timer = window.setTimeout(() => setBiasOpen(false), 20000)
     return () => window.clearTimeout(timer)
   }, [biasOpen, biasActivity, alignmentBusy])
-  const displayLines = subtitles.lines ?? chapter?.lines ?? lines
+  const displayLines = timeline.lines
   const supplementModes = useMemo(() => lyricSupplementModes(displayLines), [displayLines])
-  const supplementMode = !subtitles.lines && supplementModes.includes(supplementPreference) ? supplementPreference : 'off'
+  const supplementMode = timeline.source !== 'subtitles' && supplementModes.includes(supplementPreference) ? supplementPreference : 'off'
   const cycleSupplement = () => {
     const next = nextLyricSupplement(supplementMode, supplementModes)
     setSupplementPreference(next)
     localStorage.setItem('lyrics-supplement', next)
   }
-  const timingPreview = !subtitles.lines && biasOpen && syncedLyrics
-  const clickableLyrics = !timingPreview && (syncedLyrics || Boolean(subtitles.lines))
-  let biasMs = stored?.biasMs || 0
-  if (subtitles.lines) biasMs = 0
-  else if (chapter) biasMs = chapterBiasDelta
-  const lyricTimeMs = usePlayerStore(state => (open && (syncedLyrics || subtitles.lines) && state.status !== 'playing' ? state.progressSeconds * 1000 - biasMs : 0))
+  const timingPreview = timeline.source !== 'subtitles' && biasOpen && syncedLyrics
+  const clickableLyrics = !timingPreview && timeline.timed
+  const biasMs = timeline.biasMs
   const lyricClock = useCallback(() => playbackClock() * 1000 - biasMs, [biasMs])
-  const liveClock = open && (syncedLyrics || subtitles.lines) && status === 'playing' ? lyricClock : undefined
-  const clockIndex = useLyricClockIndex(displayLines, liveClock?.() ?? lyricTimeMs, liveClock)
+  const lyricTimeMs = open && timeline.timed && status !== 'playing' ? timeline.timeMsAt(playbackSnapshot.progressSeconds) : 0
+  const liveClock = open && timeline.timed && status === 'playing' ? lyricClock : undefined
+  const clockIndex = useLyricClockIndex(displayLines, liveClock?.() ?? lyricTimeMs, liveClock, timeline.holdUntilNext)
   // Hold the highlighted line through gaps until the next line starts.
-  const activeIndex = subtitles.lines || syncedLyrics ? clockIndex : -1
+  const activeIndex = timeline.timed ? clockIndex : -1
+  const displayTitle = timeline.title
+  const displayArtist = timeline.artist
   const lyricRange = useLyricWindow(displayLines, timingPreview ? (hoveredLine ?? activeIndex) : activeIndex, browsingLyrics, scrollRef, compact ? 60 : 72, anchorRatio, releaseFollowMotion)
   const browseTarget = lyricRange.windowed ? lyricRange.browseIndex : browseIndex
   const updateBrowseLine = () => {
@@ -687,7 +699,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
     setBrowsingLyrics(true)
     updateBrowseLine()
   }
-  const interludeBefore = usePlayerStore(state => (open && clickableLyrics && !browsingLyrics ? lyricInterludeState(displayLines, state.progressSeconds * 1000 - biasMs)?.beforeIndex : undefined))
+  const interludeBefore = usePlayerStore(state => (open && clickableLyrics && !browsingLyrics ? lyricInterludeState(displayLines, timeline.timeMsAt(state.progressSeconds))?.beforeIndex : undefined))
 
   useLayoutEffect(() => {
     setBrowsingLyrics(false)
@@ -823,9 +835,28 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
     const line = displayLines[index]
     if (!line) return
     if (index !== activeIndex) seekCenter.current = true
-    usePlayerStore.getState().seek(Math.max(0, (line.timeMs + (subtitles.lines ? 0 : biasMs)) / 1000))
+    usePlayerStore.getState().seek(Math.max(0, (line.timeMs + biasMs) / 1000))
     if (usePlayerStore.getState().status === 'paused') void usePlayerStore.getState().toggle()
     setBrowsingLyrics(false)
+  }
+  // eslint-disable-next-line react-hooks/refs -- action callbacks are invoked only from user interaction, not during render
+  const actions = createLyricPresentationActions({
+    adjustBias,
+    cycleSupplement,
+    selectChapter: index => {
+      const item = chapters.items[index]
+      if (item) chapters.seek(item.startMs / 1000)
+    }
+  })
+  const presentationModel: LyricPresentationModel = {
+    timeline,
+    activeIndex,
+    clock: lyricClock,
+    liveClock,
+    supplementMode,
+    supplementModes,
+    clickable: clickableLyrics,
+    actions
   }
 
   let lyricsActionLabel = stored && !lyricsWereCleared(stored) ? '更换歌词' : '匹配歌词'
@@ -1316,97 +1347,104 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
         style={lyricRange.windowed ? ({'--lyric-window-top': `${lyricRange.topSpacerPx}px`, '--lyric-window-bottom': `${lyricRange.bottomSpacerPx}px`} as CSSProperties) : undefined}
         aria-live={lyricRange.windowed ? undefined : 'polite'}
       >
-        {!chapter && loading && !displayLines.length ? (
-          <div className="lyrics-status">
-            <LoaderCircle className="spin" />
-            正在读取歌词
-          </div>
-        ) : displayLines.length ? (
-          <div className="lyric-scroll-content" ref={scrollContentRef}>
-            {displayLines.slice(lyricRange.start, lyricRange.end).map((line, offset) => {
-              const index = lyricRange.start + offset
-              const visual = lyricLineVisual(index, activeIndex, browsingLyrics || timingPreview)
-              const showInterlude = interludeBefore === index && index > activeIndex
-              const active = index === activeIndex
-              const lineInteraction =
-                timingPreview || clickableLyrics
-                  ? {
-                      role: 'button' as const,
-                      tabIndex: 0,
-                      onClick: timingPreview
-                        ? () => alignLine(line.timeMs)
-                        : () => {
-                            if (lyricDragged.current) {
-                              lyricDragged.current = false
-                              return
-                            }
-                            seekLine(index)
-                          },
-                      onKeyDown: (event: ReactKeyboardEvent<HTMLParagraphElement>) => {
-                        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
-                        event.preventDefault()
-                        if (timingPreview) alignLine(line.timeMs)
-                        else seekLine(index)
-                      }
-                    }
-                  : {}
-              return (
-                <Fragment key={`${line.timeMs}-${index}`}>
-                  {showInterlude && <LyricInterlude lines={displayLines} biasMs={biasMs} />}
-                  <p
-                    ref={node => {
-                      if (node) lineRefs.current.set(index, node)
-                      else lineRefs.current.delete(index)
-                    }}
-                    data-lyric-index={lyricRange.windowed ? index : undefined}
-                    style={{'--lyric-blur': isOHOS ? undefined : `${visual.blurPx}px`, '--lyric-opacity': String(visual.opacity)} as CSSProperties}
-                    data-lyric-clickable={clickableLyrics || undefined}
-                    data-playback-space-pointer={(!timingPreview && clickableLyrics) || undefined}
-                    className={`${index === activeIndex ? 'active' : index < activeIndex ? 'past' : ''}${timingPreview && hoveredLine === index ? ' timing-target' : ''}${browsingLyrics && clickableLyrics && browseTarget === index ? ' browse-target' : ''}`}
-                    onPointerEnter={
-                      timingPreview
-                        ? event => {
-                            if (event.pointerType === 'mouse') setHoveredLine(index)
+        {(() => {
+          if (renderPresentation) return <>{renderPresentation(presentationModel)}</>
+          if (!chapter && loading && !displayLines.length)
+            return (
+              <div className="lyrics-status">
+                <LoaderCircle className="spin" />
+                正在读取歌词
+              </div>
+            )
+          if (displayLines.length)
+            return (
+              <div className="lyric-scroll-content" ref={scrollContentRef}>
+                {displayLines.slice(lyricRange.start, lyricRange.end).map((line, offset) => {
+                  const index = lyricRange.start + offset
+                  const visual = lyricLineVisual(index, activeIndex, browsingLyrics || timingPreview)
+                  const showInterlude = interludeBefore === index && index > activeIndex
+                  const active = index === activeIndex
+                  const lineInteraction =
+                    timingPreview || clickableLyrics
+                      ? {
+                          role: 'button' as const,
+                          tabIndex: 0,
+                          onClick: timingPreview
+                            ? () => alignLine(line.timeMs)
+                            : () => {
+                                if (lyricDragged.current) {
+                                  lyricDragged.current = false
+                                  return
+                                }
+                                seekLine(index)
+                              },
+                          onKeyDown: (event: ReactKeyboardEvent<HTMLParagraphElement>) => {
+                            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+                            event.preventDefault()
+                            if (timingPreview) alignLine(line.timeMs)
+                            else seekLine(index)
                           }
-                        : undefined
-                    }
-                    title={timingPreview ? '将这一句对齐到现在' : undefined}
-                    {...lineInteraction}
-                  >
-                    <span className="lyric-line-body">
-                      <span className="lyric-original">
-                        <WordLyric line={line} active={active} timeMs={active ? (liveClock?.() ?? lyricTimeMs) : 0} clock={active ? liveClock : undefined} stableLayout />
-                      </span>
-                      {supplementMode !== 'off' && line[supplementMode] && <span className="lyric-secondary">{line[supplementMode]}</span>}
-                    </span>
-                    {browsingLyrics && clickableLyrics && browseTarget === index && (
-                      <button
-                        type="button"
-                        data-playback-space-pointer
-                        className="lyric-seek-button"
-                        aria-label={`从这句播放：${line.text}`}
-                        title="从这句播放"
-                        onClick={event => {
-                          event.stopPropagation()
-                          seekLine(index)
+                        }
+                      : {}
+                  return (
+                    <Fragment key={`${line.timeMs}-${index}`}>
+                      {showInterlude && <LyricInterlude lines={displayLines} biasMs={biasMs} />}
+                      <p
+                        ref={node => {
+                          if (node) lineRefs.current.set(index, node)
+                          else lineRefs.current.delete(index)
                         }}
+                        data-lyric-index={lyricRange.windowed ? index : undefined}
+                        style={{'--lyric-blur': isOHOS ? undefined : `${visual.blurPx}px`, '--lyric-opacity': String(visual.opacity)} as CSSProperties}
+                        data-lyric-clickable={clickableLyrics || undefined}
+                        data-playback-space-pointer={(!timingPreview && clickableLyrics) || undefined}
+                        className={`${index === activeIndex ? 'active' : index < activeIndex ? 'past' : ''}${timingPreview && hoveredLine === index ? ' timing-target' : ''}${browsingLyrics && clickableLyrics && browseTarget === index ? ' browse-target' : ''}`}
+                        onPointerEnter={
+                          timingPreview
+                            ? event => {
+                                if (event.pointerType === 'mouse') setHoveredLine(index)
+                              }
+                            : undefined
+                        }
+                        title={timingPreview ? '将这一句对齐到现在' : undefined}
+                        {...lineInteraction}
                       >
-                        <Play size={17} fill="currentColor" aria-hidden="true" />
-                      </button>
-                    )}
-                  </p>
-                </Fragment>
-              )
-            })}
-          </div>
-        ) : (
-          <div className="lyrics-status">
-            <span>{(!chapter && error) || '还没有歌词，手动搜索并选择一个版本吧'}</span>
-            <button className="load-more" onClick={editLyrics}>
-              匹配或导入歌词
-            </button>
-          </div>
-        )}
+                        <span className="lyric-line-body">
+                          <span className="lyric-original">
+                            <WordLyric line={line} active={active} timeMs={active ? (liveClock?.() ?? lyricTimeMs) : 0} clock={active ? liveClock : undefined} stableLayout />
+                          </span>
+                          {supplementMode !== 'off' && line[supplementMode] && <span className="lyric-secondary">{line[supplementMode]}</span>}
+                        </span>
+                        {browsingLyrics && clickableLyrics && browseTarget === index && (
+                          <button
+                            type="button"
+                            data-playback-space-pointer
+                            className="lyric-seek-button"
+                            aria-label={`从这句播放：${line.text}`}
+                            title="从这句播放"
+                            onClick={event => {
+                              event.stopPropagation()
+                              seekLine(index)
+                            }}
+                          >
+                            <Play size={17} fill="currentColor" aria-hidden="true" />
+                          </button>
+                        )}
+                      </p>
+                    </Fragment>
+                  )
+                })}
+              </div>
+            )
+          return (
+            <div className="lyrics-status">
+              <span>{(!chapter && error) || '还没有歌词，手动搜索并选择一个版本吧'}</span>
+              <button className="load-more" onClick={editLyrics}>
+                匹配或导入歌词
+              </button>
+            </div>
+          )
+        })()}
       </div>
       {(isMobile ? chaptersOpen : desktopChaptersPresent) && <ChapterDirectory model={chapters} mobile={isMobile} open={chaptersOpen} fullscreen={videoFullscreen} />}
       {biasOpen && !subtitles.lines && (
@@ -1458,7 +1496,7 @@ export function LyricsView({open = true, duplicatePreview, chapters, fullscreenR
         <div className={`lyrics-toast${alignmentMessage && !floatingError && !subtitles.message ? ' lyrics-alignment-toast' : ''}`} role={floatingError || alignmentFailed ? 'alert' : 'status'}>
           {floatingError || subtitles.message || alignmentMessage || error}
           {floatingError && (
-            <button type="button" onClick={() => useFloatingLyrics.setState({error: ''})}>
+            <button type="button" onClick={() => clearFloatingLyricsError()}>
               知道了
             </button>
           )}
