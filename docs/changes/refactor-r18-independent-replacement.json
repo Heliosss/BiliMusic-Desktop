@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "新增仅依赖公开 SDK 的独立替换样本包、M5 自动化验收脚本与兼容审计演练手册。",
+  "detail": "新增 packages/plugin-tools/examples/r18-independent-sample（标准页、browse/resolve 提供者与刷新/播放命令）、scripts/plugins/m5-acceptance.mjs（覆盖 0 架构例外、四组兼容、50 次生命周期轮换、零迟到提交、0/6/20 空闲插件启动性能对照、临时数据回退演练及 M1–M5 宿主侧闭环）、tests/r18-independent-replacement.test.mjs 与 docs/M5_ACCEPTANCE.md（记录候选基线、8 条兼容适配层及移除条件、localPlayback 调用方审计、独立开发者替换演练手册、R15–R18 逆序回退步骤与多端真机待验清单）；独立开发者替换演练与真机验收保持 PENDING，不修改兼容入口，架构例外维持 0。"
+}
