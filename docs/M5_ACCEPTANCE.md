@@ -35,6 +35,18 @@ node scripts/plugins/m5-compat-matrix.mjs --json --baseline <40 位提交 SHA>
 
 R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共享编解码 crate 与 `packages/plugin-platform`）与 `#222`（`#207` 运行时 blob/timeout 修复），R18 不重复实现。
 
+## 1.1 验收证据分级（不得混淆）
+
+`node scripts/plugins/m5-acceptance.mjs --json` 的报告把证据明确拆成三类，分别输出 `realHostChecks`、`ruleAndMicroBenchChecks` 与 `pendingExternalChecks`：
+
+| 分类 | 含义 | 当前包含 |
+| --- | --- | --- |
+| `realHostChecks` | 通过真实打包、解包加载、宿主处理器、插件运行时激活与真实产品/宿主逻辑得到的自动化结果 | 真实打包并由真实运行时执行 `activate(sdk)` 的样本（`browse`/`resolve` 注册、`commands.bind` 打开标准页、`ui.js` 工厂渲染、刷新与 `player.playList`）、架构例外 0/0、真实 `src-tauri/Cargo.toml` 平台隔离、R17 冻结锁文件 `docs/plugin-platform/m5-compat-lock.json` 比对、真实签名目录与安装器选包/拒装及篡改拒绝、真实 50 轮资源释放、真实撤权/切号/升级/同名重注册零迟到提交、真实临时目录卸载回退（含真实 Rust `PluginRegistry` 用例）与 M1–M5 宿主闭环 |
+| `ruleAndMicroBenchChecks` | 规则级兼容校验与 Node 侧注册表/会话索引微基准 | 冻结矩阵规则校验、旧包/旧宿主兼容规则场景；`idleRegistryMicroBench`（与 `idlePluginsStartupPerf` 同源）**仅衡量 Node 侧宿主注册表与会话索引开销，不代表整机冷启动首帧或常驻原生进程 worker 达标** |
+| `pendingExternalChecks` | 必须在外部环境或真实设备完成、当前明确保持 `status: "pending"` 的项 | 另一位开发者独立替换演练（`docs/M5_ACCEPTANCE.md` 第 3 节）、多端真机验收、整机冷启动首帧与常驻原生 worker 实测、外部官方真实签名原包 `licpp.music-charts@0.2.4` 本地对照、Sunsy30 `#220`/`#222` 合入后联调 |
+
+自动化脚本不会把 `pendingExternalChecks` 标记为通过，也不会用构造样本或 Node 微基准代替真机、整机性能或外部官方原包验证。
+
 ## 2. 保留兼容适配层清单与移除条件
 
 对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 8 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。
@@ -96,7 +108,7 @@ node packages/plugin-tools/dist/cli.mjs build /tmp/r18-independent-author --outp
 | 原包对照 | `licpp.music-charts@0.2.4` 原包 SHA 未变、可正常安装运行，与样本互不冲突 | 原包摘要被改、安装失败或原包行为回退 |
 | 与冻结基线一致 | 宿主流水中的版本、`HOST_API_VERSION` 与六个契约摘要与演练开始时记录一致 | 演练期间改了宿主、SDK、UI、Tools 或契约文件 |
 
-演练结束后在交付记录中填写执行人、日期、冻结提交 SHA、六项契约摘要、两份包 SHA-256、各平台实际结果与未覆盖项。未执行前状态保持 **PENDING**。
+演练结束后在交付记录中填写执行人、日期、冻结提交 SHA、六项契约摘要、两份包 SHA-256、各平台实际结果与未覆盖项。未执行前状态保持 **PENDING**（对应报告中的 `pendingExternalChecks.independentDeveloperDrill` 与 `pendingExternalChecks.officialReleaseComparison`）。
 
 ## 4. R15–R18 最小回退集与逆序回退演练
 
@@ -132,4 +144,4 @@ R15–R18 不引入新的数据库 schema 变更；回退代码时应保留用�
 | 车机 / TV | 大屏/车机布局、遥控焦点与 `data-focus` 入口（如适用）、目录与播放动作、样本与音乐榜对照 | PENDING |
 | 鸿蒙 | ArkTS 容器与标准页渲染、权限授权/撤销、后台播放与回前台 | PENDING |
 
-每一端还需覆盖：仅安装样本包、仅安装音乐榜原包、两者同时安装、停用/卸载/重新启用、权限拒绝与撤销后的页面关闭、断网/超时后的重试提示，以及记录实际产出的包摘要与安装结果。全部真机项目完成并由用户确认后，才可将本节状态更新为 completed。
+每一端还需覆盖：仅安装样本包、仅安装音乐榜原包、两者同时安装、停用/卸载/重新启用、权限拒绝与撤销后的页面关闭、断网/超时后的重试提示，以及记录实际产出的包摘要与安装结果。整机冷启动首帧与常驻原生进程 worker 实测也归入本节待验范围，Node 侧 `idleRegistryMicroBench` 不作为该项证据。全部真机项目完成并由用户确认后，才可将本节状态更新为 completed（对应报告中的 `pendingExternalChecks.realDeviceVerification` 与 `pendingExternalChecks.coldStartFirstFrameAndPersistentWorker`）。

@@ -1,6 +1,6 @@
-import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
-import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises'
+import {spawnSync} from 'node:child_process'
+import {createHash, generateKeyPairSync} from 'node:crypto'
+import {mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {performance} from 'node:perf_hooks'
@@ -8,10 +8,13 @@ import {fileURLToPath, pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
 import ts from 'typescript'
-import {HOST_API_VERSION, PROTOCOL_VERSIONS, PluginError, validateManifest} from '@bilimusic/plugin-sdk/contract'
+import {HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, PluginError, permissionsForCall, validateManifest, validateRequest} from '@bilimusic/plugin-sdk/contract'
+import {createSdk, decodeSdkValue} from '../../packages/plugin-sdk/sdk.mjs'
 import {buildPluginArchive, readPluginArchive, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import {validateArchitectureExceptions, verifyArchitectureGuards} from '../architecture-guards.mjs'
-import {collectCompatMatrix, validateCompatMatrix} from './m5-compat-matrix.mjs'
+import {rustTestArgs, rustTestEnv} from '../rust-test.mjs'
+import {buildCatalog} from './catalog.mjs'
+import {collectCompatMatrix, compareCompatLock, validateCompatMatrix, verifyCatalogAndInstallerMatrix} from './m5-compat-matrix.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const SAMPLE_RELATIVE = 'packages/plugin-tools/examples/r18-independent-sample'
@@ -36,6 +39,14 @@ function percentile(values, p) {
   const sorted = [...values].sort((left, right) => left - right)
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
   return Number(sorted[index].toFixed(4))
+}
+
+function allOf(...conditions) {
+  return conditions.every(Boolean)
+}
+
+function anyOf(...conditions) {
+  return conditions.some(Boolean)
 }
 
 function createRecorder() {
@@ -122,11 +133,11 @@ async function bundleModule(rootDir, contents, stubs = {}, options = {}) {
 
 async function loadHostModules(rootDir) {
   const stubs = {
-    '@tauri-apps/api/core': 'export const isTauri = () => false; export const invoke = async () => null',
+    '@tauri-apps/api/core': 'export const isTauri = () => false; export const invoke = (...args) => globalThis.__m5Host?.invoke?.(...args) ?? null',
     '@tauri-apps/api/event': 'export const listen = async () => () => {}; export const emit = async () => {}',
     '@tauri-apps/plugin-dialog': 'export const ask = async () => false; export const open = async () => null; export const save = async () => null',
     '../../services/accountScope': 'export const accountEpoch = () => globalThis.__m5Host?.accountEpoch?.() ?? 0; export function advanceAccountEpoch() { globalThis.__m5Host?.advanceAccountEpoch?.() }',
-    '../../services/desktopApi': 'export const listPlaylists = null; export const commandErrorMessage = error => String(error?.message || error); export const searchLyrics = async () => ({candidates: []})',
+    '../../services/desktopApi': 'export const listPlaylists = async () => []; export const commandErrorMessage = error => String(error?.message || error); export const searchLyrics = async () => ({candidates: []})',
     './host': 'export const dispatchProviderExtension = async () => []; export const useDesktopExtensions = {getState: () => ({extensions: []}), subscribe: () => () => {}}; export const contentProviders = {}',
     './music': 'export const queueNextFromWorkspace = () => null; export const musicHandlers = {}',
     './library': 'export const libraryHandlers = {}; export const playlistInfo = null; export const pluginPlaylistTracks = null'
@@ -136,10 +147,12 @@ async function loadHostModules(rootDir) {
     `
       export * from './src/features/plugins/capabilitySelection'
       export {createApplicationHandlers, disposeHostedState, providesContract} from './src/features/plugins/workspace'
-      export {PluginSession, PluginCallError} from './src/features/plugins/context'
+      export {PluginSession, PluginCallError, requireAction, failure, record, string, integer, list} from './src/features/plugins/context'
       export {createLyricProviderRegistry, subscribeLyricProviders, lyricProviderListenerCount, mapPluginLyricCandidates} from './src/features/plugins/lyricProviders'
       export {ContentDirectory, ContentBindings, orderDigest} from './src/features/plugins/content'
       export {createContentRegistry} from './src/features/plugins/contentProviders'
+      export {useStandardPages, openStandard, findStandard, discardStandard, StandardPage} from './src/features/plugins/standardPages'
+      export * from './src/features/plugins/providerGenerations'
     `,
     stubs
   )
@@ -240,6 +253,34 @@ async function readTreeFiles(directory, base = directory) {
     }
   }
   return files
+}
+
+function packageFileMap(sampleFiles) {
+  return new Map([...sampleFiles].filter(([name]) => name === 'manifest.json' || /^(?:code|views|assets|themes|icons)\//.test(name)))
+}
+
+async function readPackagedSample(sampleDirectory) {
+  const sampleFiles = await readTreeFiles(sampleDirectory)
+  const packageFiles = packageFileMap(sampleFiles)
+  const manifest = validateManifestObject(JSON.parse(sampleFiles.get('manifest.json').toString('utf8')))
+  const archiveBytes = buildPluginArchive(packageFiles)
+  const archive = readPluginArchive(archiveBytes)
+  const entryBytes = archive.files.get(manifest.entry)
+  const view = manifest.contributes?.views?.find(item => item.renderer === 'standard')
+  const uiBytes = view ? archive.files.get(view.uiEntry) : undefined
+  if (!entryBytes || !uiBytes) throw new Error('Packaged sample archive is missing its logic or standard UI entry')
+  return {
+    filesRead: sampleFiles.size,
+    packageFiles,
+    manifest,
+    archiveBytes,
+    archive,
+    archiveFiles: [...archive.files.keys()].sort(compareText),
+    digest: sha256(archiveBytes),
+    mainSource: Buffer.from(entryBytes).toString('utf8'),
+    uiEntry: view.uiEntry,
+    uiSource: Buffer.from(uiBytes).toString('utf8')
+  }
 }
 
 function collectSpecifiers(sourceText, fileName) {
@@ -543,25 +584,21 @@ async function evaluateOldHostScenario(rootDir) {
   }
 }
 
-async function evaluateNewPackageScenario(rootDir) {
+async function evaluateNewPackageScenario(rootDir, packed) {
   const recorder = createRecorder()
-  const sampleDirectory = join(rootDir, SAMPLE_RELATIVE)
-  const sampleFiles = await readTreeFiles(sampleDirectory)
-  const packageFiles = new Map([...sampleFiles].filter(([name]) => name === 'manifest.json' || /^(?:code|views|assets|themes|icons)\//.test(name)))
-  const sampleManifest = validateManifestObject(JSON.parse(sampleFiles.get('manifest.json').toString('utf8')))
-  const sampleArchiveBytes = buildPluginArchive(packageFiles)
-  const sampleArchive = readPluginArchive(sampleArchiveBytes)
+  const sample = packed ?? (await readPackagedSample(join(rootDir, SAMPLE_RELATIVE)))
+  const {packageFiles, manifest: sampleManifest, archiveBytes, archive: sampleArchive} = sample
   const sampleRoundtrip = sampleArchive.manifest.id === sampleManifest.id && sampleArchive.manifest.version === sampleManifest.version && sampleArchive.files.size === packageFiles.size && [...packageFiles.entries()].every(([name, bytes]) => Buffer.compare(Buffer.from(sampleArchive.files.get(name) ?? []), bytes) === 0)
   const privateImports = countHostPrivateImports(rootDir, packageFiles)
   recorder.assert('sample manifest validates', sampleManifest.id === 'bilimusic-examples.r18-independent-sample' && sampleManifest.hostApiVersion === HOST_API_VERSION)
-  recorder.assert('sample archive builds and round-trips without workspace artifacts', sampleRoundtrip, {files: [...packageFiles.keys()], archiveBytes: sampleArchiveBytes.length})
+  recorder.assert('sample archive builds and round-trips without workspace artifacts', sampleRoundtrip, {files: [...packageFiles.keys()], archiveBytes: archiveBytes.length})
   recorder.assert('sample main.js/ui.js have zero host private imports', privateImports.count === 0, {privateImports: privateImports.imports})
   return {
     passed: recorder.passed,
-    filesRead: sampleFiles.size,
+    filesRead: sample.filesRead,
     packageFiles: [...packageFiles.keys()],
-    archiveBytes: sampleArchiveBytes.length,
-    archiveSha256: sha256(sampleArchiveBytes),
+    archiveBytes: archiveBytes.length,
+    archiveSha256: sha256(archiveBytes),
     roundTripValid: sampleRoundtrip,
     hostPrivateImports: privateImports.count,
     assertions: recorder.assertions
@@ -589,19 +626,247 @@ async function evaluateAllExtensionsScenario(runtimeModule, hostState) {
   }
 }
 
-async function evaluateCompatibilityMatrix(rootDir, runtimeModule, hostState) {
+function makeFixtureManifest(id, version, minAppVersion, permissions = []) {
+  return {
+    format: 'bmplugin/1',
+    id,
+    version,
+    hostApiVersion: 2,
+    minAppVersion,
+    platforms: ['macos', 'windows', 'linux', 'ios', 'android', 'car', 'harmony'],
+    entry: 'code/main.js',
+    permissions
+  }
+}
+
+function makeFixtureRelease(manifest, changelog) {
+  return {
+    format: manifest.format,
+    hostApiVersion: manifest.hostApiVersion,
+    version: manifest.version,
+    minAppVersion: manifest.minAppVersion,
+    platforms: [...manifest.platforms],
+    permissions: structuredClone(manifest.permissions),
+    changelog: [changelog]
+  }
+}
+
+function writeFixtureArchive(manifest) {
+  const bytes = buildPluginArchive(
+    new Map([
+      ['manifest.json', Buffer.from(JSON.stringify(manifest))],
+      ['code/main.js', Buffer.from('export function activate() {}\n')]
+    ])
+  )
+  return bytes
+}
+
+async function createSignedCatalogFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'bilimusic-m5-signed-catalog-'))
+  const source = join(directory, 'source')
+  await mkdir(join(source, 'authors'), {recursive: true})
+  await mkdir(join(source, 'packages'), {recursive: true})
+  await writeFile(join(source, 'registry.json'), `${JSON.stringify({schemaVersion: 1, revoked: []}, null, 2)}\n`)
+  await writeFile(join(source, 'authors/fixture.json'), `${JSON.stringify({id: 'fixture', name: 'Fixture Author', description: 'M5 acceptance signed catalog fixture.'}, null, 2)}\n`)
+  const {privateKey, publicKey} = generateKeyPairSync('ed25519')
+  const privateKeyPath = join(directory, 'private.pem')
+  const publicKeyPath = join(directory, 'public.pem')
+  await writeFile(privateKeyPath, privateKey.export({type: 'pkcs8', format: 'pem'}), {mode: 0o600})
+  await writeFile(publicKeyPath, publicKey.export({type: 'spki', format: 'pem'}))
+
+  const legacyManifest = makeFixtureManifest('fixture.legacy-probe', '1.0.0', '0.6.0')
+  const modernOldManifest = makeFixtureManifest('fixture.modern-probe', '1.0.0', '0.5.2')
+  const modernNewManifest = makeFixtureManifest('fixture.modern-probe', '2.0.0', '0.6.2', [
+    {name: 'files.read', required: true},
+    {name: 'views.open', required: false}
+  ])
+  const definitions = [
+    {
+      id: 'fixture.legacy-probe',
+      name: '旧版兼容探针',
+      description: '验证旧包在新宿主下仍可按签名目录安装。',
+      releases: [{manifest: legacyManifest, changelog: '旧版兼容探针首次发布。'}]
+    },
+    {
+      id: 'fixture.modern-probe',
+      name: '新版能力探针',
+      description: '验证新旧宿主选包、必需与可选能力降级。',
+      releases: [
+        {manifest: modernNewManifest, changelog: '新版能力探针发布。'},
+        {manifest: modernOldManifest, changelog: '旧宿主兼容版本。'}
+      ]
+    }
+  ]
+  const packages = {}
+  for (const definition of definitions) {
+    const packageDir = join(source, 'packages', definition.id)
+    await mkdir(packageDir, {recursive: true})
+    const releases = definition.releases.map(item => makeFixtureRelease(item.manifest, item.changelog))
+    await writeFile(
+      join(packageDir, 'plugin.json'),
+      `${JSON.stringify(
+        {
+          id: definition.id,
+          name: definition.name,
+          description: definition.description,
+          author: 'fixture',
+          category: 'tool',
+          keywords: [],
+          releases
+        },
+        null,
+        2
+      )}\n`
+    )
+    for (const {manifest} of definition.releases) {
+      const target = join(packageDir, `${manifest.version}.bmplugin`)
+      const bytes = writeFixtureArchive(manifest)
+      await writeFile(target, bytes)
+      packages[`${manifest.id}@${manifest.version}`] = {path: target, bytes}
+    }
+  }
+  const catalogDir = join(directory, 'catalog')
+  await buildCatalog({
+    source,
+    output: catalogDir,
+    privateKey: privateKeyPath,
+    revision: 1,
+    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    firstRelease: true,
+    desktopOnly: true
+  })
+  return {directory, catalogDir, publicKeyPath, packages}
+}
+
+async function evaluateCargoPlatformIsolation(rootDir, matrix) {
+  const recorder = createRecorder()
+  const packageJson = JSON.parse(await readFile(join(rootDir, 'package.json'), 'utf8'))
+  const isolation = matrix.platformDependencies
+  const platformCrates = ['objc2', 'mac-notification-sys', 'windows', 'winreg', 'webview2-com', 'tauri-plugin-android-player', 'tauri-plugin-ios-player', 'gtk']
+  recorder.assert('Cargo package version matches package.json', isolation.cargoPackageVersion === packageJson.version && isolation.matchesPackageJson, {cargo: isolation.cargoPackageVersion, packageJson: packageJson.version})
+  recorder.assert(
+    'Cargo platform-only crates stay out of global [dependencies]',
+    platformCrates.every(crate => !isolation.globalDependencies.includes(crate)),
+    {globalDependencies: isolation.globalDependencies}
+  )
+  recorder.assert('Cargo target dependency blocks have zero leaks', isolation.isolated === true && isolation.violations.length === 0, {violations: isolation.violations})
+  recorder.assert(
+    'Cargo effective dependencies isolate platform crates',
+    isolation.effectiveDependenciesByTarget.windows.includes('winreg') &&
+      !isolation.effectiveDependenciesByTarget.linux.includes('winreg') &&
+      isolation.effectiveDependenciesByTarget.macos.includes('objc2') &&
+      !isolation.effectiveDependenciesByTarget.windows.includes('objc2') &&
+      isolation.effectiveDependenciesByTarget.android.includes('tauri-plugin-android-player') &&
+      isolation.effectiveDependenciesByTarget.linux.includes('gtk') &&
+      !isolation.effectiveDependenciesByTarget.harmony.includes('gtk')
+  )
+  return finishCheck(recorder, {
+    targetBlocks: isolation.targetBlocks.length,
+    effectiveDependenciesByTarget: isolation.effectiveDependenciesByTarget
+  })
+}
+
+async function evaluateCompatibilityLock(rootDir, matrix) {
+  const recorder = createRecorder()
+  let lock = null
+  let comparison = null
+  try {
+    lock = JSON.parse(await readFile(join(rootDir, 'docs/plugin-platform/m5-compat-lock.json'), 'utf8'))
+    comparison = compareCompatLock(matrix, lock)
+    recorder.assert('frozen R17 compatibility lock matches live matrix', comparison.ok === true && comparison.differences.length === 0, {problems: comparison.problems})
+    recorder.assert(
+      'lock records all six contract digests',
+      Object.keys(lock.contracts?.digests ?? {}).length === 6 && Object.keys(lock.contracts.digests).every(file => lock.contracts.digests[file].sha256 === matrix.contracts.digests[file]?.sha256 && lock.contracts.digests[file].bytes === matrix.contracts.digests[file]?.bytes)
+    )
+  } catch (error) {
+    recorder.assert('compatibility lock comparison completed', false, {error: error instanceof Error ? error.message : String(error)})
+  }
+  return finishCheck(recorder, {lockPath: 'docs/plugin-platform/m5-compat-lock.json', comparison})
+}
+
+async function evaluateSignedCatalogAndInstaller(rootDir) {
+  const recorder = createRecorder()
+  let fixture
+  let verification
+  let legacyVerification
+  let pending
+  try {
+    fixture = await createSignedCatalogFixture()
+    verification = await verifyCatalogAndInstallerMatrix(rootDir, {
+      catalog: fixture.catalogDir,
+      package: fixture.packages['fixture.modern-probe@2.0.0'].path,
+      publicKey: fixture.publicKeyPath,
+      desktopOnly: true,
+      platform: 'android'
+    })
+    legacyVerification = await verifyCatalogAndInstallerMatrix(rootDir, {
+      catalog: fixture.catalogDir,
+      package: fixture.packages['fixture.legacy-probe@1.0.0'].path,
+      publicKey: fixture.publicKeyPath,
+      desktopOnly: true,
+      platform: 'android'
+    })
+    pending = await verifyCatalogAndInstallerMatrix(rootDir, {})
+    recorder.assert('real signed catalog and package verify', verification.ok === true && verification.catalog.status === 'verified' && verification.package.status === 'verified' && verification.package.catalogMatch === true, {
+      problems: verification.problems,
+      catalog: verification.catalog,
+      package: verification.package
+    })
+    recorder.assert(
+      'installer selects compatible release and rejects incompatible old-host release',
+      verification.scenarios.every(scenario => scenario.status === 'verified'),
+      {scenarios: verification.scenarios.map(scenario => ({id: scenario.id, status: scenario.status, problems: scenario.problems}))}
+    )
+    recorder.assert('tampered catalog/package bytes are rejected', verification.tamper.status === 'verified', {tamper: verification.tamper})
+    recorder.assert('legacy package still verifies through signed catalog', legacyVerification.ok === true && legacyVerification.package.id === 'fixture.legacy-probe' && legacyVerification.scenarios.find(scenario => scenario.id === 'old-package-new-host')?.status === 'verified', {problems: legacyVerification.problems})
+    recorder.assert('official external release remains pending without external input', pending.ok === true && pending.catalog.status === 'pending' && pending.package.status === 'pending' && pending.officialRelease.status === 'pending', {official: pending.officialRelease})
+  } catch (error) {
+    recorder.assert('signed catalog verification completed', false, {error: error instanceof Error ? error.message : String(error)})
+  } finally {
+    if (fixture) await rm(fixture.directory, {recursive: true, force: true})
+  }
+  return finishCheck(recorder, {
+    catalogStatus: verification?.catalog?.status ?? null,
+    packageStatus: verification?.package?.status ?? null,
+    packageId: verification?.package?.id ?? null,
+    packageVersion: verification?.package?.version ?? null,
+    packageSha256: verification?.package?.sha256 ?? null,
+    tamperStatus: verification?.tamper?.status ?? null,
+    scenarioStatuses: verification?.scenarios?.map(scenario => ({id: scenario.id, status: scenario.status})) ?? [],
+    legacyPackageVerified: legacyVerification?.ok === true,
+    officialReleaseStatus: pending?.officialRelease?.status ?? null
+  })
+}
+
+async function evaluateCompatibilityMatrix(rootDir, runtimeModule, hostState, options = {}) {
   const recorder = createRecorder()
   let scenarios = {}
+  let matrix = null
+  let matrixValidation = null
+  let cargoIsolation = null
+  let compatibilityLock = null
+  let signedCatalogAndInstaller = null
+  const rules = createRecorder()
   try {
-    const matrix = collectCompatMatrix(rootDir)
-    const matrixValidation = validateCompatMatrix(matrix)
+    matrix = collectCompatMatrix(rootDir)
+    matrixValidation = validateCompatMatrix(matrix)
     recorder.assert('compatibility matrix validates', matrixValidation.ok === true && matrixValidation.problems.length === 0, {problems: matrixValidation.problems})
+    rules.assert('compatibility matrix rule validation passes', matrixValidation.ok === true && matrixValidation.problems.length === 0, {problems: matrixValidation.problems})
+
+    cargoIsolation = await evaluateCargoPlatformIsolation(rootDir, matrix)
+    compatibilityLock = await evaluateCompatibilityLock(rootDir, matrix)
+    signedCatalogAndInstaller = await evaluateSignedCatalogAndInstaller(rootDir)
+    recorder.assert('live Cargo.toml platform isolation passes', cargoIsolation.passed, {cargoIsolation})
+    recorder.assert('frozen compatibility lock passes', compatibilityLock.passed, {lockComparison: compatibilityLock.comparison})
+    recorder.assert('real signed catalog and installer matrix passes', signedCatalogAndInstaller.passed, {signedCatalogAndInstaller})
 
     const oldPackageNewHost = await evaluateOldPackageScenario(rootDir)
     const oldHostCompatCatalog = await evaluateOldHostScenario(rootDir)
-    const newPackageNewHost = await evaluateNewPackageScenario(rootDir)
+    const newPackageNewHost = await evaluateNewPackageScenario(rootDir, options.packed)
     const allExtensionsDisabled = await evaluateAllExtensionsScenario(runtimeModule, hostState)
     scenarios = {oldPackageNewHost, oldHostCompatCatalog, newPackageNewHost, allExtensionsDisabled}
+    rules.assert('oldPackageNewHost rule scenario passed', oldPackageNewHost.passed, {validCases: oldPackageNewHost.validCases, archivedCases: oldPackageNewHost.archivedCases})
+    rules.assert('oldHostCompatCatalog rule scenario passed', oldHostCompatCatalog.passed)
     recorder.assert('oldPackageNewHost scenario passed', oldPackageNewHost.passed, {validCases: oldPackageNewHost.validCases, archivedCases: oldPackageNewHost.archivedCases})
     recorder.assert('oldHostCompatCatalog scenario passed', oldHostCompatCatalog.passed)
     recorder.assert('newPackageNewHost scenario passed', newPackageNewHost.passed, {archiveBytes: newPackageNewHost.archiveBytes, hostPrivateImports: newPackageNewHost.hostPrivateImports})
@@ -619,15 +884,32 @@ async function evaluateCompatibilityMatrix(rootDir, runtimeModule, hostState) {
         scenarioIds: matrix.scenarios.map(item => item.id)
       },
       matrixValid: matrixValidation.ok,
+      cargoIsolation,
+      compatibilityLock,
+      signedCatalogAndInstaller,
+      rules: finishCheck(rules, {
+        matrix: {host: matrix.host, alignment: matrix.alignment, upstream: matrix.upstream, contractDigests: matrix.contracts.digests, scenarioIds: matrix.scenarios.map(item => item.id)},
+        scenarios
+      }),
       scenarios
     })
   } catch (error) {
     recorder.assert('compatibility matrix completed', false, {error: error instanceof Error ? error.message : String(error)})
-    return finishCheck(recorder, {scenarios})
+    rules.assert('compatibility matrix rules completed', false, {error: error instanceof Error ? error.message : String(error)})
+    return finishCheck(recorder, {scenarios, cargoIsolation, compatibilityLock, signedCatalogAndInstaller, rules: finishCheck(rules, {scenarios})})
   }
 }
 
-function exerciseSessionCycle(host, round, counters) {
+function errorCodeOf(fn) {
+  try {
+    fn()
+    return null
+  } catch (error) {
+    return error && typeof error === 'object' && 'code' in error ? String(error.code) : 'error'
+  }
+}
+
+function observeSessionCycle(host, round) {
   const manifest = makeManifest('cycle.owner', `1.0.${round}`, [], [{name: 'views.open'}])
   const session = new host.PluginSession(`cycle-instance-${round}`, manifest, [{name: 'views.open'}])
   const call = {
@@ -642,43 +924,110 @@ function exerciseSessionCycle(host, round, counters) {
     grants: [{name: 'views.open'}],
     signal: new AbortController().signal
   }
-  counters.activeHandles++
-  session.viewHandle(call, 'viewRef', {round}, () => {
-    counters.activeHandles--
+  const released = {view: 0, handle: 0, cleanup: 0}
+  const viewRef = session.viewHandle(call, 'viewRef', {round}, () => {
+    released.view++
   })
-  counters.activeHandles++
-  session.handle('plainRef', {round}, undefined, () => {
-    counters.activeHandles--
+  const handleRef = session.handle('plainRef', {round}, undefined, () => {
+    released.handle++
   })
-  counters.cleanupListeners++
   session.onStop(() => {
-    counters.cleanupListeners--
+    released.cleanup++
   })
+  const before = {
+    values: session.values?.size ?? -1,
+    handles: session.handles?.size ?? -1,
+    viewHandles: session.viewHandles?.size ?? -1,
+    cleanup: session.cleanup?.size ?? -1
+  }
   session.closeView('cycle-page')
+  const afterClose = {
+    viewReadCode: errorCodeOf(() => session.read('viewRef', viewRef)),
+    plainReadCode: errorCodeOf(() => session.read('plainRef', handleRef))
+  }
   session.stop()
-  counters.leakedSessionInternals += (session.values?.size ?? 0) + (session.handles?.size ?? 0) + (session.cleanup?.size ?? 0) + (session.viewHandles?.size ?? 0)
+  return {
+    signalAborted: session.signal.aborted,
+    valuesSize: session.values?.size ?? -1,
+    handlesSize: session.handles?.size ?? -1,
+    viewHandlesSize: session.viewHandles?.size ?? -1,
+    cleanupSize: session.cleanup?.size ?? -1,
+    closedViewsSize: session.closedViews?.size ?? -1,
+    artworkBytes: session.artworkBytes,
+    before,
+    afterClose,
+    released,
+    readAfterStopCode: errorCodeOf(() => session.read('plainRef', handleRef))
+  }
 }
 
-function exerciseLyricCycle(host, round, counters) {
+function sessionViolations(round, observed) {
+  const violations = []
+  if (!observed.signalAborted) violations.push('session.signal.aborted === false')
+  if (observed.valuesSize !== 0) violations.push(`session.values.size === ${observed.valuesSize}`)
+  if (observed.handlesSize !== 0) violations.push(`session.handles.size === ${observed.handlesSize}`)
+  if (observed.viewHandlesSize !== 0) violations.push(`session.viewHandles.size === ${observed.viewHandlesSize}`)
+  if (observed.cleanupSize !== 0) violations.push(`session.cleanup.size === ${observed.cleanupSize}`)
+  if (observed.closedViewsSize !== 0) violations.push(`session.closedViews.size === ${observed.closedViewsSize}`)
+  if (observed.artworkBytes !== 0) violations.push(`session.artworkBytes === ${observed.artworkBytes}`)
+  if (observed.released.view !== 1) violations.push(`view release callback count === ${observed.released.view}`)
+  if (observed.released.handle !== 1) violations.push(`handle release callback count === ${observed.released.handle}`)
+  if (observed.released.cleanup !== 1) violations.push(`stop cleanup callback count === ${observed.released.cleanup}`)
+  if (observed.afterClose.viewReadCode !== 'stale_context') violations.push(`view handle read code === ${observed.afterClose.viewReadCode}`)
+  if (observed.afterClose.plainReadCode !== null) violations.push(`plain handle unexpectedly invalid after view close: ${observed.afterClose.plainReadCode}`)
+  if (observed.readAfterStopCode !== 'cancelled') violations.push(`handle read after stop code === ${observed.readAfterStopCode}`)
+  return violations.map(message => ({round, message}))
+}
+
+function observeLyricCycle(host, round) {
   const registry = host.createLyricProviderRegistry(async () => [])
   const extension = makeLyricExtension(`cycle.lyrics${round}`, `cycle-digest-${round}-1`, `Cycle ${round}`)
-  const [first] = registry.sync([extension])
+  const firstProviders = registry.sync([extension])
+  const [first] = firstProviders
   const firstSelection = {kind: 'plugin', key: first.key, plugin: first.plugin, providerId: first.id, title: first.title, registrationId: first.registrationId}
-  if (registry.resolve(firstSelection).status !== 'ready') counters.lyricResidual++
-  const [upgraded] = registry.sync([{...extension, digest: `cycle-digest-${round}-2`}])
-  if (upgraded.registrationId === first.registrationId || registry.resolve(firstSelection).status !== 'unavailable') counters.lyricResidual++
+  const firstReady = registry.resolve(firstSelection).status
+  const upgradedProviders = registry.sync([{...extension, digest: `cycle-digest-${round}-2`}])
+  const [upgraded] = upgradedProviders
+  const oldAfterUpgrade = registry.resolve(firstSelection).status
   const upgradedSelection = {kind: 'plugin', key: upgraded.key, plugin: upgraded.plugin, providerId: upgraded.id, title: upgraded.title, registrationId: upgraded.registrationId}
-  registry.sync([])
-  if (registry.resolve(upgradedSelection).status !== 'unavailable') counters.lyricResidual++
+  const afterEmpty = registry.sync([])
+  const upgradedAfterEmpty = registry.resolve(upgradedSelection).status
 
-  const unsubscribeLyric = host.subscribeLyricProviders(() => {})
-  counters.lyricListeners++
-  unsubscribeLyric()
-  counters.lyricListeners--
+  const listenerBaseline = host.lyricProviderListenerCount()
+  const unsubscribe = host.subscribeLyricProviders(() => {})
+  const listenerDuring = host.lyricProviderListenerCount()
+  unsubscribe()
+  const listenerAfter = host.lyricProviderListenerCount()
+  return {
+    providerCounts: [firstProviders.length, upgradedProviders.length, afterEmpty.length],
+    firstRegistration: first.registrationId,
+    upgradedRegistration: upgraded.registrationId,
+    firstReady,
+    oldAfterUpgrade,
+    upgradedAfterEmpty,
+    listenerBaseline,
+    listenerDuring,
+    listenerAfter
+  }
 }
 
-async function exerciseDirectoryCycle(host, round, counters) {
+function lyricViolations(round, observed) {
+  const violations = []
+  if (observed.firstReady !== 'ready') violations.push(`initial resolve === ${observed.firstReady}`)
+  if (observed.firstRegistration === observed.upgradedRegistration) violations.push('upgrade reused registrationId')
+  if (observed.oldAfterUpgrade !== 'unavailable') violations.push(`stale selection after upgrade === ${observed.oldAfterUpgrade}`)
+  if (observed.upgradedAfterEmpty !== 'unavailable') violations.push(`selection after uninstall === ${observed.upgradedAfterEmpty}`)
+  if (observed.listenerDuring !== observed.listenerBaseline + 1) violations.push(`listener count during subscribe === ${observed.listenerDuring}, baseline ${observed.listenerBaseline}`)
+  if (observed.listenerAfter !== observed.listenerBaseline) violations.push(`listener count after unsubscribe === ${observed.listenerAfter}, baseline ${observed.listenerBaseline}`)
+  if (observed.providerCounts.join(',') !== '1,1,0') violations.push(`active provider counts ${observed.providerCounts.join('/')}`)
+  return violations.map(message => ({round, message}))
+}
+
+async function observeDirectoryCycle(host, round) {
   const sourceController = new AbortController()
+  let browseCalls = 0
+  let refreshSignal
+  let abortedSignals = 0
   const source = {
     key: `cycle-directory-${round}`,
     signal: sourceController.signal,
@@ -687,16 +1036,28 @@ async function exerciseDirectoryCycle(host, round, counters) {
     },
     async browse(input, signal) {
       if (signal.aborted) throw new PluginError('cancelled', '目录读取已取消')
-      return {
-        directory: input.directory,
-        listRevision: `cycle-revision-${round}`,
-        reread: true,
-        total: 2,
-        items: [
-          {sourceEntryId: 'cycle-1', title: `Cycle ${round} One`, artists: ['Cycle']},
-          {sourceEntryId: 'cycle-2', title: `Cycle ${round} Two`, artists: ['Cycle']}
-        ]
+      browseCalls++
+      if (browseCalls === 1) {
+        return {
+          directory: input.directory,
+          listRevision: `cycle-revision-${round}`,
+          reread: true,
+          total: 2,
+          items: [
+            {sourceEntryId: 'cycle-1', title: `Cycle ${round} One`, artists: ['Cycle']},
+            {sourceEntryId: 'cycle-2', title: `Cycle ${round} Two`, artists: ['Cycle']}
+          ]
+        }
       }
+      refreshSignal = signal
+      return new Promise((_resolve, reject) => {
+        const onAbort = () => {
+          abortedSignals++
+          reject(new PluginError('cancelled', '目录读取已取消'))
+        }
+        if (signal.aborted) onAbort()
+        else signal.addEventListener('abort', onAbort, {once: true})
+      })
     },
     async resolve() {
       return {kind: 'unavailable'}
@@ -704,73 +1065,213 @@ async function exerciseDirectoryCycle(host, round, counters) {
   }
   const directory = new host.ContentDirectory(source, {directory: 'cycle-directory'})
   const unsubscribeDirectory = directory.subscribe(() => {})
-  if (!unsubscribeDirectory) throw new Error('directory subscription failed')
   const snapshot = await directory.ensure()
-  if (snapshot.ids.length !== 2) throw new Error('directory snapshot missing entries')
-  await directory.refresh()
-  const inFlightBeforeClose = directory.inFlightCount
-  const listenerCountBeforeClose = directory.listeners instanceof Set ? directory.listeners.size : 0
-  if (inFlightBeforeClose !== 0) counters.directoryInFlightLeak++
+  const snapshotState = {
+    ids: [...snapshot.ids],
+    currentMatches: directory.current === snapshot,
+    listenersBefore: directory.listeners instanceof Set ? directory.listeners.size : -1,
+    inFlightBefore: directory.inFlightCount,
+    unsubscribeIsFunction: typeof unsubscribeDirectory === 'function'
+  }
+  const refreshOutcome = directory.refresh().then(
+    () => ({ok: true, code: null}),
+    error => ({ok: false, code: error && typeof error === 'object' && 'code' in error ? String(error.code) : 'error'})
+  )
+  await Promise.resolve()
+  const activeRefresh = Boolean(directory.activeRefresh)
   directory.close()
-  const listenerCountAfterClose = directory.listeners instanceof Set ? directory.listeners.size : 0
-  const inFlightAfterClose = directory.inFlightCount
-  counters.directoryListenerLeak += listenerCountAfterClose
-  counters.inFlightRequests += inFlightAfterClose + inFlightBeforeClose
-  if (listenerCountBeforeClose < 1) counters.directoryListenerLeak += 1
+  const refresh = await refreshOutcome
+  const afterClose = {
+    lifecycleAborted: directory.lifecycle?.signal?.aborted === true,
+    closed: directory.closed === true,
+    listeners: directory.listeners instanceof Set ? directory.listeners.size : -1,
+    inFlight: directory.inFlightCount,
+    refreshSignalAborted: refreshSignal?.aborted === true,
+    abortedSignals,
+    currentCode: errorCodeOf(() => directory.current),
+    moreCode: await directory.more(snapshot).then(
+      () => null,
+      error => (error && typeof error === 'object' && 'code' in error ? String(error.code) : 'error')
+    ),
+    ensureCode: await directory.ensure().then(
+      () => null,
+      error => (error && typeof error === 'object' && 'code' in error ? String(error.code) : 'error')
+    )
+  }
+  if (unsubscribeDirectory) unsubscribeDirectory()
+  return {snapshot: snapshotState, refresh, activeRefresh, afterClose}
+}
+
+function directoryViolations(round, observed) {
+  const violations = []
+  if (observed.snapshot.ids.length !== 2) violations.push(`snapshot ids === ${observed.snapshot.ids.length}`)
+  if (!observed.snapshot.currentMatches) violations.push('directory.current did not match committed snapshot')
+  if (observed.snapshot.listenersBefore !== 1) violations.push(`listeners before close === ${observed.snapshot.listenersBefore}`)
+  if (observed.snapshot.inFlightBefore !== 0) violations.push(`in-flight before close === ${observed.snapshot.inFlightBefore}`)
+  if (!observed.activeRefresh) violations.push('refresh was not active in directory state')
+  if (!observed.afterClose.lifecycleAborted) violations.push('directory lifecycle AbortSignal not aborted')
+  if (!observed.afterClose.closed) violations.push('directory.closed !== true')
+  if (observed.afterClose.listeners !== 0) violations.push(`listeners after close === ${observed.afterClose.listeners}`)
+  if (observed.afterClose.inFlight !== 0) violations.push(`in-flight after close === ${observed.afterClose.inFlight}`)
+  if (!observed.afterClose.refreshSignalAborted) violations.push('refresh browse AbortSignal not aborted')
+  if (observed.afterClose.abortedSignals !== 1) violations.push(`aborted signal observations === ${observed.afterClose.abortedSignals}`)
+  if (observed.refresh.ok || observed.refresh.code !== 'stale_context') violations.push(`refresh result code === ${observed.refresh.code}`)
+  if (observed.afterClose.currentCode !== 'stale_context') violations.push(`closed current read code === ${observed.afterClose.currentCode}`)
+  if (observed.afterClose.moreCode !== 'stale_context') violations.push(`paging after close code === ${observed.afterClose.moreCode}`)
+  if (observed.afterClose.ensureCode !== 'stale_context') violations.push(`ensure after close code === ${observed.afterClose.ensureCode}`)
+  return violations.map(message => ({round, message}))
+}
+
+function observeWorkspaceCycle(host, round) {
+  const providerManifest = makeManifest(`cycle.provider${round}`, '1.0.0', [{id: 'search', contract: 'catalog.lyrics-search', version: 1, title: `Cycle ${round}`}], [{name: 'extensions.provide', scope: {contracts: ['catalog.lyrics-search']}}])
+  const providerExtension = {
+    manifest: providerManifest,
+    digest: `cycle-provider-digest-${round}`,
+    grants: [{name: 'extensions.provide', scope: {contracts: ['catalog.lyrics-search']}}]
+  }
+  let installed = [providerExtension]
+  const ports = {
+    send() {},
+    broadcast() {},
+    run: async () => null,
+    contentProviders: {},
+    installed: () => installed,
+    isInstalled: id => installed.some(item => item.manifest.id === id),
+    sessionInstance: () => `cycle-provider-session-${round}`
+  }
+  const handlers = host.createApplicationHandlers(ports)
+  const providerSession = new host.PluginSession(`cycle-provider-session-${round}`, providerManifest, providerExtension.grants)
+  const registerCall = {
+    request: `cycle-register-${round}`,
+    plugin: providerManifest.id,
+    version: providerManifest.version,
+    instance: providerSession.instance,
+    method: '$register',
+    args: ['extension', 'catalog.lyrics-search@1', {id: 'search', contract: 'catalog.lyrics-search', version: 1, title: `Cycle ${round}`}],
+    context: {},
+    manifest: providerManifest,
+    grants: providerExtension.grants,
+    signal: providerSession.signal
+  }
+  handlers.$registerExtension(providerSession, registerCall)
+  const callerManifest = makeManifest('cycle.caller', '1.0.0', [], [{name: 'extensions.call', scope: {contracts: ['catalog.lyrics-search']}}])
+  const caller = new host.PluginSession(`cycle-caller-${round}`, callerManifest, [{name: 'extensions.call', scope: {contracts: ['catalog.lyrics-search']}}])
+  const listCall = {
+    request: `cycle-list-${round}`,
+    plugin: callerManifest.id,
+    version: callerManifest.version,
+    instance: caller.instance,
+    method: 'extensions.list',
+    args: ['catalog.lyrics-search'],
+    context: {},
+    manifest: callerManifest,
+    grants: caller.grants,
+    signal: caller.signal
+  }
+  const scope = host.providerScope(ports)
+  const visibleBefore = handlers['extensions.list'](caller, listCall)
+  const dynamicBefore = host.dynamicProviderRecords(scope).length
+  installed = []
+  providerSession.stop()
+  host.disposeHostedState(providerSession, ports)
+  const visibleAfter = handlers['extensions.list'](caller, listCall)
+  const dynamicAfter = host.dynamicProviderRecords(scope).length
+  caller.stop()
+  return {
+    visibleBefore: visibleBefore.length,
+    visibleAfter: visibleAfter.length,
+    dynamicBefore,
+    dynamicAfter,
+    providerAborted: providerSession.signal.aborted
+  }
+}
+
+function workspaceViolations(round, observed) {
+  const violations = []
+  if (observed.visibleBefore !== 1) violations.push(`extensions.list visible registrations before uninstall === ${observed.visibleBefore}`)
+  if (observed.visibleAfter !== 0) violations.push(`extensions.list visible registrations after uninstall === ${observed.visibleAfter}`)
+  if (observed.dynamicBefore !== 1) violations.push(`dynamic provider count before uninstall === ${observed.dynamicBefore}`)
+  if (observed.dynamicAfter !== 0) violations.push(`dynamic provider count after uninstall === ${observed.dynamicAfter}`)
+  if (!observed.providerAborted) violations.push('provider session signal not aborted')
+  return violations.map(message => ({round, message}))
 }
 
 async function evaluateLifecycleFiftyCycles(host) {
   const recorder = createRecorder()
-  const initialLyricListeners = host.lyricProviderListenerCount()
-  const counters = {
-    activeHandles: 0,
-    cleanupListeners: 0,
-    leakedSessionInternals: 0,
-    directoryListenerLeak: 0,
-    directoryInFlightLeak: 0,
-    lyricResidual: 0,
-    lyricListeners: initialLyricListeners,
-    inFlightRequests: 0
-  }
-  const baseline = {activeHandles: counters.activeHandles, listeners: counters.cleanupListeners + initialLyricListeners, inFlightRequests: 0}
   const cycles = 50
+  const baselineLyricListeners = host.lyricProviderListenerCount()
+  const violations = {session: [], lyric: [], directory: [], workspace: []}
+  let lastSession = null
+  let lastLyric = null
+  let lastDirectory = null
+  let lastWorkspace = null
   try {
     for (let round = 0; round < cycles; round++) {
-      exerciseSessionCycle(host, round, counters)
-      exerciseLyricCycle(host, round, counters)
-      await exerciseDirectoryCycle(host, round, counters)
+      lastSession = observeSessionCycle(host, round)
+      violations.session.push(...sessionViolations(round, lastSession))
+      lastLyric = observeLyricCycle(host, round)
+      violations.lyric.push(...lyricViolations(round, lastLyric))
+      lastDirectory = await observeDirectoryCycle(host, round)
+      violations.directory.push(...directoryViolations(round, lastDirectory))
+      lastWorkspace = observeWorkspaceCycle(host, round)
+      violations.workspace.push(...workspaceViolations(round, lastWorkspace))
     }
     const finalLyricListeners = host.lyricProviderListenerCount()
-    const listeners = counters.cleanupListeners + counters.directoryListenerLeak + finalLyricListeners
-    const after = {activeHandles: counters.activeHandles, listeners, inFlightRequests: counters.inFlightRequests}
-    recorder.assert('50 cycles leave zero active handles at baseline', counters.activeHandles === 0 && baseline.activeHandles === 0, {baseline: baseline.activeHandles, after: counters.activeHandles})
-    recorder.assert('50 cycles leave zero listeners at baseline', listeners === 0 && counters.cleanupListeners === 0 && counters.directoryListenerLeak === 0 && finalLyricListeners === 0 && counters.lyricListeners === 0, {
-      baseline: baseline.listeners,
-      after: listeners,
-      cleanupListeners: counters.cleanupListeners,
-      directoryListenerLeak: counters.directoryListenerLeak,
-      finalLyricListeners
+    const after = {
+      activeHandles: (lastSession?.valuesSize ?? 0) + (lastSession?.handlesSize ?? 0) + (lastSession?.viewHandlesSize ?? 0),
+      listeners: (lastSession?.cleanupSize ?? 0) + (lastDirectory?.afterClose.listeners ?? 0) + finalLyricListeners,
+      inFlightRequests: lastDirectory?.afterClose.inFlight ?? -1
+    }
+    const baseline = {activeHandles: 0, listeners: baselineLyricListeners, inFlightRequests: 0}
+    recorder.assert('50 cycles leave every PluginSession aborted and empty (actual internal state)', violations.session.length === 0 && lastSession?.signalAborted === true && lastSession?.valuesSize === 0 && lastSession?.handlesSize === 0 && lastSession?.viewHandlesSize === 0 && lastSession?.cleanupSize === 0, {
+      violations: violations.session.slice(0, 5),
+      last: lastSession
     })
-    recorder.assert('50 cycles leave zero in-flight requests at baseline', counters.inFlightRequests === 0 && baseline.inFlightRequests === 0, {baseline: baseline.inFlightRequests, after: counters.inFlightRequests})
-    recorder.assert('session private state is empty after stop', counters.leakedSessionInternals === 0, {leakedSessionInternals: counters.leakedSessionInternals})
-    recorder.assert('lyric provider registrations are fully released', counters.lyricResidual === 0, {lyricResidual: counters.lyricResidual})
+    recorder.assert('50 cycles release every handle and stop callback (actual callbacks)', violations.session.length === 0 && lastSession?.released.view === 1 && lastSession?.released.handle === 1 && lastSession?.released.cleanup === 1, {
+      violations: violations.session.slice(0, 5),
+      released: lastSession?.released
+    })
+    recorder.assert('50 cycles leave zero lyric providers/listeners at baseline (actual registry state)', violations.lyric.length === 0 && finalLyricListeners === baselineLyricListeners && lastLyric?.providerCounts.join(',') === '1,1,0', {
+      baselineLyricListeners,
+      finalLyricListeners,
+      violations: violations.lyric.slice(0, 5),
+      last: lastLyric
+    })
+    recorder.assert('50 cycles leave zero directory listeners/in-flight and abort active refresh (actual ContentDirectory state)', violations.directory.length === 0 && lastDirectory?.afterClose.listeners === 0 && lastDirectory?.afterClose.inFlight === 0 && lastDirectory?.afterClose.refreshSignalAborted === true, {
+      violations: violations.directory.slice(0, 5),
+      last: lastDirectory
+    })
+    recorder.assert('50 cycles leave zero visible workspace extension registrations (actual extensions.list state)', violations.workspace.length === 0 && lastWorkspace?.visibleBefore === 1 && lastWorkspace?.visibleAfter === 0 && lastWorkspace?.dynamicAfter === 0, {
+      violations: violations.workspace.slice(0, 5),
+      last: lastWorkspace
+    })
+    recorder.assert('50 cycles leave zero in-flight requests at baseline', after.inFlightRequests === 0 && baseline.inFlightRequests === 0, {baseline: baseline.inFlightRequests, after: after.inFlightRequests})
+    recorder.assert('no session private internals remain after stop', after.activeHandles === 0 && lastSession?.artworkBytes === 0, {activeHandles: after.activeHandles, artworkBytes: lastSession?.artworkBytes})
     return finishCheck(recorder, {
       cycles,
       baseline,
       after,
       metrics: {
-        activeHandles: counters.activeHandles,
-        listeners,
-        inFlightRequests: counters.inFlightRequests,
-        leftoverSessionInternals: counters.leakedSessionInternals,
-        directoryListenerLeak: counters.directoryListenerLeak,
-        directoryInFlightLeak: counters.directoryInFlightLeak,
-        lyricResidual: counters.lyricResidual
+        activeHandles: after.activeHandles,
+        listeners: after.listeners,
+        inFlightRequests: after.inFlightRequests,
+        leftoverSessionInternals: after.activeHandles,
+        directoryListenerLeak: lastDirectory?.afterClose.listeners ?? -1,
+        directoryInFlightLeak: lastDirectory?.afterClose.inFlight ?? -1,
+        lyricActiveProviders: lastLyric?.providerCounts.at(-1) ?? -1,
+        lyricListeners: finalLyricListeners,
+        workspaceVisibleRegistrations: lastWorkspace?.visibleAfter ?? -1,
+        observedState: {
+          session: lastSession,
+          lyric: lastLyric,
+          directory: lastDirectory,
+          workspace: lastWorkspace
+        }
       }
     })
   } catch (error) {
     recorder.assert('lifecycle cycles completed', false, {error: error instanceof Error ? error.message : String(error)})
-    return finishCheck(recorder, {cycles, baseline, after: {activeHandles: counters.activeHandles, listeners: 0, inFlightRequests: counters.inFlightRequests}})
+    return finishCheck(recorder, {cycles, baseline: {activeHandles: 0, listeners: baselineLyricListeners, inFlightRequests: 0}, after: {activeHandles: -1, listeners: -1, inFlightRequests: -1}})
   }
 }
 
@@ -1068,141 +1569,563 @@ async function evaluateIdlePluginsStartupPerf(host) {
   })
 }
 
-async function evaluateRollbackDrill() {
+async function loadRollbackProductModules(rootDir) {
+  const stubs = {
+    '@tauri-apps/api/core': 'export const isTauri = () => true; export const invoke = (...args) => globalThis.__m5Drill.invoke(...args)'
+  }
+  return bundleModule(
+    rootDir,
+    `
+      export * from './src/domain/playbackQueue'
+      export {QueueJournal, QueueIndex, restoreLegacyPlayer} from './src/features/player/queueJournal'
+      export {usePluginStore, isPluginActive, pluginCapability, readPluginSnapshot} from './src/services/pluginRegistry'
+    `,
+    stubs
+  )
+}
+
+function createRollbackHostBridge(directory) {
+  const statePath = join(directory, 'host-state.json')
+  async function readState() {
+    return JSON.parse(await readFile(statePath, 'utf8'))
+  }
+  async function writeState(state) {
+    await writeFile(statePath, `${JSON.stringify(state, null, 2)}\n`)
+  }
+  function nativeSnapshot(state) {
+    return {
+      catalog: state.catalog,
+      status: 'online',
+      installed: [],
+      platform: state.platform,
+      appVersion: state.appVersion,
+      executableHost: true,
+      executablePermissions: state.executablePermissions,
+      desktopCatalog: state.catalog,
+      desktopInstalled: state.installed.map(row => ({
+        id: row.id,
+        version: row.version,
+        enabled: row.enabled,
+        revoked: false,
+        compatible: true,
+        trusted: true,
+        manifest: row.manifest,
+        grants: row.grants,
+        entry: {
+          id: row.id,
+          name: row.name ?? row.id,
+          description: '',
+          author: 'fixture',
+          category: 'tool',
+          keywords: [],
+          screenshots: [],
+          releases: [
+            {
+              format: 'bmplugin/1',
+              hostApiVersion: 2,
+              version: row.version,
+              minAppVersion: '0.6.2',
+              platforms: row.manifest.platforms,
+              permissions: row.manifest.permissions,
+              changelog: []
+            }
+          ]
+        }
+      }))
+    }
+  }
+  async function invoke(command, args = {}) {
+    if (command === 'plugin_snapshot' || command === 'plugin_market_refresh') return nativeSnapshot(await readState())
+    if (command === 'plugin_market_stats') return {available: false, counts: {}, ratings: {}, myRatings: {}}
+    if (command === 'plugin_market_display') return {}
+    if (command === 'account_session') return 'r18-rollback-session'
+    if (command === 'plugin_set_enabled') {
+      const state = await readState()
+      const row = state.installed.find(item => item.id === args.id)
+      if (!row) throw new Error('not installed')
+      row.enabled = Boolean(args.enabled)
+      await writeState(state)
+      return nativeSnapshot(state)
+    }
+    if (command === 'plugin_uninstall') {
+      const state = await readState()
+      const index = state.installed.findIndex(item => item.id === args.id)
+      if (index < 0) throw new Error('not installed')
+      const [row] = state.installed.splice(index, 1)
+      const active = join(directory, row.privateDir)
+      if (args.retainPrivate) {
+        const detached = join(directory, 'detached', row.id)
+        await rm(detached, {recursive: true, force: true})
+        await mkdir(dirname(detached), {recursive: true})
+        await rename(active, detached)
+        state.detached = {...(state.detached ?? {}), [row.id]: {path: `detached/${row.id}`, privateDir: row.privateDir}}
+      } else {
+        await rm(active, {recursive: true, force: true})
+      }
+      await writeState(state)
+      return nativeSnapshot(state)
+    }
+    throw new Error(`Unsupported rollback drill host command: ${command}`)
+  }
+  return {invoke}
+}
+
+function activeExtensionsFromStore(product, snapshot) {
+  return (snapshot?.installed ?? []).filter(product.isPluginActive).map(row => ({
+    manifest: row.manifest,
+    digest: `${row.package.id}@${row.package.version}`,
+    grants: row.grants ?? []
+  }))
+}
+
+function rollbackDamageViolations(baseline, after) {
+  const violations = []
+  if (after.queueTrackIds.join('|') !== baseline.queueTrackIds.join('|') || after.queueCurrent !== baseline.queueCurrent || after.queueSnapshotHash !== baseline.queueSnapshotHash) violations.push('protected_local_queue_changed')
+  if (after.playlistHash !== baseline.playlistHash) violations.push('confirmed_playlist_changed')
+  if (after.pluginBHash !== baseline.pluginBHash) violations.push('plugin_b_private_config_changed')
+  if (after.userSettingsHash !== baseline.userSettingsHash) violations.push('user_settings_changed')
+  if (after.builtinDefaultsHash !== baseline.builtinDefaultsHash) violations.push('builtin_defaults_changed')
+  if (!after.pluginAArchived || after.pluginAArchiveHash !== baseline.pluginAHash) violations.push('plugin_a_rollback_archive_changed')
+  if (!after.builtinAvailable) violations.push('builtin_fallback_unavailable')
+  if (!after.recoveryAvailable) violations.push('recovery_entry_unavailable')
+  return violations
+}
+
+function manifestGrants(manifest) {
+  return manifest.permissions.map(permission => (permission.scope ? {name: permission.name, scope: permission.scope} : {name: permission.name}))
+}
+
+async function writeRollbackFixtureFiles(directory, files) {
+  for (const [name, bytes] of Object.entries(files)) {
+    const target = join(directory, name)
+    await mkdir(dirname(target), {recursive: true})
+    await writeFile(target, bytes)
+  }
+}
+
+function createRollbackQueueTransport(directory, legacySnapshot) {
+  const statePath = join(directory, 'queue/host-queue-state.json')
+  return async (command, payload) => {
+    if (command === 'account_session') return 'r18-rollback-session'
+    if (command === 'playback_queue_read') {
+      if (payload?.backup) return {session: 'r18-rollback-session', legacy: legacySnapshot}
+      try {
+        return JSON.parse(await readFile(statePath, 'utf8'))
+      } catch {
+        return {session: 'r18-rollback-session'}
+      }
+    }
+    if (command === 'playback_queue_commit') {
+      const next = {session: payload.session, document: payload.change.document, checkpoint: payload.change.checkpoint, legacy: payload.change.legacy, stamp: `stamp-${Date.now()}`}
+      await writeFile(statePath, JSON.stringify(next, null, 2))
+      return next.stamp
+    }
+    throw new Error(`Unsupported queue transport command: ${command}`)
+  }
+}
+
+function restoreRollbackGlobals(previous) {
+  if (previous.drill === undefined) delete globalThis.__m5Drill
+  else globalThis.__m5Drill = previous.drill
+  if (previous.localStorage === undefined) delete globalThis.localStorage
+  else globalThis.localStorage = previous.localStorage
+  delete globalThis.biliMusicQueueRecoveryReady
+  if (previous.window === undefined) delete globalThis.window
+  else globalThis.window = previous.window
+  if (previous.document === undefined) delete globalThis.document
+  else globalThis.document = previous.document
+}
+
+function migratedTrackIdsOf(migrated) {
+  const entries = migrated?.state?.occurrences?.entries
+  if (entries) return entries.flatMap(row => (row.track ? [row.track.id] : []))
+  return (migrated?.state?.queue ?? []).map(track => track.id)
+}
+
+async function cleanupRollbackDrill(cleanups, directory, previous) {
+  for (const cleanup of cleanups.reverse()) {
+    try {
+      cleanup()
+    } catch {
+      // Continue releasing rollback drill resources.
+    }
+  }
+  restoreRollbackGlobals(previous)
+  await rm(directory, {recursive: true, force: true})
+}
+
+function runRustRollbackHostTests(rootDir) {
+  const filters = ['legacy_storage_import_restarts_and_uninstall_can_retain_or_remove_private_data', 'signed_desktop_activation_grants_update_and_rollback_are_local', 'signed_theme_install_enable_and_reset_preserve_other_plugins_and_restart_state']
+  return filters.map(filter => {
+    const result = spawnSync('cargo', rustTestArgs([filter]), {cwd: rootDir, encoding: 'utf8', env: rustTestEnv(), timeout: 180_000})
+    const stdout = String(result.stdout ?? '')
+    const stderr = String(result.stderr ?? '')
+    const ran = /running 1 test/.test(stdout) && /test result: ok\. 1 passed/.test(stdout)
+    return {
+      filter,
+      status: result.status,
+      passed: !result.error && result.status === 0 && ran,
+      ran,
+      error: result.error ? result.error.message : null,
+      stdoutTail: stdout.split('\n').slice(-8).join('\n'),
+      stderrTail: stderr.split('\n').slice(-4).join('\n')
+    }
+  })
+}
+
+async function evaluateRollbackDrill(rootDir, host, runtimeModule, playerModules) {
   const recorder = createRecorder()
   const directory = await mkdtemp(join(tmpdir(), 'bilimusic-m5-rollback-'))
+  const previousGlobals = {drill: globalThis.__m5Drill, localStorage: globalThis.localStorage, window: globalThis.window, document: globalThis.document}
+  const cleanups = []
   try {
-    const userConfig = Buffer.from(JSON.stringify({version: 7, theme: 'dark', volume: 0.65, resume: true, libraryOrder: ['favorite', 'playlist']}, null, 2))
-    const pluginAConfig = Buffer.from([0x00, 0x01, 0x72, 0x31, 0x38, 0x2d, 0x70, 0x6c, 0x75, 0x67, 0x69, 0x6e, 0x2d, 0x61, 0x00, 0xff])
-    const pluginBConfig = Buffer.from('{"token":"synthetic-b","revision":4,"preferences":{"quality":"high","offline":true}}\n', 'utf8')
-    const queueCurrent = Buffer.from(
-      JSON.stringify(
-        {
-          queueId: 'local-queue-1',
-          revision: 9,
-          current: 'entry-1',
-          entries: [
-            {id: 'entry-1', videoId: 'BV1r18samp01'},
-            {id: 'entry-2', videoId: 'BV1r18samp02'}
-          ]
-        },
-        null,
-        2
-      )
+    const trackOne = {
+      id: 'bilibili:BV1r18samp01:1',
+      title: '独立样本 第一首',
+      artist: '样本歌手甲',
+      durationSeconds: 201,
+      liked: false,
+      source: {provider: 'bilibili', bvid: 'BV1r18samp01', cid: 100001, page: 1}
+    }
+    const trackTwo = {
+      id: 'bilibili:BV1r18samp02:1',
+      title: '独立样本 第二首',
+      artist: '样本歌手乙',
+      durationSeconds: 188,
+      liked: false,
+      source: {provider: 'bilibili', bvid: 'BV1r18samp02', cid: 100002, page: 1}
+    }
+    const legacySnapshot = {
+      version: 2,
+      state: {
+        queueId: 'confirmed-local-queue',
+        queueOrder: [trackOne.id, trackTwo.id],
+        hiddenQueueTracks: [],
+        queueBase: [trackOne, trackTwo],
+        queue: [trackOne, trackTwo],
+        current: trackOne,
+        currentIndex: 0,
+        queueSource: {kind: 'playlist', id: 'confirmed-playlist'},
+        progressSeconds: 42,
+        durationSeconds: 201,
+        volume: 0.65,
+        muted: false,
+        lastAudibleVolume: 0.65,
+        rate: 1,
+        shuffled: false,
+        repeatMode: 'off',
+        resumeThresholdSeconds: 5
+      }
+    }
+    const userSettings = {version: 7, theme: 'dark', volume: 0.65, resume: true, libraryOrder: ['favorite', 'playlist']}
+    const playlists = {activePlaylistId: 'confirmed-playlist', playlists: [{id: 'confirmed-playlist', name: '已确认本地歌单', tracks: [trackOne, trackTwo]}]}
+    const builtinDefaults = {theme: 'system', volume: 0.65, resumeThresholdSeconds: 5, playbackRate: 1, extensionTheme: 'default'}
+    const pluginAContent = Buffer.from([0x00, 0x01, 0x72, 0x31, 0x38, 0x2d, 0x70, 0x6c, 0x75, 0x67, 0x69, 0x6e, 0x2d, 0x61, 0x00, 0xff])
+    const pluginBContent = Buffer.from('{"token":"synthetic-b","revision":4,"preferences":{"quality":"high","offline":true}}\n', 'utf8')
+
+    const manifestA = makeManifest(
+      'plugin.a',
+      '1.0.0',
+      [
+        {id: 'charts', contract: 'bilimusic.content.browse', version: 1, title: 'A 榜单'},
+        {id: 'lyrics', contract: 'catalog.lyrics-search', version: 1, title: 'A 歌词'}
+      ],
+      [{name: 'extensions.provide', scope: {contracts: ['bilimusic.content.browse', 'catalog.lyrics-search']}}]
     )
-    const queueLegacy = Buffer.from(JSON.stringify({version: 1, queueOrder: ['entry-1', 'entry-2'], hiddenQueueTracks: []}, null, 2))
-    const builtinDefaults = Buffer.from(JSON.stringify({theme: 'system', volume: 0.65, resumeThresholdSeconds: 5, playbackRate: 1, extensionTheme: 'default'}, null, 2))
-    const initialState = Buffer.from(JSON.stringify({enabled: ['plugin.a', 'plugin.b'], activeTheme: 'plugin-a'}, null, 2))
-
+    const manifestB = makeManifest(
+      'plugin.b',
+      '1.0.0',
+      [
+        {id: 'charts-b', contract: 'bilimusic.content.browse', version: 1, title: 'B 榜单'},
+        {id: 'lyrics-b', contract: 'catalog.lyrics-search', version: 1, title: 'B 歌词'}
+      ],
+      [{name: 'extensions.provide', scope: {contracts: ['bilimusic.content.browse', 'catalog.lyrics-search']}}]
+    )
+    const grantsA = manifestGrants(manifestA)
+    const grantsB = manifestGrants(manifestB)
+    const hostState = {
+      catalog: {expiresAt: 0, authors: [], plugins: [], revoked: []},
+      platform: 'macos',
+      appVersion: '0.6.2',
+      executablePermissions: ['extensions.provide', 'views.open', 'player.control'],
+      installed: [
+        {id: 'plugin.a', name: '插件 A', version: '1.0.0', enabled: true, manifest: manifestA, grants: grantsA, privateDir: 'plugins/plugin.a'},
+        {id: 'plugin.b', name: '插件 B', version: '1.0.0', enabled: true, manifest: manifestB, grants: grantsB, privateDir: 'plugins/plugin.b'}
+      ]
+    }
     const files = {
-      'user/settings.json': userConfig,
-      'plugins/a/private-config.bin': pluginAConfig,
-      'plugins/b/private-config.bin': pluginBConfig,
-      'queue/current.json': queueCurrent,
-      'queue/legacy.json': queueLegacy,
-      'builtin/defaults.json': builtinDefaults,
-      'extensions/state.json': initialState
+      'user/settings.json': Buffer.from(`${JSON.stringify(userSettings, null, 2)}\n`),
+      'plugins/plugin.a/private-config.bin': pluginAContent,
+      'plugins/plugin.b/private-config.bin': pluginBContent,
+      'queue/legacy-snapshot.json': Buffer.from(`${JSON.stringify(legacySnapshot, null, 2)}\n`),
+      'library/playlists.json': Buffer.from(`${JSON.stringify(playlists, null, 2)}\n`),
+      'builtin/defaults.json': Buffer.from(`${JSON.stringify(builtinDefaults, null, 2)}\n`),
+      'host-state.json': Buffer.from(`${JSON.stringify(hostState, null, 2)}\n`)
     }
-    for (const [name, bytes] of Object.entries(files)) {
-      const path = join(directory, name)
-      await mkdir(dirname(path), {recursive: true})
-      await writeFile(path, bytes)
-    }
-    const baselineHashes = Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha256(bytes)]))
-
-    // Operation 1: disable and uninstall plugin A. Its private config is archived before removal.
-    const extensionStatePath = join(directory, 'extensions/state.json')
-    const afterDisableA = JSON.parse((await readFile(extensionStatePath)).toString('utf8'))
-    afterDisableA.enabled = afterDisableA.enabled.filter(id => id !== 'plugin.a')
-    afterDisableA.disabled = [...(afterDisableA.disabled ?? []), 'plugin.a']
-    await writeFile(extensionStatePath, JSON.stringify(afterDisableA, null, 2))
-    const archivePath = join(directory, 'rollback/plugin-a-private-config.bin')
-    await mkdir(dirname(archivePath), {recursive: true})
-    await writeFile(archivePath, await readFile(join(directory, 'plugins/a/private-config.bin')))
-    await rm(join(directory, 'plugins/a'), {recursive: true, force: true})
-
-    // Operation 2: disable all extensions and fall back to built-in defaults.
-    const queueBackup = join(directory, 'rollback/queue-current.json')
-    const builtinBackup = join(directory, 'rollback/builtin-defaults.json')
-    await writeFile(queueBackup, await readFile(join(directory, 'queue/current.json')))
-    await writeFile(builtinBackup, await readFile(join(directory, 'builtin/defaults.json')))
-    await writeFile(extensionStatePath, JSON.stringify({enabled: [], disabled: ['plugin.a', 'plugin.b'], activeTheme: 'default', mode: 'builtin'}, null, 2))
-    const runtimeActivePath = join(directory, 'runtime/active.json')
-    await mkdir(dirname(runtimeActivePath), {recursive: true})
-    await writeFile(runtimeActivePath, JSON.stringify({mode: 'builtin', queue: 'empty', theme: 'default'}, null, 2))
-
-    // Roll back queue and built-in default configuration from the saved backups.
-    await writeFile(join(directory, 'queue/current.json'), await readFile(queueBackup))
-    await writeFile(join(directory, 'builtin/defaults.json'), await readFile(builtinBackup))
-
-    const readHash = async name => {
+    await writeRollbackFixtureFiles(directory, files)
+    const readHash = async relativePath => {
       try {
-        return sha256(await readFile(join(directory, name)))
+        return sha256(await readFile(join(directory, relativePath)))
       } catch {
         return null
       }
     }
-    const currentHashes = {
-      'user/settings.json': await readHash('user/settings.json'),
-      'plugins/b/private-config.bin': await readHash('plugins/b/private-config.bin'),
-      'queue/current.json': await readHash('queue/current.json'),
-      'queue/legacy.json': await readHash('queue/legacy.json'),
-      'builtin/defaults.json': await readHash('builtin/defaults.json'),
-      'extensions/state.json': await readHash('extensions/state.json')
+    const baseline = {
+      userSettingsHash: await readHash('user/settings.json'),
+      pluginAHash: await readHash('plugins/plugin.a/private-config.bin'),
+      pluginBHash: await readHash('plugins/plugin.b/private-config.bin'),
+      playlistHash: await readHash('library/playlists.json'),
+      builtinDefaultsHash: await readHash('builtin/defaults.json'),
+      queueSnapshotHash: await readHash('queue/legacy-snapshot.json'),
+      queueTrackIds: [trackOne.id, trackTwo.id],
+      queueCurrent: trackOne.id
     }
-    const pluginAArchiveHash = await readHash('rollback/plugin-a-private-config.bin')
-    const expectedRecords = {
-      'user/settings.json': baselineHashes['user/settings.json'],
-      'plugins/b/private-config.bin': baselineHashes['plugins/b/private-config.bin'],
-      'queue/current.json': baselineHashes['queue/current.json'],
-      'queue/legacy.json': baselineHashes['queue/legacy.json'],
-      'builtin/defaults.json': baselineHashes['builtin/defaults.json'],
-      'plugin-a-archive': baselineHashes['plugins/a/private-config.bin']
-    }
-    const actualRecords = {
-      ...currentHashes,
-      'plugin-a-archive': pluginAArchiveHash,
-      'extensions/state.json': undefined
-    }
-    let confirmedUserDataLoss = 0
-    for (const [name, expected] of Object.entries(expectedRecords)) {
-      if (actualRecords[name] !== expected) confirmedUserDataLoss++
-    }
-    const pluginBIntact = actualRecords['plugins/b/private-config.bin'] === baselineHashes['plugins/b/private-config.bin']
-    const userConfigIntact = actualRecords['user/settings.json'] === baselineHashes['user/settings.json']
-    const queueRecoverable = actualRecords['queue/current.json'] === baselineHashes['queue/current.json'] && actualRecords['queue/legacy.json'] === baselineHashes['queue/legacy.json']
-    const builtinDefaultsRecoverable = actualRecords['builtin/defaults.json'] === baselineHashes['builtin/defaults.json']
-    const pluginAConfigArchived = actualRecords['plugin-a-archive'] === baselineHashes['plugins/a/private-config.bin']
-    const pluginAActiveRemoved = (await readHash('plugins/a/private-config.bin')) === null
-    const extensionsDisabledAll = (() => {
-      try {
-        return JSON.parse(readFileSync(extensionStatePath, 'utf8')).enabled.length === 0
-      } catch {
-        return false
-      }
-    })()
 
-    recorder.assert('confirmedUserDataLoss === 0', confirmedUserDataLoss === 0, {confirmedUserDataLoss, expectedRecords, actualRecords})
-    recorder.assert('plugin B private config is byte-level intact', pluginBIntact, {expected: baselineHashes['plugins/b/private-config.bin'], actual: actualRecords['plugins/b/private-config.bin']})
-    recorder.assert('user configuration is byte-level intact', userConfigIntact)
-    recorder.assert('local queue state is recoverable from backup', queueRecoverable)
-    recorder.assert('built-in default configuration is recoverable from backup', builtinDefaultsRecoverable)
-    recorder.assert('plugin A is disabled and uninstalled while its private config is archived', pluginAActiveRemoved && pluginAConfigArchived && extensionsDisabledAll)
+    const rustTests = runRustRollbackHostTests(rootDir)
+    const rustPassed = allOf(
+      rustTests.length === 3,
+      rustTests.every(test => test.passed)
+    )
+    recorder.assert('real Rust PluginRegistry uninstall/private storage/set_enabled/rollback tests pass', rustPassed, {tests: rustTests})
+
+    const localStorageData = new Map([['resonance-player-v1', JSON.stringify(legacySnapshot)]])
+    globalThis.localStorage = {
+      get length() {
+        return localStorageData.size
+      },
+      key: index => [...localStorageData.keys()][index] ?? null,
+      getItem: key => localStorageData.get(key) ?? null,
+      setItem: (key, value) => localStorageData.set(key, String(value)),
+      removeItem: key => localStorageData.delete(key)
+    }
+    let epoch = 0
+    const bridge = createRollbackHostBridge(directory)
+    globalThis.__m5Drill = {
+      invoke: bridge.invoke,
+      accountEpoch: () => epoch
+    }
+    const product = await loadRollbackProductModules(rootDir)
+    await product.usePluginStore.getState().refresh()
+    const initialSnapshot = product.usePluginStore.getState().snapshot
+    recorder.assert(
+      'real usePluginStore reads both installed plugins from temp host state',
+      allOf(
+        initialSnapshot?.installed.length === 2,
+        initialSnapshot.installed.every(row => row.enabled)
+      ),
+      {installed: initialSnapshot?.installed?.map(row => row.id)}
+    )
+
+    let extA = {manifest: manifestA, digest: 'plugin.a@1.0.0', grants: grantsA}
+    let extB = {manifest: manifestB, digest: 'plugin.b@1.0.0', grants: grantsB}
+    const contentDispatches = []
+    const contentRegistry = host.createContentRegistry(
+      async (plugin, kind, payload) => {
+        contentDispatches.push({plugin, kind, method: payload?.method, contract: payload?.contract})
+        if (payload?.method === 'browse') {
+          return {
+            directory: payload.input.directory,
+            listRevision: 'v1',
+            reread: true,
+            total: 1,
+            items: [{sourceEntryId: `${plugin}:1`, title: `${plugin} 条目`, artists: [plugin]}]
+          }
+        }
+        if (payload?.method === 'resolve') return {kind: 'candidates', items: [{kind: 'source', source: {provider: 'bilibili', videoId: 'BV1r18samp01', part: 1}}]}
+        return {kind: 'unavailable'}
+      },
+      () => epoch
+    )
+    contentRegistry.reconcile([extA, extB])
+    const sourceA = contentRegistry.forPlugin('plugin.a')
+    const sourceB = contentRegistry.forPlugin('plugin.b')
+    const directoryA = sourceA.open({directory: 'a-chart'})
+    const directoryB = sourceB.open({directory: 'b-chart'})
+    const snapshotA = await directoryA.ensure()
+    const snapshotB = await directoryB.ensure()
+    const sessionA = new host.PluginSession('drill-session-a', manifestA, grantsA)
+    const sessionB = new host.PluginSession('drill-session-b', manifestB, grantsB)
+    const handleA = sessionA.handle('selectedSource', 'plugin.a')
+    const handleB = sessionB.handle('selectedSource', 'plugin.b')
+    const lyricRegistry = host.createLyricProviderRegistry(async () => [])
+    const providersBefore = lyricRegistry.sync([extA, extB])
+    const registrationA = providersBefore.find(provider => provider.plugin === 'plugin.a' && provider.id === 'lyrics')
+    const preferenceA = {kind: 'plugin', provider: 'plugin.a', id: 'lyrics', registrationId: registrationA.registrationId}
+    const selectionA = host.selectCapabilityProvider(providersBefore.map(toCapabilityDescriptor), {preference: preferenceA, defaultProvider: {provider: 'plugin.b', id: 'lyrics-b'}, allowBuiltIn: true})
+    recorder.assert(
+      'plugin A selected chart and lyric providers are live before rollback',
+      allOf(
+        snapshotA.ids.length === 1,
+        snapshotB.ids.length === 1,
+        sessionA.read('selectedSource', handleA) === 'plugin.a',
+        selectionA.status === 'selected',
+        selectionA.provider.provider === 'plugin.a',
+        contentDispatches.some(item => item.plugin === 'plugin.a' && item.method === 'browse')
+      ),
+      {
+        snapshotA: snapshotA.ids,
+        snapshotB: snapshotB.ids,
+        selection: selectionA.provider?.provider ?? selectionA.status
+      }
+    )
+
+    const disabled = await product.usePluginStore.getState().setEnabled('plugin.a', false)
+    const afterDisable = product.usePluginStore.getState().snapshot
+    const activeAfterDisable = activeExtensionsFromStore(product, afterDisable)
+    contentRegistry.reconcile(activeAfterDisable)
+    const providerARejectedAfterDisable = probeSourceAvailability(contentRegistry, 'plugin.a')
+    const providerBAfterDisable = contentRegistry.forPlugin('plugin.b')
+    const remainingLyricProviders = lyricRegistry.sync(activeAfterDisable)
+    const lyricAResolveAfterDisable = lyricRegistry.resolve({kind: 'plugin', key: registrationA.key, plugin: registrationA.plugin, providerId: registrationA.id, title: registrationA.title, registrationId: registrationA.registrationId})
+    const lyricAChoiceAfterDisable = host.selectCapabilityProvider(remainingLyricProviders.map(toCapabilityDescriptor), {preference: preferenceA, defaultProvider: {provider: 'plugin.b', id: 'lyrics-b'}, allowBuiltIn: true})
+    sessionA.stop()
+    host.disposeHostedState(sessionA, {send() {}, broadcast() {}, run: async () => null, contentProviders: contentRegistry, installed: () => activeAfterDisable, isInstalled: id => activeAfterDisable.some(item => item.manifest.id === id)})
+    const handleAAfterDisable = errorCodeOf(() => sessionA.read('selectedSource', handleA))
+    const directoryAPagingAfterDisable = await directoryA.more(snapshotA).then(
+      () => false,
+      error => error?.code === 'stale_context'
+    )
+    recorder.assert(
+      'disabling plugin A immediately invalidates its providers, directory and handles without touching plugin B',
+      allOf(
+        disabled,
+        afterDisable.installed.find(row => row.id === 'plugin.a')?.enabled === false,
+        sourceA.signal.aborted === true,
+        providerARejectedAfterDisable.rejected,
+        providerBAfterDisable === sourceB,
+        sourceB.signal.aborted === false,
+        errorCodeOf(() => directoryA.current) === 'stale_context',
+        directoryAPagingAfterDisable,
+        handleAAfterDisable === 'cancelled',
+        sessionB.read('selectedSource', handleB) === 'plugin.b',
+        lyricAResolveAfterDisable.status === 'unavailable',
+        lyricAChoiceAfterDisable.status === 'unavailable',
+        remainingLyricProviders.length === 1,
+        remainingLyricProviders[0].plugin === 'plugin.b'
+      ),
+      {
+        providerARejectedAfterDisable,
+        sourceAaborted: sourceA.signal.aborted,
+        sourceBaborted: sourceB.signal.aborted,
+        handleAAfterDisable,
+        lyricAResolve: lyricAResolveAfterDisable.status,
+        lyricAChoice: lyricAChoiceAfterDisable.status,
+        remainingLyricProviders: remainingLyricProviders.map(provider => provider.plugin)
+      }
+    )
+
+    const uninstalled = await product.usePluginStore.getState().uninstall('plugin.a', true)
+    const afterUninstall = product.usePluginStore.getState().snapshot
+    const activeAfterUninstall = activeExtensionsFromStore(product, afterUninstall)
+    contentRegistry.reconcile(activeAfterUninstall)
+    const providerARejectedAfterUninstall = probeSourceAvailability(contentRegistry, 'plugin.a')
+    const builtinSelection = host.selectCapabilityProvider([], {preference: {kind: 'builtin'}, allowBuiltIn: true})
+    const defaultStatus = runtimeModule.defaultStartupBootStatus()
+    const recoveryStatus = {...defaultStatus, recoveryRequired: true, databaseOk: false, code: 'database_open_failed', safeMode: true}
+    const recoveryMode = runtimeModule.resolveBootMode({search: '', status: recoveryStatus})
+    const recoverySummary = runtimeModule.buildRecoverySummary(recoveryStatus, [])
+    const recoveryProfile = runtimeModule.installRuntimeProfile('recovery', {}, {installers: {}})
+    recoveryProfile.stop()
+    const builtIn = await runBuiltInPlaybackStep(playerModules, cleanups)
+    const recoveryAvailable = allOf(recoveryMode === 'recovery', recoveryProfile.faults.length === 0, recoverySummary.includes('插件安全模式'))
+    const builtinAvailable = allOf(builtinSelection.status === 'builtin', builtIn.played.length === 1, builtIn.errors.length === 0)
+
+    // Real queue recovery logic: legacyQueue + QueueJournal migration + restoreLegacyPlayer.
+    const key = 'resonance-player-v1'
+    const queueTransport = createRollbackQueueTransport(directory, legacySnapshot)
+    const legacyQueueSnapshot = JSON.parse(await readFile(join(directory, 'queue/legacy-snapshot.json'), 'utf8'))
+    const queueModel = product.legacyQueue(legacyQueueSnapshot.state)
+    const queueJournal = new product.QueueJournal(queueTransport, new product.QueueIndex())
+    const migrated = await queueJournal.read(key, legacyQueueSnapshot)
+    await queueJournal.settled()
+    const restoredBackup = await product.restoreLegacyPlayer(key, true, queueTransport)
+    const recoveredTrackIds = product.readyTracks(queueModel).map(track => track.id)
+    const recoveredCurrentTrack = queueModel.entries.find(row => row.queueEntryId === queueModel.current)?.track?.id ?? null
+    const migratedTrackIds = migratedTrackIdsOf(migrated)
+    const restoredFromLocalStorage = JSON.parse(localStorageData.get(key))
+    const queueRecoverable = allOf(
+      queueModel.queueId === legacySnapshot.state.queueId,
+      recoveredTrackIds.join('|') === baseline.queueTrackIds.join('|'),
+      recoveredCurrentTrack === baseline.queueCurrent,
+      migratedTrackIds.join('|') === baseline.queueTrackIds.join('|'),
+      restoredBackup,
+      restoredFromLocalStorage?.state?.queue?.[0]?.id === trackOne.id
+    )
+    const pluginArchiveHash = await readHash('detached/plugin.a/private-config.bin')
+    const activePluginARemoved = (await readHash('plugins/plugin.a/private-config.bin')) === null
+    const pluginBHash = await readHash('plugins/plugin.b/private-config.bin')
+    const userSettingsHash = await readHash('user/settings.json')
+    const playlistHash = await readHash('library/playlists.json')
+    const builtinDefaultsHash = await readHash('builtin/defaults.json')
+    const queueSnapshotHash = await readHash('queue/legacy-snapshot.json')
+    const after = {
+      queueTrackIds: recoveredTrackIds,
+      queueCurrent: recoveredCurrentTrack,
+      queueSnapshotHash,
+      playlistHash,
+      pluginBHash,
+      userSettingsHash,
+      builtinDefaultsHash,
+      pluginAArchived: allOf(activePluginARemoved, pluginArchiveHash !== null),
+      pluginAArchiveHash: pluginArchiveHash,
+      builtinAvailable,
+      recoveryAvailable
+    }
+    const violations = rollbackDamageViolations(baseline, after)
+    const queueSnapshotLost = anyOf(after.queueTrackIds.join('|') !== baseline.queueTrackIds.join('|'), after.queueCurrent !== baseline.queueCurrent, queueSnapshotHash !== baseline.queueSnapshotHash)
+    const confirmedUserDataLoss = [
+      queueSnapshotLost,
+      !queueRecoverable,
+      after.playlistHash !== baseline.playlistHash,
+      after.userSettingsHash !== baseline.userSettingsHash,
+      after.pluginBHash !== baseline.pluginBHash,
+      after.builtinDefaultsHash !== baseline.builtinDefaultsHash,
+      allOf(!after.pluginAArchived, after.pluginAArchiveHash !== baseline.pluginAHash)
+    ].filter(Boolean).length
+    const queueTamperViolations = rollbackDamageViolations(baseline, {...after, queueTrackIds: after.queueTrackIds.slice(0, -1)})
+    const pluginBTamperViolations = rollbackDamageViolations(baseline, {...after, pluginBHash: sha256(Buffer.from('corrupted-plugin-b-config'))})
+
+    recorder.assert(
+      'uninstall plugin A through usePluginStore archives only its private config and removes its live providers',
+      allOf(uninstalled, afterUninstall?.installed.length === 1, afterUninstall.installed[0].id === 'plugin.b', providerARejectedAfterUninstall.rejected, activePluginARemoved, pluginArchiveHash === baseline.pluginAHash),
+      {
+        installedAfter: afterUninstall?.installed?.map(row => row.id),
+        providerARejectedAfterUninstall,
+        activePluginARemoved,
+        pluginArchiveHash
+      }
+    )
+    recorder.assert('plugin B private config and providers remain intact', allOf(pluginBHash === baseline.pluginBHash, contentRegistry.forPlugin('plugin.b') === sourceB, !sourceB.signal.aborted, sessionB.read('selectedSource', handleB) === 'plugin.b'), {pluginBHash, expected: baseline.pluginBHash})
+    recorder.assert('confirmedUserDataLoss === 0', allOf(confirmedUserDataLoss === 0, violations.length === 0), {confirmedUserDataLoss, violations, after, baseline})
+    recorder.assert('local queue snapshot is recoverable through real legacyQueue and QueueJournal logic', allOf(queueRecoverable, after.queueSnapshotHash === baseline.queueSnapshotHash, after.playlistHash === baseline.playlistHash), {queueRecoverable, migratedTrackIds, recoveredTrackIds})
+    recorder.assert('user configuration and built-in defaults remain byte-level intact', allOf(after.userSettingsHash === baseline.userSettingsHash, after.builtinDefaultsHash === baseline.builtinDefaultsHash))
+    recorder.assert('built-in selection and recovery entry remain available after unloading plugin A', allOf(builtinAvailable, recoveryAvailable), {builtinSelection: builtinSelection.status, recoveryMode, builtinPlayed: builtIn.played.length, recoveryFaults: recoveryProfile.faults.length})
+    recorder.assert('negative: destroying protected queue snapshot is detected', queueTamperViolations.includes('protected_local_queue_changed'), {queueTamperViolations})
+    recorder.assert('negative: deleting or overwriting plugin B config is detected', pluginBTamperViolations.includes('plugin_b_private_config_changed'), {pluginBTamperViolations})
     return finishCheck(recorder, {
       confirmedUserDataLoss,
-      pluginBIntact,
-      userConfigIntact,
+      pluginBIntact: after.pluginBHash === baseline.pluginBHash,
       queueRecoverable,
-      builtinDefaultsRecoverable,
-      pluginAConfigArchived,
-      pluginAActiveRemoved,
-      extensionsDisabledAll
+      builtinDefaultsRecoverable: allOf(after.builtinDefaultsHash === baseline.builtinDefaultsHash, builtinAvailable),
+      userConfigIntact: after.userSettingsHash === baseline.userSettingsHash,
+      pluginAConfigArchived: after.pluginAArchived,
+      pluginAActiveRemoved: activePluginARemoved,
+      pluginBProviderIntact: allOf(contentRegistry.forPlugin('plugin.b') === sourceB, !sourceB.signal.aborted),
+      pluginAProviderInvalidated: allOf(sourceA.signal.aborted === true, providerARejectedAfterDisable.rejected, providerARejectedAfterUninstall.rejected),
+      builtinAvailable,
+      recoveryAvailable,
+      rustHostTests: rustTests,
+      tamperDetection: {
+        queueTamperDetected: queueTamperViolations.includes('protected_local_queue_changed'),
+        pluginBTamperDetected: pluginBTamperViolations.includes('plugin_b_private_config_changed'),
+        violations
+      }
     })
   } catch (error) {
     recorder.assert('rollback drill completed', false, {error: error instanceof Error ? error.message : String(error)})
     return finishCheck(recorder, {confirmedUserDataLoss: null, pluginBIntact: false, queueRecoverable: false, builtinDefaultsRecoverable: false})
   } finally {
-    await rm(directory, {recursive: true, force: true})
+    await cleanupRollbackDrill(cleanups, directory, previousGlobals)
   }
 }
 
@@ -1238,17 +2161,321 @@ function createPlayerPorts(player, played, errors) {
   }
 }
 
-async function loadSampleFixture(rootDir) {
-  const sampleDirectory = join(rootDir, SAMPLE_RELATIVE)
-  const sampleMainSource = await readFile(join(sampleDirectory, 'code/main.js'), 'utf8')
-  const sdkUrl = pathToFileURL(join(rootDir, 'packages/plugin-sdk/sdk.mjs')).href
-  const rewritten = sampleMainSource.replaceAll("'@bilimusic/plugin-sdk'", JSON.stringify(sdkUrl)).replaceAll(`"@bilimusic/plugin-sdk"`, JSON.stringify(sdkUrl))
-  const sample = await import('data:text/javascript;base64,' + Buffer.from(rewritten).toString('base64'))
-  const sampleManifest = JSON.parse(await readFile(join(sampleDirectory, 'manifest.json'), 'utf8'))
-  return {sample, sampleManifest}
+let sampleInstanceCounter = 0
+
+function moduleDataUrl(source) {
+  return 'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
 }
 
-async function buildSampleAdapter(host, directory, snapshot, controller, flow, _sample) {
+function rewriteBareImports(source, replacements) {
+  let rewritten = source
+  for (const [specifier, url] of Object.entries(replacements)) {
+    rewritten = rewritten.replaceAll(`'${specifier}'`, JSON.stringify(url)).replaceAll(`"${specifier}"`, JSON.stringify(url))
+  }
+  return rewritten
+}
+
+async function importPackagedModule(source, replacements) {
+  return import(moduleDataUrl(rewriteBareImports(source, replacements)))
+}
+
+function collectStandardNodes(tree) {
+  const nodes = []
+  const visit = id => {
+    const model = tree.model(id)
+    const row = tree.row(id)
+    if (model) nodes.push({id, component: model.component, props: model.props, actions: row?.actions ?? {}})
+    for (const child of row?.children ?? []) visit(child)
+  }
+  for (const root of tree.roots) visit(root)
+  return nodes
+}
+
+async function waitFor(predicate, label, timeoutMs = 5000) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const value = await predicate()
+    if (value) return value
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+async function createSampleRuntime(rootDir, host, packed, hostState) {
+  const {manifest, digest} = packed
+  const sdkUrl = pathToFileURL(join(rootDir, 'packages/plugin-sdk/sdk.mjs')).href
+  const uiUrl = pathToFileURL(join(rootDir, 'packages/plugin-ui/index.mjs')).href
+  const entryModule = await importPackagedModule(packed.mainSource, {'@bilimusic/plugin-sdk': sdkUrl})
+  const uiModule = await importPackagedModule(packed.uiSource, {'@bilimusic/plugin-ui': uiUrl})
+  const uiFactory = uiModule.default
+  if (typeof entryModule.activate !== 'function') throw new Error('Packaged sample entry does not export activate(sdk)')
+  if (typeof uiFactory !== 'function') throw new Error('Packaged sample standard UI does not export default view factory')
+  const uiPackage = await import(uiUrl)
+  uiPackage.element('Stack', {})
+  const previousAnimationFrame = globalThis.requestAnimationFrame
+  if (typeof globalThis.requestAnimationFrame !== 'function') globalThis.requestAnimationFrame = () => 0
+
+  const instance = `m5-r18-sample-${++sampleInstanceCounter}`
+  const grants = manifest.permissions.map(({name, scope}) => ({name, ...(scope ? {scope} : {})}))
+  const session = new host.PluginSession(instance, manifest, grants)
+  const installed = [{manifest, digest, grants}]
+  const playCalls = []
+  const broadcastEvents = []
+  const registrationErrors = []
+  const registrationTasks = []
+  const standardWorkers = new Map()
+  const previousInvoke = hostState.invoke
+  let sdkRuntime
+  let appHandlers
+  let requestSequence = 0
+  let currentContext = {}
+
+  async function invokePlugin(method, payload) {
+    if (!sdkRuntime) throw new PluginError('cancelled', '插件尚未启动')
+    if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
+    const previous = currentContext
+    currentContext = payload && typeof payload === 'object' && payload.context && typeof payload.context === 'object' ? payload.context : {}
+    try {
+      return decodeSdkValue(await sdkRuntime.dispatch(method, payload))
+    } finally {
+      currentContext = previous
+    }
+  }
+
+  const contentRegistry = host.createContentRegistry(
+    async (plugin, _kind, payload) => {
+      if (plugin !== manifest.id) throw new PluginError('not_found', '未知插件')
+      return invokePlugin('extension', payload)
+    },
+    () => hostState.accountEpoch()
+  )
+
+  const ports = {
+    send() {},
+    broadcast(event) {
+      broadcastEvents.push(event)
+    },
+    run: async (plugin, kind, payload) => {
+      if (plugin !== manifest.id) throw new PluginError('not_found', '未知插件')
+      return invokePlugin(kind, payload)
+    },
+    contentProviders: contentRegistry,
+    installed: () => installed,
+    isInstalled: id => id === manifest.id,
+    sessionInstance: () => instance
+  }
+
+  async function routeHostCall(call) {
+    const handler = appHandlers[call.method]
+    if (!handler) throw new PluginError('unsupported', '当前环境未提供此插件接口')
+    session.check()
+    if (!call.method.startsWith('$')) {
+      validateRequest(call.method, call.args)
+      for (const permission of permissionsForCall(call.method, call.args)) session.grant(permission)
+    }
+    const result = await handler(session, call)
+    session.check()
+    return result ?? null
+  }
+
+  async function hostRequest(method, args, options) {
+    const call = {
+      request: `m5-sample-${++requestSequence}`,
+      plugin: manifest.id,
+      version: manifest.version,
+      instance,
+      method,
+      args,
+      context: currentContext && typeof currentContext === 'object' ? currentContext : {},
+      manifest,
+      grants,
+      signal: options?.signal ?? session.signal
+    }
+    return routeHostCall(call)
+  }
+
+  function notifyHost(method, args) {
+    const task = hostRequest(method, args, {})
+    registrationTasks.push(task)
+    task.catch(error => registrationErrors.push(error))
+    return task
+  }
+
+  const transport = {
+    async request(method, encodedArgs, options) {
+      const decoded = decodeSdkValue(encodedArgs)
+      return hostRequest(method, Array.isArray(decoded) ? decoded : [], options)
+    },
+    register(kind, id, descriptor) {
+      notifyHost('$register', [kind, id, descriptor ?? null])
+      return () => {
+        notifyHost('$unregister', [kind, id])
+      }
+    },
+    subscribe(event) {
+      notifyHost('$subscribe', [event])
+      return () => {
+        notifyHost('$unsubscribe', [event])
+      }
+    }
+  }
+
+  sdkRuntime = createSdk(transport)
+
+  async function handleStandardView(args) {
+    const {instance: targetInstance, page, message} = args
+    if (targetInstance !== instance) throw new PluginError('stale_context', '插件实例已失效')
+    const kind = message?.kind
+    if (kind === 'open') {
+      if (standardWorkers.has(page) || standardWorkers.size >= 4) throw new PluginError('busy', '标准页面已打开或超限')
+      const handler = await uiFactory(page, message.value)
+      if (typeof handler !== 'function') throw new PluginError('invalid_argument', '标准页面工厂未返回处理函数')
+      standardWorkers.set(page, handler)
+      return handler(message)
+    }
+    if (kind === 'close') {
+      const handler = standardWorkers.get(page)
+      if (!handler) throw new PluginError('stale_context', '标准页实例已失效')
+      standardWorkers.delete(page)
+      await handler(message)
+      return null
+    }
+    const handler = standardWorkers.get(page)
+    if (!handler) throw new PluginError('stale_context', '标准页实例已失效')
+    return handler(message)
+  }
+
+  const viewDeclaration = manifest.contributes?.views?.find(item => item.renderer === 'standard')
+  hostState.invoke = async (command, args) => {
+    if (command === 'extension_standard_view') {
+      const {message} = args
+      if (message?.kind === 'dispatch') {
+        const action = typeof message.action === 'string' ? message.action : ''
+        if (!/^[A-Za-z]\w*$/.test(action)) throw new PluginError('stale_context', '动作无效')
+        const userInitiated = ['press', 'select', 'menu', 'selectVideo', 'retry', 'refresh', 'submit', 'change'].includes(message.event)
+        return invokePlugin('view', {
+          id: viewDeclaration?.registration ?? viewDeclaration?.id,
+          action,
+          payload: message.payload ?? null,
+          window: args.page,
+          context: {trigger: 'view', userInitiated, actionAt: Date.now(), view: args.page, sourceEntryId: message.entry}
+        })
+      }
+      return handleStandardView(args)
+    }
+    return null
+  }
+
+  appHandlers = host.createApplicationHandlers(ports)
+  appHandlers['host.getInfo'] = async pluginSession => {
+    pluginSession.check()
+    return {
+      platform: 'macos',
+      appVersion: '0.6.2',
+      hostApiVersion: HOST_API_VERSION,
+      locale: 'zh-CN',
+      protocols: {
+        ...HOST_CONTRACTS,
+        'standard-ui': PROTOCOL_VERSIONS['standard-ui'],
+        'standard-navigation': PROTOCOL_VERSIONS['standard-navigation'],
+        'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']
+      },
+      components: Object.keys(STANDARD_COMPONENTS),
+      features: ['host.getInfo', 'views.open', 'views.post', 'player.playList', 'extensions.provide'],
+      capabilities: {},
+      limits: {fileChunkBytes: 512 * 1024, audioDurationMs: 15000}
+    }
+  }
+  appHandlers['player.playList'] = async (pluginSession, call) => {
+    host.requireAction(call)
+    pluginSession.allow('player.control', 'actions', 'play')
+    const input = host.record(call.args[0])
+    const snapshotName = host.string(input.snapshot)
+    const sourceEntryId = host.string(input.sourceEntryId)
+    const owner = contentRegistry.forPlugin(manifest.id)
+    const directory = owner.open({directory: snapshotName})
+    const shown = await directory.ensure({signal: call.signal})
+    const entry = shown.items.get(sourceEntryId)
+    if (!entry) throw new PluginError('stale_context', '列表已更新')
+    if (!entry.playback || entry.playback.kind !== 'resolve') throw new PluginError('invalid_argument', '条目缺少解析器')
+    const resolved = await directory.resolve(shown, entry.playback.resolver, entry, 'play', {signal: call.signal})
+    if (resolved.kind === 'unavailable') throw new PluginError('not_found', '没有可用的候选源')
+    const choice = resolved.kind === 'candidates' ? resolved.items[0] : resolved
+    if (!choice || choice.kind !== 'source') throw new PluginError('not_found', '没有可用的候选源')
+    const track = makeTrackFromSource(choice.source, entry, choice.source.part ?? 1)
+    playCalls.push({snapshot: snapshotName, sourceEntryId, trackId: track.id, directoryIds: [...shown.ids]})
+    return {queueId: 'm5-r18-sample-queue', revision: 'm5-r18-sample-queue/1', current: sourceEntryId, trackId: track.id}
+  }
+  appHandlers.$register = (pluginSession, call) => {
+    const [kind, raw] = call.args
+    if (kind === 'extension') return appHandlers.$registerExtension(pluginSession, call)
+    if (kind === 'command' && manifest.contributes?.commands?.some(item => item.id === raw)) return null
+    if (kind === 'view' && manifest.contributes?.views?.some(item => item.id === raw)) return null
+    throw new PluginError('permission_denied', '请先在插件清单中声明入口')
+  }
+  const baseUnregister = appHandlers.$unregister
+  appHandlers.$unregister = (pluginSession, call) => {
+    if (call.args[0] !== 'extension') return null
+    return baseUnregister ? baseUnregister(pluginSession, call) : null
+  }
+  appHandlers.$subscribe = () => null
+  appHandlers.$unsubscribe = () => null
+
+  try {
+    await entryModule.activate(sdkRuntime.sdk)
+  } catch (error) {
+    throw new Error(`Sample activate(sdk) failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
+  }
+  await Promise.allSettled(registrationTasks)
+  if (registrationErrors.length) {
+    const error = registrationErrors[0]
+    throw new Error(`Sample provider registration failed: ${error instanceof Error ? error.message : String(error)}`, {cause: error})
+  }
+  contentRegistry.reconcile(installed)
+  const dynamicProviders = host.dynamicProviderRecords(host.providerScope(ports))
+  const providerContracts = dynamicProviders.map(provider => provider.contract).sort(compareText)
+
+  async function close() {
+    for (const [page, handler] of [...standardWorkers]) {
+      standardWorkers.delete(page)
+      try {
+        await handler({kind: 'close'})
+      } catch {
+        // Continue releasing remaining standard pages.
+      }
+    }
+    session.stop()
+    host.disposeHostedState(session, ports)
+    contentRegistry.clear()
+    sdkRuntime.dispose()
+    hostState.invoke = previousInvoke
+    if (previousAnimationFrame === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = previousAnimationFrame
+  }
+
+  return {
+    manifest,
+    archive: packed.archive,
+    digest,
+    instance,
+    session,
+    grants,
+    contentRegistry,
+    ports,
+    playCalls,
+    broadcastEvents,
+    providerContracts,
+    directoryName: 'r18-sample-chart',
+    invokePlugin,
+    async openDirectory() {
+      const owner = contentRegistry.forPlugin(manifest.id)
+      return owner.open({directory: 'r18-sample-chart'})
+    },
+    close
+  }
+}
+
+async function buildSampleAdapter(host, directory, snapshot, controller, flow) {
   return {
     signal: controller.signal,
     origin: {
@@ -1274,26 +2501,10 @@ async function buildSampleAdapter(host, directory, snapshot, controller, flow, _
   }
 }
 
-async function runSampleDelayedQueueStep(host, playerModules, sample, sampleManifest, controller, flow, recorder, cleanups) {
-  const contentSource = {
-    key: `sample-source:${sampleManifest.id}`,
-    signal: controller.signal,
-    check() {
-      if (controller.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
-    },
-    async browse(input, signal) {
-      if (signal.aborted) throw new PluginError('cancelled', '目录读取已取消')
-      return sample.browse(input)
-    },
-    async resolve(id, input) {
-      if (id !== 'sources') throw new PluginError('permission_denied', '未知解析提供者')
-      return sample.resolve(input)
-    }
-  }
-  const directory = new host.ContentDirectory(contentSource, {directory: sample.DIRECTORY})
-  cleanups.push(() => directory.close())
+async function runSampleDelayedQueueStep(host, playerModules, runtime, controller, flow, recorder, cleanups) {
+  const directory = await runtime.openDirectory()
   const snapshot = await directory.ensure()
-  const adapter = await buildSampleAdapter(host, directory, snapshot, controller, flow, sample)
+  const adapter = await buildSampleAdapter(host, directory, snapshot, controller, flow)
   const entries = snapshot.ids.map(id => playerModules.pendingListEntry(id, snapshot.items.get(id)))
   const built = playerModules.admitCatalogSnapshot({
     entries,
@@ -1310,8 +2521,8 @@ async function runSampleDelayedQueueStep(host, playerModules, sample, sampleMani
   engine.admit(built.queue, {sourceId: 'sample-src', source: adapter})
   const pendingBeforeResolve = engine.queue.entries.filter(row => !row.track).length
   await engine.select(built.queue.current)
-  recorder.assert('sample directory snapshot enters queue with delayed resolution', snapshot.ids.length === 3 && pendingBeforeResolve === 3 && played.length === 1, {pendingBeforeResolve, resolveCalls: flow.resolveCalls})
-  recorder.assert('delayed resolution plays sample candidate source', played[0]?.id === 'bilibili:BV1r18samp01:1' && flow.resolveCalls === 1, {playedId: played[0]?.id, resolveCalls: flow.resolveCalls})
+  recorder.assert('sample directory snapshot from real provider enters queue with delayed resolution', snapshot.ids.length === 3 && pendingBeforeResolve === 3 && played.length === 1, {pendingBeforeResolve, resolveCalls: flow.resolveCalls})
+  recorder.assert('delayed resolution plays sample candidate source through registered resolve provider', played[0]?.id === 'bilibili:BV1r18samp01:1' && flow.resolveCalls === 1, {playedId: played[0]?.id, resolveCalls: flow.resolveCalls})
   return {directory, engine, played}
 }
 
@@ -1440,21 +2651,27 @@ async function runBuiltInPlaybackStep(playerModules, cleanups) {
   return {builtInTrack, played, errors}
 }
 
-async function runDisabledExtensionsStep(host, playerModules, runtimeModule, hostState, sampleManifest, lyricRegistry, getEpoch, recorder, cleanups) {
-  const contentRegistry = host.createContentRegistry(async () => ({}), getEpoch)
-  const sampleGrants = sampleManifest.permissions.map(({name, scope}) => ({name, ...(scope ? {scope} : {})}))
-  contentRegistry.reconcile([{manifest: sampleManifest, digest: 'sample-digest-1', grants: sampleGrants}])
+async function runDisabledExtensionsStep(host, playerModules, runtimeModule, hostState, runtime, lyricRegistry, getEpoch, recorder, cleanups) {
+  const contentRegistry = runtime.contentRegistry
+  const sampleManifest = runtime.manifest
+  const sampleGrants = runtime.grants
+  contentRegistry.reconcile([{manifest: sampleManifest, digest: runtime.digest, grants: sampleGrants}])
   const beforeDisable = probeSourceAvailability(contentRegistry, sampleManifest.id)
   contentRegistry.reconcile([])
   const afterDisable = probeSourceAvailability(contentRegistry, sampleManifest.id)
+  runtime.session.stop()
+  host.disposeHostedState(runtime.session, runtime.ports)
+  const remainingStandardPages = host.useStandardPages.getState().pages.filter(page => page.session === runtime.session).length
   lyricRegistry.sync([])
   const builtinChoice = host.selectCapabilityProvider([], {preference: {kind: 'builtin'}, allowBuiltIn: true})
   const builtIn = await runBuiltInPlaybackStep(playerModules, cleanups)
   const runtimeCheck = await evaluateRuntimeWithoutPlugins(runtimeModule, hostState)
-  recorder.assert('sample extension disabled and removed cleanly', beforeDisable.available && afterDisable.rejected && builtinChoice.status === 'builtin', {
+  recorder.assert('sample extension disabled and removed cleanly', beforeDisable.available && afterDisable.rejected && builtinChoice.status === 'builtin' && runtime.session.signal.aborted && remainingStandardPages === 0, {
     sourceAvailableBeforeDisable: beforeDisable.available,
     sourceRejectedAfterDisable: afterDisable.rejected,
-    builtinChoice: builtinChoice.status
+    builtinChoice: builtinChoice.status,
+    sessionAborted: runtime.session.signal.aborted,
+    remainingStandardPages
   })
   recorder.assert('built-in playback remains available after disabling extensions', builtIn.played.length === 1 && builtIn.played[0].id === builtIn.builtInTrack.id && builtIn.errors.length === 0, {
     played: builtIn.played.map(track => track.id),
@@ -1464,11 +2681,12 @@ async function runDisabledExtensionsStep(host, playerModules, runtimeModule, hos
   return {
     sourceRejectedAfterDisable: afterDisable.rejected,
     builtInPlaybackAvailable: builtIn.played.length === 1,
-    recoveryEntryAvailable: runtimeCheck.recoveringOk
+    recoveryEntryAvailable: runtimeCheck.recoveringOk,
+    standardPagesClosed: remainingStandardPages === 0
   }
 }
 
-async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hostState) {
+async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hostState, options = {}) {
   const recorder = createRecorder()
   let epoch = 0
   hostState.accountEpoch = () => epoch
@@ -1476,16 +2694,86 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
   const cleanups = [() => controller.abort()]
   const flow = {resolveCalls: 0}
   try {
-    const {sample, sampleManifest} = await loadSampleFixture(rootDir)
-    const browseProbe = sample.browse({directory: sample.DIRECTORY})
-    recorder.assert('sample exposes static chart data', Array.isArray(sample.TRACKS) && sample.TRACKS.length === 3 && browseProbe.items.length === sample.TRACKS.length, {tracks: sample.TRACKS.length})
-    const queueStep = await runSampleDelayedQueueStep(host, playerModules, sample, sampleManifest, controller, flow, recorder, cleanups)
+    const sampleDirectory = options.sampleDirectory ? resolve(options.sampleDirectory) : join(rootDir, SAMPLE_RELATIVE)
+    const packed = await readPackagedSample(sampleDirectory)
+    recorder.assert('sample archive packages manifest, logic entry and standard UI entry', packed.archiveFiles.includes('manifest.json') && packed.archiveFiles.includes(packed.manifest.entry) && packed.archiveFiles.includes(packed.uiEntry), {
+      archiveFiles: packed.archiveFiles,
+      archiveSha256: packed.digest
+    })
+    const runtime = await createSampleRuntime(rootDir, host, packed, hostState)
+    cleanups.push(() => runtime.close())
+    recorder.assert(
+      'packaged sample activate(sdk) runs and registers browse/resolve providers through hosted runtime',
+      runtime.providerContracts.length === 2 && runtime.providerContracts.includes('bilimusic.content.browse') && runtime.providerContracts.includes('bilimusic.content.resolve') && !runtime.session.signal.aborted,
+      {
+        providerContracts: runtime.providerContracts,
+        sessionAborted: runtime.session.signal.aborted
+      }
+    )
+
+    const directory = await runtime.openDirectory()
+    const initialSnapshot = await directory.ensure()
+    recorder.assert('registered browse provider returns static chart data through real ContentDirectory', initialSnapshot.ids.length === 3 && initialSnapshot.items.get('sample-1')?.title === '独立样本 第一首' && initialSnapshot.items.get('sample-3')?.title === '独立样本 第三首', {
+      ids: [...initialSnapshot.ids],
+      titles: [...initialSnapshot.items.values()].map(item => item.title)
+    })
+
+    const pagesBeforeOpen = host.useStandardPages.getState().pages.length
+    const openedPageId = await runtime.invokePlugin('command', {id: 'open', args: null, context: {trigger: 'menu', userInitiated: true, actionAt: Date.now()}})
+    const page = await waitFor(() => {
+      const candidate = host.useStandardPages.getState().pages.find(item => item.session === runtime.session && item.id === openedPageId)
+      if (!candidate) return undefined
+      const state = candidate.status.getState()
+      if (state.error) throw new Error('standard page rendering failed')
+      if (candidate.runtime.tree.roots.length > 0 && state.loading === false) return candidate
+      return undefined
+    }, 'sample standard page render')
+    const nodes = collectStandardNodes(page.runtime.tree)
+    const heading = nodes.find(node => node.component === 'Text' && node.props.value === '独立替换样本')
+    const summary = nodes.find(node => node.component === 'Text' && node.props.value === '静态榜单已就绪')
+    const trackList = nodes.find(node => node.component === 'TrackList' && node.props.snapshot === 'r18-sample-chart' && node.props.ranked === true)
+    const refreshButton = nodes.find(node => node.component === 'Button' && node.props.label === '刷新榜单')
+    const playButton = nodes.find(node => node.component === 'Button' && node.props.label === '播放第一首')
+    recorder.assert(
+      'sdk.commands.bind open executes host views.open and renders packaged ui.js standard page',
+      host.useStandardPages.getState().pages.length === pagesBeforeOpen + 1 && typeof openedPageId === 'string' && Boolean(heading) && Boolean(summary) && Boolean(trackList) && Boolean(refreshButton) && Boolean(playButton),
+      {
+        openedPageId,
+        nodeCount: nodes.length,
+        components: nodes.map(node => node.component)
+      }
+    )
+
+    await page.event(refreshButton.id, 'press')
+    await waitFor(() => !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已刷新 3 首曲目'), 'standard page refresh update')
+    recorder.assert('standard page refresh event invokes sdk.views.handle and updates rendered state', !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已刷新 3 首曲目'), {
+      pageError: page.status.getState().error
+    })
+
+    const playNode = collectStandardNodes(page.runtime.tree).find(node => node.component === 'Button' && node.props.label === '播放第一首')
+    await page.event(playNode.id, 'press')
+    await waitFor(() => !page.status.getState().error && collectStandardNodes(page.runtime.tree).some(node => node.component === 'Text' && node.props.value === '已交给播放器：sample-1'), 'standard page play update')
+    recorder.assert(
+      'standard page play event invokes sdk.player.playList and host resolves candidate source',
+      runtime.playCalls.length === 1 && runtime.playCalls[0].sourceEntryId === 'sample-1' && runtime.playCalls[0].trackId === 'bilibili:BV1r18samp01:1' && runtime.playCalls[0].directoryIds.length === 3 && !page.status.getState().error,
+      {
+        playCalls: runtime.playCalls,
+        pageError: page.status.getState().error
+      }
+    )
+
+    const queueStep = await runSampleDelayedQueueStep(host, playerModules, runtime, controller, flow, recorder, cleanups)
     const manualStep = await runManualReplacementStep(queueStep.engine, queueStep.played, flow, recorder)
     const lyricStep = await runLyricSwitchStep(host, () => epoch, recorder)
     const lockStep = await runLockScreenStep(queueStep.engine, queueStep.played, flow, manualStep.manualRow, manualStep.manualTrack, recorder)
-    const disabledStep = await runDisabledExtensionsStep(host, playerModules, runtimeModule, hostState, sampleManifest, lyricStep.lyricRegistry, () => epoch, recorder, cleanups)
+    const disabledStep = await runDisabledExtensionsStep(host, playerModules, runtimeModule, hostState, runtime, lyricStep.lyricRegistry, () => epoch, recorder, cleanups)
     return finishCheck(recorder, {
-      sampleTracks: sample.TRACKS.length,
+      sampleTracks: initialSnapshot.ids.length,
+      archiveSha256: packed.digest,
+      providerContracts: runtime.providerContracts,
+      standardPageOpened: true,
+      standardPageRefreshHandled: true,
+      playListCalls: runtime.playCalls.length,
       resolveCalls: flow.resolveCalls,
       manualReplacementRetained: lockStep.returnPreservesManual,
       lyricProviderSwitchedToAuthorB: lyricStep.selectedB.status === 'selected' && lyricStep.selectedB.provider.provider === 'author.b',
@@ -1493,11 +2781,13 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
       singleStepAdvance: lockStep.singleStepNext,
       builtInPlaybackAvailable: disabledStep.builtInPlaybackAvailable,
       recoveryEntryAvailable: disabledStep.recoveryEntryAvailable,
-      disabledAllSources: disabledStep.sourceRejectedAfterDisable
+      disabledAllSources: disabledStep.sourceRejectedAfterDisable,
+      standardPagesClosed: disabledStep.standardPagesClosed
     })
   } catch (error) {
-    recorder.assert('end-to-end M1..M5 flow completed', false, {error: error instanceof Error ? error.message : String(error)})
-    return finishCheck(recorder, {})
+    const message = error instanceof Error ? error.message : String(error)
+    recorder.assert('end-to-end M1..M5 flow completed', false, {error: message})
+    return finishCheck(recorder, {error: message})
   } finally {
     for (const cleanup of cleanups.reverse()) {
       try {
@@ -1509,7 +2799,28 @@ async function evaluateEndToEnd(rootDir, host, playerModules, runtimeModule, hos
   }
 }
 
-export async function runM5Acceptance(rootDir = ROOT) {
+export async function runR18SampleAcceptance(rootDir = ROOT, options = {}) {
+  const root = resolve(rootDir)
+  const epochState = {value: 0}
+  const hostState = {
+    accountEpoch: () => epochState.value,
+    advanceAccountEpoch() {
+      epochState.value++
+    },
+    invoke: async () => null
+  }
+  globalThis.__m5Host = hostState
+  try {
+    const runtimeModule = options.runtimeModule ?? (await loadRuntimeModules(root))
+    const host = options.host ?? (await loadHostModules(root))
+    const playerModules = options.playerModules ?? (await loadPlayerModules(root))
+    return await evaluateEndToEnd(root, host, playerModules, runtimeModule, hostState, options)
+  } finally {
+    delete globalThis.__m5Host
+  }
+}
+
+export async function runM5Acceptance(rootDir = ROOT, options = {}) {
   const root = resolve(rootDir)
   const epochState = {value: 0}
   const hostState = {
@@ -1530,8 +2841,8 @@ export async function runM5Acceptance(rootDir = ROOT) {
     const lifecycleFiftyCycles = await evaluateLifecycleFiftyCycles(host)
     const zeroLateCommits = await evaluateZeroLateCommits(host, hostState)
     const idlePluginsStartupPerf = await evaluateIdlePluginsStartupPerf(host)
-    const rollbackDrill = await evaluateRollbackDrill()
-    const endToEndM1ToM5 = await evaluateEndToEnd(root, host, playerModules, runtimeModule, hostState)
+    const rollbackDrill = await evaluateRollbackDrill(root, host, runtimeModule, playerModules)
+    const endToEndM1ToM5 = await evaluateEndToEnd(root, host, playerModules, runtimeModule, hostState, options)
 
     const automated = {
       architectureZeroExceptions,
@@ -1542,14 +2853,46 @@ export async function runM5Acceptance(rootDir = ROOT) {
       rollbackDrill,
       endToEndM1ToM5
     }
-    const ok = Object.values(automated).every(check => check.passed === true)
-    return {
-      schemaVersion: 1,
-      task: 'R18',
-      ok,
-      rootDir: root,
-      checks: automated,
-      ...automated,
+    const idleRegistryMicroBench = {
+      ...idlePluginsStartupPerf,
+      kind: 'rule_and_microbench',
+      metricScope: 'node-host-registry-and-session-index',
+      measuresWholeDeviceFirstFrame: false,
+      measuresPersistentNativeWorker: false,
+      disclaimer: '仅衡量 Node 侧宿主注册表与会话索引微基准（idleRegistryMicroBench），不代表整机冷启动首帧或常驻原生进程 worker 达标。'
+    }
+    const realHostCheckList = {
+      architectureZeroExceptions,
+      cargoPlatformIsolation: compatibilityMatrix.cargoIsolation,
+      compatibilityLock: compatibilityMatrix.compatibilityLock,
+      signedCatalogAndInstaller: compatibilityMatrix.signedCatalogAndInstaller,
+      newPackageArchive: compatibilityMatrix.scenarios?.newPackageNewHost,
+      allExtensionsDisabled: compatibilityMatrix.scenarios?.allExtensionsDisabled,
+      lifecycleFiftyCycles,
+      zeroLateCommits,
+      rollbackDrill,
+      endToEndM1ToM5
+    }
+    const realHostPassed = Object.values(realHostCheckList).every(check => check?.passed === true)
+    const realHostChecks = {
+      status: realHostPassed ? 'passed' : 'failed',
+      passed: realHostPassed,
+      checks: realHostCheckList
+    }
+    const ruleAndMicroBenchCheckList = {
+      compatibilityRules: compatibilityMatrix.rules,
+      idleRegistryMicroBench
+    }
+    const ruleAndMicroBenchPassed = Object.values(ruleAndMicroBenchCheckList).every(check => check?.passed === true)
+    const ruleAndMicroBenchChecks = {
+      status: ruleAndMicroBenchPassed ? 'passed' : 'failed',
+      passed: ruleAndMicroBenchPassed,
+      checks: ruleAndMicroBenchCheckList,
+      compatibilityRules: compatibilityMatrix.rules,
+      idleRegistryMicroBench
+    }
+    const pendingExternalChecks = {
+      status: 'pending',
       independentDeveloperDrill: {
         status: 'pending',
         guide: PENDING_GUIDE,
@@ -1558,7 +2901,45 @@ export async function runM5Acceptance(rootDir = ROOT) {
       realDeviceVerification: {
         status: 'pending',
         targets: [...DEVICE_TARGETS]
+      },
+      coldStartFirstFrameAndPersistentWorker: {
+        status: 'pending',
+        note: 'idleRegistryMicroBench 仅为 Node 侧宿主注册表/会话索引微基准，整机冷启动首帧与常驻原生进程 worker 仍需真机实测。'
+      },
+      officialReleaseComparison: {
+        status: 'pending',
+        package: 'licpp.music-charts@0.2.4',
+        expectedSha256: '5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff',
+        note: '需要外部官方真实签名原包在本地对照，本轮不以构造样本替代。'
+      },
+      upstreamIntegration: {
+        status: 'pending',
+        owner: 'Sunsy30',
+        prs: ['#220', '#222'],
+        note: '上游 PR 合入后联调与重新冻结锁文件。'
       }
+    }
+    pendingExternalChecks.items = [
+      {id: 'independentDeveloperReplacementDrill', status: 'pending', guide: PENDING_GUIDE, sample: SAMPLE_RELATIVE},
+      {id: 'multiPlatformRealDeviceAcceptance', status: 'pending', targets: [...DEVICE_TARGETS]},
+      {id: 'coldStartFirstFrameAndPersistentWorker', status: 'pending'},
+      {id: 'officialSignedReleaseComparison', status: 'pending', package: 'licpp.music-charts@0.2.4', expectedSha256: '5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff'},
+      {id: 'upstreamPrIntegration', status: 'pending', owner: 'Sunsy30', prs: ['#220', '#222']}
+    ]
+    const ok = Object.values(automated).every(check => check.passed === true) && realHostChecks.passed && ruleAndMicroBenchChecks.passed
+    return {
+      schemaVersion: 1,
+      task: 'R18',
+      ok,
+      rootDir: root,
+      checks: automated,
+      ...automated,
+      realHostChecks,
+      ruleAndMicroBenchChecks,
+      pendingExternalChecks,
+      idleRegistryMicroBench,
+      independentDeveloperDrill: pendingExternalChecks.independentDeveloperDrill,
+      realDeviceVerification: pendingExternalChecks.realDeviceVerification
     }
   } finally {
     delete globalThis.__m5Host
@@ -1584,6 +2965,9 @@ async function runCli() {
     for (const [name, check] of Object.entries(report.checks)) {
       console.log(`${check.passed ? 'PASS' : 'FAIL'} ${name}`)
     }
+    console.log(`realHostChecks: ${report.realHostChecks.status}`)
+    console.log(`ruleAndMicroBenchChecks: ${report.ruleAndMicroBenchChecks.status}`)
+    console.log(`pendingExternalChecks: ${report.pendingExternalChecks.status}`)
     console.log(`independentDeveloperDrill: ${report.independentDeveloperDrill.status}`)
     console.log(`realDeviceVerification: ${report.realDeviceVerification.status}`)
   }
