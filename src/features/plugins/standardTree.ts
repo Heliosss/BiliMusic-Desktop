@@ -125,7 +125,7 @@ class Transaction {
         break
       case 'text':
       case 'update': {
-        const value = kind === 'text' ? {component: 'Text' as const, props: {...row.value.props, value: change.value}} : change.value
+        const value = kind === 'text' ? (row.value.component === 'Text' ? {component: 'Text' as const, props: {...row.value.props, value: change.value}} : reject()) : change.value
         if (value.component !== row.value.component || !this.allowed(value)) reject()
         row.value = value
         this.changes.push([update, key(node), 'model', value])

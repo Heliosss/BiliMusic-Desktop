@@ -26,7 +26,11 @@ export default defineView((root, state) => {
 })
 ```
 
-清单中的 `renderer` 设为 `standard`，`uiEntry` 指向编译出的 `code/ui.js`，组件列表包含 `Button`。打包时标准页只保留对 `preact` 核心模块的引用。宿主在独立上下文提供 Preact 11.3.0，JSX 运行时、Hooks 和其他依赖随视图一起编译。网络、存储和播放请求经由业务入口及其已授权的 SDK 能力处理。
+清单中的 `renderer` 设为 `standard`，`uiEntry` 指向编译出的 `code/ui.js`，组件列表包含 `Button`。打包时标准页只保留对 `preact` 核心模块的引用。宿主在独立上下文提供 Preact 11.3.0，JSX 运行时和其他依赖随视图一起编译。
+
+当前标准页上下文只提供受限元素树、同步渲染和微任务队列。`useState` 与 `useLayoutEffect` 当前可用；`useEffect` 以及各项计时器、异步状态能力尚未交付，依赖未发布的 `standard-ui.timers` 和 `standard-ui.async-state`。这两个 feature 当前不会出现在 `host.getInfo().features` 中，视图内不要调用 `useEffect` 或依赖计时器，也不要按原型协议预留调用。网络、存储、播放请求和其他异步逻辑放到业务入口，通过已授权的 SDK 能力完成，再把结果作为页面状态更新交给视图。
+
+运行前读取 `host.getInfo()` 的 `protocols`、`components` 与 `features`。当前已交付的粗粒度 feature 是 `standard-ui.layout`、`standard-ui.display` 和 `standard-ui.icons`；组件只有列在 `components` 中且清单白名单已声明时才可用，缺少所需项时提供回退。
 
 ## 在标准页中打开子页
 

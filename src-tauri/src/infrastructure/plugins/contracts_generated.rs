@@ -15,6 +15,11 @@ pub(super) const COMPONENTS: &[&str] = &[
     "VideoPicker",
     "Menu",
     "Status",
+    "Divider",
+    "Surface",
+    "Notice",
+    "Badge",
+    "Icon",
 ];
 pub(super) const CONTENT_CONTRACTS: &[(&str, u64)] = &[
     ("bilimusic.content.browse", 1),

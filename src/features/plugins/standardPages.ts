@@ -166,6 +166,11 @@ export class StandardPage {
         return validIcon(this.owner, node.props.icon)
       case 'Menu':
         return node.props.items.every(item => validIcon(this.owner, item.icon))
+      case 'Notice':
+      case 'Badge':
+        return !node.props.icon || validIcon(this.owner, node.props.icon)
+      case 'Icon':
+        return validIcon(this.owner, node.props.icon)
       default:
         return true
     }

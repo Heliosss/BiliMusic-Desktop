@@ -1,13 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {element} from '@bilimusic/plugin-ui'
-import {Button, Stack, components} from '@bilimusic/plugin-ui/preact'
+import {Badge, Button, Divider, Icon, Notice, Stack, Surface, Text, components} from '@bilimusic/plugin-ui/preact'
+import {STANDARD_COMPONENTS} from '@bilimusic/plugin-sdk/contract'
 
 const marker = Symbol.for('bilimusic.host-component')
 
 test('named exports are the aggregate components with canonical metadata', () => {
-  assert.equal(Button, components.Button)
-  assert.equal(Stack, components.Stack)
+  for (const [name, component] of Object.entries({Badge, Button, Divider, Icon, Notice, Stack, Surface, Text})) {
+    assert.equal(component, components[name])
+  }
+  assert.deepEqual(Object.keys(components).sort(), Object.keys(STANDARD_COMPONENTS).sort())
   for (const [name, component] of Object.entries(components)) {
     assert.equal(component.displayName, name)
     assert.equal(component[marker], name)

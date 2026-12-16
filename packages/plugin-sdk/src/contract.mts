@@ -179,7 +179,7 @@ const checkViewDeclaration: Check = any(
   object({id: localId, title: text(160, 1), presentation: one('page', 'panel', 'dialog'), entry: htmlPath}, {renderer: one('webview'), skeleton: one('list', 'detail', 'grid'), icon: checkIconReference}),
   object(
     {id: localId, title: text(160, 1), presentation: one('page', 'panel', 'dialog'), renderer: one('standard'), registration: localId, uiEntry: uiPath},
-    {skeleton: one('list', 'detail', 'grid'), icon: checkIconReference, fallback: localId, components: array(one('Stack', 'Grid', 'Text', 'Button', 'Input', 'Tabs', 'Skeleton', 'Artwork', 'TrackRow', 'TrackList', 'VideoPicker', 'Menu', 'Status'), 13, 1)}
+    {skeleton: one('list', 'detail', 'grid'), icon: checkIconReference, fallback: localId, components: array(one('Stack', 'Grid', 'Text', 'Button', 'Input', 'Tabs', 'Skeleton', 'Artwork', 'TrackRow', 'TrackList', 'VideoPicker', 'Menu', 'Status', 'Divider', 'Surface', 'Notice', 'Badge', 'Icon'), 18, 1)}
   )
 )
 const checkBrowseRequest: Check = object({directory: handle}, {sort: localId, filters: array(object({key: localId, value: text(512, 1)}), 32, 0), listRevision: handle, cursor: handle, limit: integer(1, 200), orderOffset: integer(0, 9007199254740991), entries: array(handle, 32, 1)})
@@ -212,9 +212,12 @@ const checkQueueEntryEdit: Check = any(
   object({kind: one('moveEntry'), queueEntryId: handle, where: any(one('next', 'last'), integer(0, 9007199254740991))}),
   object({kind: one('removeEntries'), entryIds: array(handle, 2000, 1)})
 )
-const checkStackProps: Check = object({}, {direction: one('row', 'column'), gap: one('none', 'small', 'medium', 'large'), padding: one('none', 'small', 'medium', 'large')})
-const checkGridProps: Check = any(object({columns: integer(1, 12)}, {gap: one('none', 'small', 'medium', 'large')}), object({minColumnWidth: integer(80, 600)}, {gap: one('none', 'small', 'medium', 'large')}))
-const checkTextProps: Check = object({value: text(4096, 0)}, {tone: one('primary', 'secondary', 'accent', 'danger'), lines: integer(1, 8)})
+const checkStackProps: Check = object({}, {direction: one('row', 'column'), gap: one('none', 'small', 'medium', 'large'), padding: one('none', 'small', 'medium', 'large'), align: one('start', 'center', 'end', 'stretch'), justify: one('start', 'center', 'end', 'between'), wrap: bool, grow: bool})
+const checkGridProps: Check = any(object({columns: integer(1, 12)}, {gap: one('none', 'small', 'medium', 'large'), align: one('start', 'center', 'end', 'stretch')}), object({minColumnWidth: integer(80, 600)}, {gap: one('none', 'small', 'medium', 'large'), align: one('start', 'center', 'end', 'stretch')}))
+const checkTextProps: Check = object(
+  {value: text(4096, 0)},
+  {tone: one('primary', 'secondary', 'accent', 'danger'), lines: integer(1, 8), variant: one('body', 'caption', 'label', 'title', 'heading'), weight: one('normal', 'medium', 'semibold', 'bold'), align: one('start', 'center', 'end'), nowrap: bool, headingLevel: integer(2, 4)}
+)
 const checkButtonProps: Check = object({label: text(512, 1)}, {icon: checkIconReference, disabled: bool, tone: one('primary', 'secondary', 'accent', 'danger')})
 const checkInputProps: Check = object({label: text(512, 1), value: text(4096, 0)}, {placeholder: text(512, 1), disabled: bool, labelPosition: one('hidden', 'above')})
 const checkTabsProps: Check = object({items: array(object({id: localId, label: text(512, 1)}), 32, 1), selected: localId})
@@ -225,6 +228,11 @@ const checkTrackListProps: Check = object({snapshot: handle}, {ranked: bool})
 const checkVideoPickerProps: Check = object({snapshot: handle, sourceEntryId: handle})
 const checkMenuProps: Check = object({label: text(512, 1), items: array(object({id: localId, label: text(512, 1)}, {icon: checkIconReference, disabled: bool}), 32, 1)})
 const checkStatusProps: Check = object({state: one('loading', 'empty', 'error', 'stale', 'ready')}, {message: text(512, 1)})
+const checkDividerProps: Check = object({}, {orientation: one('horizontal', 'vertical')})
+const checkSurfaceProps: Check = object({}, {variant: one('plain', 'card', 'group', 'featured', 'inset', 'accent'), padding: one('none', 'small', 'medium', 'large')})
+const checkNoticeProps: Check = object({tone: one('info', 'success', 'warning', 'error')}, {title: text(512, 1), message: text(512, 1), icon: checkIconReference})
+const checkBadgeProps: Check = object({label: text(512, 1)}, {tone: one('neutral', 'accent', 'success', 'warning', 'danger', 'info'), icon: checkIconReference, variant: one('soft', 'outline', 'solid')})
+const checkIconProps: Check = object({icon: checkIconReference}, {label: text(160, 1), size: one('small', 'medium', 'large'), tone: one('primary', 'secondary', 'accent', 'danger')})
 const checkStandardNode: Check = any(
   object({component: one('Stack'), props: checkStackProps}),
   object({component: one('Grid'), props: checkGridProps}),
@@ -238,7 +246,12 @@ const checkStandardNode: Check = any(
   object({component: one('TrackList'), props: checkTrackListProps}),
   object({component: one('VideoPicker'), props: checkVideoPickerProps}),
   object({component: one('Menu'), props: checkMenuProps}),
-  object({component: one('Status'), props: checkStatusProps})
+  object({component: one('Status'), props: checkStatusProps}),
+  object({component: one('Divider'), props: checkDividerProps}),
+  object({component: one('Surface'), props: checkSurfaceProps}),
+  object({component: one('Notice'), props: checkNoticeProps}),
+  object({component: one('Badge'), props: checkBadgeProps}),
+  object({component: one('Icon'), props: checkIconProps})
 )
 const checkStandardChange: Check = any(
   object({kind: one('create'), node: integer(1, 2147483647), value: checkStandardNode}),
@@ -281,14 +294,20 @@ const protocolChecks: Record<keyof ProtocolPayloads, Check> = {
   VideoPickerProps: checkVideoPickerProps,
   MenuProps: checkMenuProps,
   StatusProps: checkStatusProps,
+  DividerProps: checkDividerProps,
+  SurfaceProps: checkSurfaceProps,
+  NoticeProps: checkNoticeProps,
+  BadgeProps: checkBadgeProps,
+  IconProps: checkIconProps,
   StandardNode: checkStandardNode,
   StandardChange: checkStandardChange,
   StandardBatch: checkStandardBatch,
   StandardReply: checkStandardReply
 }
 export const PROTOCOL_MIN_APP = '0.6.0'
-export const PROTOCOL_VERSIONS = Object.freeze({'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'standard-navigation': 1, 'player.queue-entries': 1} as const)
+export const PROTOCOL_VERSIONS = Object.freeze({'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 2, 'standard-navigation': 1, 'player.queue-entries': 1} as const)
 export const PROTOCOL_LIMITS = Object.freeze({'pageEntries': 200, 'batchBytes': 65536, 'unacknowledged': 4, 'nodes': 4096, 'depth': 32, 'icons': 64, 'navigationDepth': 8, 'navigationBytes': 131072} as const)
+export const STANDARD_UI_FEATURES = Object.freeze(['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons'] as const)
 export const STANDARD_COMPONENTS = Object.freeze({
   'Stack': {'events': [], 'children': true},
   'Grid': {'events': [], 'children': true},
@@ -302,7 +321,12 @@ export const STANDARD_COMPONENTS = Object.freeze({
   'TrackList': {'events': ['range', 'press', 'menu', 'selectVideo'], 'children': false, 'capability': 'bilimusic.content.browse'},
   'VideoPicker': {'events': ['select', 'cancel'], 'children': false, 'capability': 'catalog.search'},
   'Menu': {'events': ['select'], 'children': false},
-  'Status': {'events': ['retry', 'refresh'], 'children': false}
+  'Status': {'events': ['retry', 'refresh'], 'children': false},
+  'Divider': {'events': [], 'children': false},
+  'Surface': {'events': [], 'children': true},
+  'Notice': {'events': [], 'children': true},
+  'Badge': {'events': [], 'children': false},
+  'Icon': {'events': [], 'children': false}
 } as const)
 // </generated-contracts>
 

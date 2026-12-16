@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises'
 import {format} from 'oxfmt'
-import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources} from './contracts.mjs'
+import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources, standardUiFeatures} from './contracts.mjs'
 
 const check = process.argv.includes('--check')
 const config = JSON.parse(await readFile('.oxfmtrc.json', 'utf8'))
@@ -58,6 +58,7 @@ checks.push('const protocolChecks: Record<keyof ProtocolPayloads, Check> = {' + 
 checks.push('export const PROTOCOL_MIN_APP = ' + json(minimumApp))
 checks.push('export const PROTOCOL_VERSIONS = Object.freeze(' + json(protocols) + ' as const)')
 checks.push('export const PROTOCOL_LIMITS = Object.freeze(' + json(limits) + ' as const)')
+checks.push('export const STANDARD_UI_FEATURES = Object.freeze(' + json(standardUiFeatures) + ' as const)')
 checks.push('export const STANDARD_COMPONENTS = Object.freeze(' + json(metadata) + ' as const)')
 
 async function save(file, source) {
@@ -127,7 +128,7 @@ const rust = [
 ]
 await save('src-tauri/src/infrastructure/plugins/contracts_generated.rs', rust.join('\n'))
 // One case per line keeps the diff local when a manifest changes.
-const fixtures = {minimumApp, protocols, limits, components: metadata, examples, resources}
+const fixtures = {minimumApp, protocols, limits, components: metadata, features: standardUiFeatures, examples, resources}
 const cases = manifestCases.map(value => '    ' + json(value)).join(',\n')
 const fixtureText = JSON.stringify(fixtures, null, 2).slice(0, -2) + ',\n  "manifestCases": [\n' + cases + '\n  ]\n}\n'
 await save('tests/fixtures/ui-plugin/protocols.json', fixtureText)
@@ -145,6 +146,10 @@ const docs = [
   '| 组件 | 属性 | 事件 | 子节点 | 依赖 |',
   '| --- | --- | --- | --- | --- |',
   ...Object.entries(components).map(([name, {props, events, children, capability}]) => '| ' + [name, propsTable(props), events.join(', ') || '—', children ? '允许' : '无', capability || '—'].join(' | ') + ' |'),
+  '',
+  '## 已交付功能标识',
+  '',
+  ...standardUiFeatures.map(value => '- `' + value + '`'),
   '',
   '## 传输上限',
   '',

@@ -7,15 +7,15 @@
 | --- | --- |
 | bilimusic.content.browse | 1 |
 | bilimusic.content.resolve | 1 |
-| standard-ui | 1 |
+| standard-ui | 2 |
 | standard-navigation | 1 |
 | player.queue-entries | 1 |
 
 | 组件 | 属性 | 事件 | 子节点 | 依赖 |
 | --- | --- | --- | --- | --- |
-| Stack | (direction?, gap?, padding?) | — | 允许 | — |
-| Grid | (columns, gap?) 或 (minColumnWidth, gap?) | — | 允许 | — |
-| Text | (value, tone?, lines?) | — | 无 | — |
+| Stack | (direction?, gap?, padding?, align?, justify?, wrap?, grow?) | — | 允许 | — |
+| Grid | (columns, gap?, align?) 或 (minColumnWidth, gap?, align?) | — | 允许 | — |
+| Text | (value, tone?, lines?, variant?, weight?, align?, nowrap?, headingLevel?) | — | 无 | — |
 | Button | (label, icon?, disabled?, tone?) | press | 无 | — |
 | Input | (label, value, placeholder?, disabled?, labelPosition?) | input, submit | 无 | — |
 | Tabs | (items, selected) | change | 无 | — |
@@ -26,6 +26,17 @@
 | VideoPicker | (snapshot, sourceEntryId) | select, cancel | 无 | catalog.search |
 | Menu | (label, items) | select | 无 | — |
 | Status | (state, message?) | retry, refresh | 无 | — |
+| Divider | (orientation?) | — | 无 | — |
+| Surface | (variant?, padding?) | — | 允许 | — |
+| Notice | (tone, title?, message?, icon?) | — | 允许 | — |
+| Badge | (label, tone?, icon?, variant?) | — | 无 | — |
+| Icon | (icon, label?, size?, tone?) | — | 无 | — |
+
+## 已交付功能标识
+
+- `standard-ui.layout`
+- `standard-ui.display`
+- `standard-ui.icons`
 
 ## 传输上限
 
@@ -43,7 +54,7 @@
 ```ts
 export type IconReference = {kind:"host" | "plugin",id:string}
 export type IconDeclaration = {id:string,entry:string,name:string}
-export type ViewDeclaration = {id:string,title:string,presentation:"page" | "panel" | "dialog",entry:string,renderer?:"webview",skeleton?:"list" | "detail" | "grid",icon?:IconReference} | {id:string,title:string,presentation:"page" | "panel" | "dialog",renderer:"standard",registration:string,uiEntry:string,skeleton?:"list" | "detail" | "grid",icon?:IconReference,fallback?:string,components?:Array<"Stack" | "Grid" | "Text" | "Button" | "Input" | "Tabs" | "Skeleton" | "Artwork" | "TrackRow" | "TrackList" | "VideoPicker" | "Menu" | "Status">}
+export type ViewDeclaration = {id:string,title:string,presentation:"page" | "panel" | "dialog",entry:string,renderer?:"webview",skeleton?:"list" | "detail" | "grid",icon?:IconReference} | {id:string,title:string,presentation:"page" | "panel" | "dialog",renderer:"standard",registration:string,uiEntry:string,skeleton?:"list" | "detail" | "grid",icon?:IconReference,fallback?:string,components?:Array<"Stack" | "Grid" | "Text" | "Button" | "Input" | "Tabs" | "Skeleton" | "Artwork" | "TrackRow" | "TrackList" | "VideoPicker" | "Menu" | "Status" | "Divider" | "Surface" | "Notice" | "Badge" | "Icon">}
 export type BrowseRequest = {directory:string,sort?:string,filters?:Array<{key:string,value:string}>,listRevision?:string,cursor?:string,limit?:number,orderOffset?:number,entries?:Array<string>}
 export type ContentPlayback = {kind:"source",source:{provider:"bilibili",videoId:string,partId?:string,part?:number}} | {kind:"track",track:string} | {kind:"resolve",resolver:string} | {kind:"match",title:string,artists:Array<string>,durationMs?:number,album?:string}
 export type ContentEntry = {sourceEntryId:string,title:string,artists?:Array<string>,album?:string,artwork?:string,durationMs?:number,subtitle?:string,rank?:number,artistCredit?:string,artworkUrls?:Array<string>,playback?:ContentPlayback,directory?:string}
@@ -56,9 +67,9 @@ export type QueuePosition = {queueId:string,revision:string,current?:string}
 export type QueueEntry = {queueEntryId:string,sourceEntryId:string,title:string,bindingVersion:number,status:"pending" | "resolving" | "unavailable",artists?:Array<string>,album?:string,artwork?:string,durationMs?:number,subtitle?:string} | {queueEntryId:string,sourceEntryId:string,title:string,bindingVersion:number,status:"ready",track:string,artists?:Array<string>,album?:string,artwork?:string,durationMs?:number,subtitle?:string}
 export type QueueEntries = {queueId:string,revision:string,items:Array<QueueEntry>,current?:string,next?:string}
 export type QueueEntryEdit = {kind:"addList",snapshot:string,where:"next" | "last" | number} | {kind:"moveEntry",queueEntryId:string,where:"next" | "last" | number} | {kind:"removeEntries",entryIds:Array<string>}
-export type StackProps = {direction?:"row" | "column",gap?:"none" | "small" | "medium" | "large",padding?:"none" | "small" | "medium" | "large"}
-export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large"} | {minColumnWidth:number,gap?:"none" | "small" | "medium" | "large"}
-export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number}
+export type StackProps = {direction?:"row" | "column",gap?:"none" | "small" | "medium" | "large",padding?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch",justify?:"start" | "center" | "end" | "between",wrap?:boolean,grow?:boolean}
+export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch"} | {minColumnWidth:number,gap?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch"}
+export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number,variant?:"body" | "caption" | "label" | "title" | "heading",weight?:"normal" | "medium" | "semibold" | "bold",align?:"start" | "center" | "end",nowrap?:boolean,headingLevel?:number}
 export type ButtonProps = {label:string,icon?:IconReference,disabled?:boolean,tone?:"primary" | "secondary" | "accent" | "danger"}
 export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean,labelPosition?:"hidden" | "above"}
 export type TabsProps = {items:Array<{id:string,label:string}>,selected:string}
@@ -69,7 +80,12 @@ export type TrackListProps = {snapshot:string,ranked?:boolean}
 export type VideoPickerProps = {snapshot:string,sourceEntryId:string}
 export type MenuProps = {label:string,items:Array<{id:string,label:string,icon?:IconReference,disabled?:boolean}>}
 export type StatusProps = {state:"loading" | "empty" | "error" | "stale" | "ready",message?:string}
-export type StandardNode = {component:"Stack",props:StackProps} | {component:"Grid",props:GridProps} | {component:"Text",props:TextProps} | {component:"Button",props:ButtonProps} | {component:"Input",props:InputProps} | {component:"Tabs",props:TabsProps} | {component:"Skeleton",props:SkeletonProps} | {component:"Artwork",props:ArtworkProps} | {component:"TrackRow",props:TrackRowProps} | {component:"TrackList",props:TrackListProps} | {component:"VideoPicker",props:VideoPickerProps} | {component:"Menu",props:MenuProps} | {component:"Status",props:StatusProps}
+export type DividerProps = {orientation?:"horizontal" | "vertical"}
+export type SurfaceProps = {variant?:"plain" | "card" | "group" | "featured" | "inset" | "accent",padding?:"none" | "small" | "medium" | "large"}
+export type NoticeProps = {tone:"info" | "success" | "warning" | "error",title?:string,message?:string,icon?:IconReference}
+export type BadgeProps = {label:string,tone?:"neutral" | "accent" | "success" | "warning" | "danger" | "info",icon?:IconReference,variant?:"soft" | "outline" | "solid"}
+export type IconProps = {icon:IconReference,label?:string,size?:"small" | "medium" | "large",tone?:"primary" | "secondary" | "accent" | "danger"}
+export type StandardNode = {component:"Stack",props:StackProps} | {component:"Grid",props:GridProps} | {component:"Text",props:TextProps} | {component:"Button",props:ButtonProps} | {component:"Input",props:InputProps} | {component:"Tabs",props:TabsProps} | {component:"Skeleton",props:SkeletonProps} | {component:"Artwork",props:ArtworkProps} | {component:"TrackRow",props:TrackRowProps} | {component:"TrackList",props:TrackListProps} | {component:"VideoPicker",props:VideoPickerProps} | {component:"Menu",props:MenuProps} | {component:"Status",props:StatusProps} | {component:"Divider",props:DividerProps} | {component:"Surface",props:SurfaceProps} | {component:"Notice",props:NoticeProps} | {component:"Badge",props:BadgeProps} | {component:"Icon",props:IconProps}
 export type StandardChange = {kind:"create",node:number,value:StandardNode} | {kind:"insert",parent:number,node:number,index:number} | {kind:"move",parent:number,node:number,index:number} | {kind:"remove",node:number} | {kind:"text",node:number,value:string} | {kind:"update",node:number,value:StandardNode} | {kind:"listen",node:number,event:string,action:string} | {kind:"unlisten",node:number,event:string}
 export type StandardBatch = {page:string,sequence:number,revision:string,baseRevision:string,changes:Array<StandardChange>}
 export type StandardReply = {kind:"ack",page:string,sequence:number,revision:string} | {kind:"resync",page:string,sequence:number,revision:string}

@@ -19,7 +19,7 @@ export type ViewDeclaration =
       skeleton?: 'list' | 'detail' | 'grid'
       icon?: IconReference
       fallback?: string
-      components?: Array<'Stack' | 'Grid' | 'Text' | 'Button' | 'Input' | 'Tabs' | 'Skeleton' | 'Artwork' | 'TrackRow' | 'TrackList' | 'VideoPicker' | 'Menu' | 'Status'>
+      components?: Array<'Stack' | 'Grid' | 'Text' | 'Button' | 'Input' | 'Tabs' | 'Skeleton' | 'Artwork' | 'TrackRow' | 'TrackList' | 'VideoPicker' | 'Menu' | 'Status' | 'Divider' | 'Surface' | 'Notice' | 'Badge' | 'Icon'>
     }
 export type BrowseRequest = {directory: string; sort?: string; filters?: Array<{key: string; value: string}>; listRevision?: string; cursor?: string; limit?: number; orderOffset?: number; entries?: Array<string>}
 export type ContentPlayback = {kind: 'source'; source: {provider: 'bilibili'; videoId: string; partId?: string; part?: number}} | {kind: 'track'; track: string} | {kind: 'resolve'; resolver: string} | {kind: 'match'; title: string; artists: Array<string>; durationMs?: number; album?: string}
@@ -35,9 +35,9 @@ export type QueueEntry =
   | {queueEntryId: string; sourceEntryId: string; title: string; bindingVersion: number; status: 'ready'; track: string; artists?: Array<string>; album?: string; artwork?: string; durationMs?: number; subtitle?: string}
 export type QueueEntries = {queueId: string; revision: string; items: Array<QueueEntry>; current?: string; next?: string}
 export type QueueEntryEdit = {kind: 'addList'; snapshot: string; where: 'next' | 'last' | number} | {kind: 'moveEntry'; queueEntryId: string; where: 'next' | 'last' | number} | {kind: 'removeEntries'; entryIds: Array<string>}
-export type StackProps = {direction?: 'row' | 'column'; gap?: 'none' | 'small' | 'medium' | 'large'; padding?: 'none' | 'small' | 'medium' | 'large'}
-export type GridProps = {columns: number; gap?: 'none' | 'small' | 'medium' | 'large'} | {minColumnWidth: number; gap?: 'none' | 'small' | 'medium' | 'large'}
-export type TextProps = {value: string; tone?: 'primary' | 'secondary' | 'accent' | 'danger'; lines?: number}
+export type StackProps = {direction?: 'row' | 'column'; gap?: 'none' | 'small' | 'medium' | 'large'; padding?: 'none' | 'small' | 'medium' | 'large'; align?: 'start' | 'center' | 'end' | 'stretch'; justify?: 'start' | 'center' | 'end' | 'between'; wrap?: boolean; grow?: boolean}
+export type GridProps = {columns: number; gap?: 'none' | 'small' | 'medium' | 'large'; align?: 'start' | 'center' | 'end' | 'stretch'} | {minColumnWidth: number; gap?: 'none' | 'small' | 'medium' | 'large'; align?: 'start' | 'center' | 'end' | 'stretch'}
+export type TextProps = {value: string; tone?: 'primary' | 'secondary' | 'accent' | 'danger'; lines?: number; variant?: 'body' | 'caption' | 'label' | 'title' | 'heading'; weight?: 'normal' | 'medium' | 'semibold' | 'bold'; align?: 'start' | 'center' | 'end'; nowrap?: boolean; headingLevel?: number}
 export type ButtonProps = {label: string; icon?: IconReference; disabled?: boolean; tone?: 'primary' | 'secondary' | 'accent' | 'danger'}
 export type InputProps = {label: string; value: string; placeholder?: string; disabled?: boolean; labelPosition?: 'hidden' | 'above'}
 export type TabsProps = {items: Array<{id: string; label: string}>; selected: string}
@@ -48,6 +48,11 @@ export type TrackListProps = {snapshot: string; ranked?: boolean}
 export type VideoPickerProps = {snapshot: string; sourceEntryId: string}
 export type MenuProps = {label: string; items: Array<{id: string; label: string; icon?: IconReference; disabled?: boolean}>}
 export type StatusProps = {state: 'loading' | 'empty' | 'error' | 'stale' | 'ready'; message?: string}
+export type DividerProps = {orientation?: 'horizontal' | 'vertical'}
+export type SurfaceProps = {variant?: 'plain' | 'card' | 'group' | 'featured' | 'inset' | 'accent'; padding?: 'none' | 'small' | 'medium' | 'large'}
+export type NoticeProps = {tone: 'info' | 'success' | 'warning' | 'error'; title?: string; message?: string; icon?: IconReference}
+export type BadgeProps = {label: string; tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info'; icon?: IconReference; variant?: 'soft' | 'outline' | 'solid'}
+export type IconProps = {icon: IconReference; label?: string; size?: 'small' | 'medium' | 'large'; tone?: 'primary' | 'secondary' | 'accent' | 'danger'}
 export type StandardNode =
   | {component: 'Stack'; props: StackProps}
   | {component: 'Grid'; props: GridProps}
@@ -62,6 +67,11 @@ export type StandardNode =
   | {component: 'VideoPicker'; props: VideoPickerProps}
   | {component: 'Menu'; props: MenuProps}
   | {component: 'Status'; props: StatusProps}
+  | {component: 'Divider'; props: DividerProps}
+  | {component: 'Surface'; props: SurfaceProps}
+  | {component: 'Notice'; props: NoticeProps}
+  | {component: 'Badge'; props: BadgeProps}
+  | {component: 'Icon'; props: IconProps}
 export type StandardChange =
   | {kind: 'create'; node: number; value: StandardNode}
   | {kind: 'insert'; parent: number; node: number; index: number}
@@ -102,6 +112,11 @@ export type ProtocolPayloads = {
   VideoPickerProps: VideoPickerProps
   MenuProps: MenuProps
   StatusProps: StatusProps
+  DividerProps: DividerProps
+  SurfaceProps: SurfaceProps
+  NoticeProps: NoticeProps
+  BadgeProps: BadgeProps
+  IconProps: IconProps
   StandardNode: StandardNode
   StandardChange: StandardChange
   StandardBatch: StandardBatch

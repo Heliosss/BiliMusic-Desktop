@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, PROTOCOL_LIMITS, PROTOCOL_VERSIONS} from '../packages/plugin-sdk/contract.mjs'
+import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
 import {buildPluginArchive, readPluginArchive} from '../packages/plugin-tools/dist/archive.js'
 
-const {protocols, limits, examples, manifestCases, resources} = JSON.parse(await readFile(new URL('./fixtures/ui-plugin/protocols.json', import.meta.url), 'utf8'))
+const {protocols, limits, features, examples, manifestCases, resources} = JSON.parse(await readFile(new URL('./fixtures/ui-plugin/protocols.json', import.meta.url), 'utf8'))
 const invalid = {code: 'invalid_argument'}
 test('generated request, result and UI fixtures reject undeclared fields', () => {
   assert.deepEqual(PROTOCOL_VERSIONS, protocols)
@@ -14,6 +14,116 @@ test('generated request, result and UI fixtures reject undeclared fields', () =>
     assert.throws(() => validateProtocolPayload(kind, {...value, unknown: true}), invalid)
   }
 })
+test('standard UI v2 advertises only the delivered primitives and feature tokens', () => {
+  assert.equal(protocols['standard-ui'], 2)
+  assert.deepEqual(features, [...STANDARD_UI_FEATURES])
+  assert.deepEqual([...STANDARD_UI_FEATURES], ['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons'])
+  assert.ok(features.every(token => token.startsWith('standard-ui.')))
+  for (const absent of ['standard-ui.timers', 'standard-ui.async-state']) {
+    assert.equal(features.includes(absent), false)
+  }
+  for (const name of ['Stack', 'Grid', 'Text', 'Divider', 'Surface', 'Notice', 'Badge', 'Icon']) {
+    assert.equal(Object.hasOwn(STANDARD_COMPONENTS, name), true)
+  }
+  for (const name of ['Card', 'Sheet', 'Image', 'ListItem', 'MediaTile', 'Dialog']) {
+    assert.equal(Object.hasOwn(STANDARD_COMPONENTS, name), false)
+  }
+  assert.equal(STANDARD_COMPONENTS.Surface.children, true)
+  assert.equal(STANDARD_COMPONENTS.Notice.children, true)
+  assert.equal(STANDARD_COMPONENTS.Divider.children, false)
+  assert.equal(STANDARD_COMPONENTS.Badge.children, false)
+  assert.equal(STANDARD_COMPONENTS.Icon.children, false)
+})
+
+test('standard UI layout, display and icon primitives validate their typed props', () => {
+  const node = (component, props) => validateProtocolPayload('StandardNode', {component, props})
+  for (const [component, props] of [
+    ['Stack', {}],
+    ['Stack', {direction: 'row', gap: 'large', padding: 'small', align: 'stretch', justify: 'between', wrap: true, grow: false}],
+    ['Grid', {columns: 3, gap: 'small', align: 'center'}],
+    ['Grid', {minColumnWidth: 180, gap: 'none', align: 'end'}],
+    ['Text', {value: ''}],
+    ['Text', {value: '正文', tone: 'secondary', lines: 8, variant: 'caption', weight: 'semibold', align: 'center', nowrap: true, headingLevel: 2}],
+    ['Text', {value: '标题', variant: 'heading', weight: 'bold', headingLevel: 4}],
+    ['Divider', {}],
+    ['Divider', {orientation: 'vertical'}],
+    ['Surface', {}],
+    ['Surface', {variant: 'plain'}],
+    ['Surface', {variant: 'card', padding: 'large'}],
+    ['Surface', {variant: 'group', padding: 'none'}],
+    ['Surface', {variant: 'featured', padding: 'medium'}],
+    ['Surface', {variant: 'inset'}],
+    ['Surface', {variant: 'accent', padding: 'small'}],
+    ['Notice', {tone: 'info'}],
+    ['Notice', {tone: 'success', title: '完成', message: '已同步'}],
+    ['Notice', {tone: 'warning', icon: {kind: 'host', id: 'triangle-alert'}}],
+    ['Notice', {tone: 'error', icon: {kind: 'plugin', id: 'mark'}}],
+    ['Badge', {label: '默认'}],
+    ['Badge', {label: '精选', tone: 'neutral', variant: 'outline'}],
+    ['Badge', {label: '成功', tone: 'success', icon: {kind: 'host', id: 'circle-check'}, variant: 'solid'}],
+    ['Badge', {label: '提示', tone: 'accent', variant: 'soft'}],
+    ['Badge', {label: '信息', tone: 'info'}],
+    ['Badge', {label: '警告', tone: 'warning'}],
+    ['Badge', {label: '危险', tone: 'danger'}],
+    ['Icon', {icon: {kind: 'host', id: 'play'}}],
+    ['Icon', {icon: {kind: 'plugin', id: 'mark'}, label: '收藏', size: 'small', tone: 'secondary'}],
+    ['Icon', {icon: {kind: 'host', id: 'info'}, label: '说明', size: 'medium', tone: 'primary'}],
+    ['Icon', {icon: {kind: 'host', id: 'triangle-alert'}, label: '警告', size: 'large', tone: 'danger'}],
+    ['Icon', {icon: {kind: 'host', id: 'circle-check'}, tone: 'accent'}]
+  ]) {
+    node(component, props)
+  }
+
+  const rejectNode = (component, props) => assert.throws(() => node(component, props), invalid)
+  rejectNode('Stack', {align: 'middle'})
+  rejectNode('Stack', {justify: 'around'})
+  rejectNode('Stack', {wrap: 'yes'})
+  rejectNode('Stack', {grow: 1})
+  rejectNode('Stack', {gap: 'huge'})
+  rejectNode('Stack', {padding: 'compact'})
+  rejectNode('Stack', {direction: 'row', unknown: true})
+  rejectNode('Grid', {columns: 0})
+  rejectNode('Grid', {columns: 13})
+  rejectNode('Grid', {columns: 3, align: 'top'})
+  rejectNode('Grid', {minColumnWidth: 79})
+  rejectNode('Grid', {minColumnWidth: 601})
+  rejectNode('Grid', {minColumnWidth: 180, align: 'middle'})
+  rejectNode('Text', {value: 'x', tone: 'muted'})
+  rejectNode('Text', {value: 'x', lines: 0})
+  rejectNode('Text', {value: 'x', lines: 9})
+  rejectNode('Text', {value: 'x', variant: 'display'})
+  rejectNode('Text', {value: 'x', weight: 'heavy'})
+  rejectNode('Text', {value: 'x', align: 'justify'})
+  rejectNode('Text', {value: 'x', nowrap: 'true'})
+  rejectNode('Text', {value: 'x', headingLevel: 1})
+  rejectNode('Text', {value: 'x', headingLevel: 5})
+  rejectNode('Text', {value: 'x', unknown: true})
+  rejectNode('Divider', {orientation: 'diagonal'})
+  rejectNode('Divider', {unknown: true})
+  rejectNode('Surface', {variant: 'glass'})
+  rejectNode('Surface', {padding: 'huge'})
+  rejectNode('Surface', {variant: 'card', unknown: true})
+  rejectNode('Notice', {})
+  rejectNode('Notice', {tone: 'neutral'})
+  rejectNode('Notice', {tone: 'info', title: ''})
+  rejectNode('Notice', {tone: 'info', message: ''})
+  rejectNode('Notice', {tone: 'info', icon: {kind: 'plugin'}})
+  rejectNode('Notice', {tone: 'info', icon: {kind: 'other', id: 'x'}})
+  rejectNode('Notice', {tone: 'info', unknown: true})
+  rejectNode('Badge', {})
+  rejectNode('Badge', {label: ''})
+  rejectNode('Badge', {label: '新', tone: 'brand'})
+  rejectNode('Badge', {label: '新', variant: 'ghost'})
+  rejectNode('Badge', {label: '新', icon: {kind: 'host'}})
+  rejectNode('Badge', {label: '新', unknown: true})
+  rejectNode('Icon', {})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, label: ''})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, label: '标'.repeat(161)})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, size: 'xlarge'})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, tone: 'neutral'})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, unknown: true})
+})
+
 test('only host controlled sources, component properties and events cross the bridge', () => {
   const reject = (type, value) => assert.throws(() => validateProtocolPayload(type, value), invalid)
   reject('ResolveResult', {kind: 'source', source: {provider: 'bilibili', url: 'https://example.test/track'}})

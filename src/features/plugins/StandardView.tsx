@@ -9,8 +9,18 @@ import {isDetailHeader, useStandardPages, type StandardPage} from './standardPag
 import {ContentList} from './ContentList'
 import css from './standard.module.css'
 
-function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: string; lines?: number}>) {
-  const textRef = useRef<HTMLSpanElement>(null)
+type TextModel = {
+  value: string
+  tone?: string
+  lines?: number
+  variant?: 'body' | 'caption' | 'label' | 'title' | 'heading'
+  weight?: 'normal' | 'medium' | 'semibold' | 'bold'
+  align?: 'start' | 'center' | 'end'
+  nowrap?: boolean
+  headingLevel?: number
+}
+function ExpandableText({value, tone, lines, variant, weight, align, nowrap, headingLevel, focus}: Readonly<TextModel & {focus?: string}>) {
+  const textRef = useRef<HTMLElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [overflow, setOverflow] = useState(false)
   const [prevValue, setPrevValue] = useState(value)
@@ -18,7 +28,7 @@ function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: st
     setPrevValue(value)
     setExpanded(false)
   }
-  const collapsible = typeof lines === 'number' && lines >= 2
+  const collapsible = !nowrap && typeof lines === 'number' && lines >= 2
   useLayoutEffect(() => {
     const node = textRef.current
     if (!collapsible || !node) {
@@ -35,25 +45,68 @@ function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: st
     observer.observe(node)
     return () => observer.disconnect()
   }, [collapsible, expanded, lines, value])
+  const attributes = {
+    className: css.text,
+    'data-tone': tone,
+    'data-variant': variant,
+    'data-weight': weight,
+    'data-align': align,
+    'data-nowrap': nowrap || undefined,
+    'data-heading-level': headingLevel
+  }
+  const style = {'--standard-lines': collapsible && expanded ? 'unset' : lines} as CSSProperties
   if (!collapsible) {
-    return (
-      <span className={css.text} data-tone={tone} style={{'--standard-lines': lines} as CSSProperties}>
+    return headingLevel === 2 ? (
+      <h2 {...attributes} style={style}>
+        {value}
+      </h2>
+    ) : headingLevel === 3 ? (
+      <h3 {...attributes} style={style}>
+        {value}
+      </h3>
+    ) : headingLevel === 4 ? (
+      <h4 {...attributes} style={style}>
+        {value}
+      </h4>
+    ) : (
+      <span {...attributes} style={style}>
         {value}
       </span>
     )
   }
-  return (
-    <span className={css.expandable}>
-      <span ref={textRef} className={css.text} data-tone={tone} data-expanded={expanded || undefined} style={{'--standard-lines': expanded ? 'unset' : lines} as CSSProperties}>
+  const shared = {...attributes, 'data-expanded': expanded || undefined, style}
+  const ref = (node: HTMLElement | null) => {
+    textRef.current = node
+  }
+  const text =
+    headingLevel === 2 ? (
+      <h2 ref={ref} {...shared}>
+        {value}
+      </h2>
+    ) : headingLevel === 3 ? (
+      <h3 ref={ref} {...shared}>
+        {value}
+      </h3>
+    ) : headingLevel === 4 ? (
+      <h4 ref={ref} {...shared}>
+        {value}
+      </h4>
+    ) : (
+      <span ref={ref} {...shared}>
         {value}
       </span>
+    )
+  const body = (
+    <>
+      {text}
       {(overflow || expanded) && (
-        <button type="button" className={css.expandToggle} aria-expanded={expanded} onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(current => !current)}>
+        <button type="button" className={css.expandToggle} data-focus={focus ? focus + '-expand' : undefined} aria-expanded={expanded} onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(current => !current)}>
           {expanded ? '收起' : '展开'}
         </button>
       )}
-    </span>
+    </>
   )
+  return headingLevel ? <div className={css.expandable}>{body}</div> : <span className={css.expandable}>{body}</span>
 }
 
 function StandardInput({page, id, focus, props}: Readonly<{page: StandardPage; id: number; focus: string; props: {label: string; value: string; placeholder?: string; disabled?: boolean; labelPosition?: 'hidden' | 'above'}}>) {
@@ -98,6 +151,12 @@ function StandardInput({page, id, focus, props}: Readonly<{page: StandardPage; i
   )
 }
 
+const noticeIcons: Readonly<Record<'info' | 'success' | 'warning' | 'error', {kind: 'host'; id: string}>> = {
+  info: {kind: 'host', id: 'info'},
+  success: {kind: 'host', id: 'circle-check'},
+  warning: {kind: 'host', id: 'triangle-alert'},
+  error: {kind: 'host', id: 'circle-alert'}
+}
 type Target = {page: StandardPage; id: number}
 function Frame({page, id}: Readonly<Target>) {
   const tree = page.runtime.tree
@@ -112,7 +171,16 @@ function Frame({page, id}: Readonly<Target>) {
   switch (value.component) {
     case 'Stack':
       return (
-        <div className={css.stack} data-direction={value.props.direction} data-gap={value.props.gap} data-padding={value.props.padding}>
+        <div
+          className={css.stack}
+          data-direction={value.props.direction}
+          data-gap={value.props.gap}
+          data-padding={value.props.padding}
+          data-align={value.props.align}
+          data-justify={value.props.justify}
+          data-wrap={value.props.wrap === undefined ? undefined : value.props.wrap ? 'wrap' : 'nowrap'}
+          data-grow={value.props.grow || undefined}
+        >
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
@@ -122,7 +190,7 @@ function Frame({page, id}: Readonly<Target>) {
       const min = 'minColumnWidth' in value.props ? value.props.minColumnWidth : undefined
       const columns = 'columns' in value.props ? value.props.columns : undefined
       return (
-        <div className={css.grid} data-gap={value.props.gap} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
+        <div className={css.grid} data-gap={value.props.gap} data-align={value.props.align} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
@@ -130,7 +198,63 @@ function Frame({page, id}: Readonly<Target>) {
       )
     }
     case 'Text':
-      return <ExpandableText value={value.props.value} tone={value.props.tone} lines={value.props.lines} />
+      return <ExpandableText {...value.props} focus={focus} />
+    case 'Divider': {
+      const orientation = value.props.orientation ?? 'horizontal'
+      return <div role="separator" aria-orientation={orientation} className={css.divider} data-orientation={orientation} />
+    }
+    case 'Surface': {
+      const variant = value.props.variant ?? 'plain'
+      const padded = variant !== 'plain'
+      const material = variant === 'card' || variant === 'group' || variant === 'featured'
+      return (
+        <div className={css.surface} data-variant={variant} data-padding={value.props.padding ?? (padded ? 'medium' : undefined)} data-material-role={material ? 'surface' : undefined} data-surface={material ? variant : undefined}>
+          {row.children.map(node => (
+            <NodeView key={node} page={page} id={node} />
+          ))}
+        </div>
+      )
+    }
+    case 'Notice': {
+      const icon = value.props.icon ?? noticeIcons[value.props.tone]
+      return (
+        <div className={css.notice} data-tone={value.props.tone} role={value.props.tone === 'error' ? 'alert' : 'note'}>
+          <span className={css.noticeIcon} aria-hidden="true">
+            <ResourceIcon owner={page.owner} icon={icon} size={18} />
+          </span>
+          <div className={css.noticeBody}>
+            {value.props.title && <strong className={css.noticeTitle}>{value.props.title}</strong>}
+            {value.props.message && <p className={css.noticeMessage}>{value.props.message}</p>}
+            {row.children.length > 0 && (
+              <div className={css.noticeContent}>
+                {row.children.map(node => (
+                  <NodeView key={node} page={page} id={node} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
+    case 'Badge':
+      return (
+        <span className={css.badge} data-tone={value.props.tone ?? 'neutral'} data-variant={value.props.variant ?? 'soft'}>
+          {value.props.icon && (
+            <span className={css.badgeIcon} aria-hidden="true">
+              <ResourceIcon owner={page.owner} icon={value.props.icon} size={14} />
+            </span>
+          )}
+          <span className={css.badgeLabel}>{value.props.label}</span>
+        </span>
+      )
+    case 'Icon': {
+      const size = value.props.size === 'small' ? 16 : value.props.size === 'large' ? 24 : 20
+      return (
+        <span className={css.icon} data-tone={value.props.tone} data-size={value.props.size ?? 'medium'} role={value.props.label ? 'img' : undefined} aria-label={value.props.label} aria-hidden={value.props.label ? undefined : true}>
+          <ResourceIcon owner={page.owner} icon={value.props.icon} size={size} />
+        </span>
+      )
+    }
     case 'Button':
       return (
         <button type="button" data-material-role={value.props.tone === 'secondary' ? 'control' : undefined} className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>

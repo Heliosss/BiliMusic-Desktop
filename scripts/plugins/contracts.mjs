@@ -1,8 +1,9 @@
 // Declarative wire shapes shared by the SDK, host and testkit. References
 // must point backwards so construction is bounded even for malformed input.
 export const minimumApp = '0.6.0'
-export const protocols = {'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 1, 'standard-navigation': 1, 'player.queue-entries': 1}
+export const protocols = {'bilimusic.content.browse': 1, 'bilimusic.content.resolve': 1, 'standard-ui': 2, 'standard-navigation': 1, 'player.queue-entries': 1}
 export const limits = {pageEntries: 200, batchBytes: 65536, unacknowledged: 4, nodes: 4096, depth: 32, icons: 64, navigationDepth: 8, navigationBytes: 131072}
+export const standardUiFeatures = ['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons']
 const choice = (...values) => ({values})
 const list = (items, max, min = 0) => ({items, min, max})
 const object = (required, optional = {}) => ({required, optional})
@@ -20,6 +21,8 @@ const position = union(choice('next', 'last'), count())
 const icon = 'IconReference'
 const space = choice('none', 'small', 'medium', 'large')
 const tone = choice('primary', 'secondary', 'accent', 'danger')
+const align = choice('start', 'center', 'end', 'stretch')
+const justify = choice('start', 'center', 'end', 'between')
 const label = text(512)
 const common = {id, title: name, presentation}
 const video = object({provider: choice('bilibili'), videoId: 'videoId'}, {partId: 'partId', part: count(1_000_000, 1)})
@@ -36,9 +39,9 @@ const parent = count(2147483647)
 const op = (kind, fields) => object({kind: choice(kind), ...fields})
 const component = (props, events = [], children = false, capability) => ({props, events, children, capability})
 export const components = {
-  Stack: component(object({}, {direction: choice('row', 'column'), gap: space, padding: space}), [], true),
-  Grid: component(union(object({columns: count(12, 1)}, {gap: space}), object({minColumnWidth: count(600, 80)}, {gap: space})), [], true),
-  Text: component(object({value: text(4096, 0)}, {tone, lines: count(8, 1)})),
+  Stack: component(object({}, {direction: choice('row', 'column'), gap: space, padding: space, align, justify, wrap: flag, grow: flag}), [], true),
+  Grid: component(union(object({columns: count(12, 1)}, {gap: space, align}), object({minColumnWidth: count(600, 80)}, {gap: space, align})), [], true),
+  Text: component(object({value: text(4096, 0)}, {tone, lines: count(8, 1), variant: choice('body', 'caption', 'label', 'title', 'heading'), weight: choice('normal', 'medium', 'semibold', 'bold'), align: choice('start', 'center', 'end'), nowrap: flag, headingLevel: count(4, 2)})),
   Button: component(object({label}, {icon, disabled: flag, tone}), ['press']),
   Input: component(object({label, value: text(4096, 0)}, {placeholder: label, disabled: flag, labelPosition: choice('hidden', 'above')}), ['input', 'submit']),
   Tabs: component(object({items: list(object({id, label}), 32, 1), selected: id}), ['change']),
@@ -48,7 +51,12 @@ export const components = {
   TrackList: component(object({snapshot: ref}, {ranked: flag}), ['range', 'press', 'menu', 'selectVideo'], false, 'bilimusic.content.browse'),
   VideoPicker: component(object({snapshot: ref, sourceEntryId: ref}), ['select', 'cancel'], false, 'catalog.search'),
   Menu: component(object({label, items: list(object({id, label}, {icon, disabled: flag}), 32, 1)}), ['select']),
-  Status: component(object({state: choice('loading', 'empty', 'error', 'stale', 'ready')}, {message: label}), ['retry', 'refresh'])
+  Status: component(object({state: choice('loading', 'empty', 'error', 'stale', 'ready')}, {message: label}), ['retry', 'refresh']),
+  Divider: component(object({}, {orientation: choice('horizontal', 'vertical')})),
+  Surface: component(object({}, {variant: choice('plain', 'card', 'group', 'featured', 'inset', 'accent'), padding: space}), [], true),
+  Notice: component(object({tone: choice('info', 'success', 'warning', 'error')}, {title: label, message: label, icon}), [], true),
+  Badge: component(object({label}, {tone: choice('neutral', 'accent', 'success', 'warning', 'danger', 'info'), icon, variant: choice('soft', 'outline', 'solid')})),
+  Icon: component(object({icon}, {label: text(160, 1), size: choice('small', 'medium', 'large'), tone}))
 }
 export const shapes = {
   IconReference: object({kind: choice('host', 'plugin'), id}),
@@ -119,6 +127,7 @@ const mixed = [{...standard, fallback: classic.id}, classic]
 const cases = [
   ['legacy', [classic], {minAppVersion: '0.5.2', permissions: [{name: 'views.open'}]}],
   ['standard', [standard]],
+  ['standard-primitives', [{...standard, components: ['Stack', 'Grid', 'Text', 'Divider', 'Surface', 'Notice', 'Badge', 'Icon']}]],
   ['mixed', mixed, {permissions: [{name: 'views.open', scope: {renderers: ['standard', 'webview']}}], minWebView: {ios: '616.1'}}],
   ['content', [standard], {permissions: [...permissions, {name: 'extensions.provide', scope: {contracts: ['bilimusic.content.browse']}}]}, {providers: [{id: 'songs', contract: 'bilimusic.content.browse', title: 'Songs', version: 1}]}],
   ['direct-content', [], {permissions: [...permissions, {name: 'extensions.provide', scope: {contracts: ['bilimusic.content.browse']}}]}, {providers: [{id: 'songs', contract: 'bilimusic.content.browse', title: 'Songs', version: 1}]}],
@@ -144,7 +153,7 @@ const cases = [
   ['missing-icon', [standard], {}, {slots: [slot]}, invalid],
   ['foreign-icon', [standard], {}, {icons, slots: [{...slot, icon: {...slot.icon, plugin: 'other.plugin'}}]}, invalid],
   ['duplicate-icon', [standard], {}, {icons: [...icons, ...icons]}, invalid],
-  ['oversized-components', [{...standard, components: Array(14).fill('Grid')}], {}, {}, invalid],
+  ['oversized-components', [{...standard, components: Array(Object.keys(components).length + 1).fill('Grid')}], {}, {}, invalid],
   ['missing-ui-entry', [{...standard, uiEntry: 'code/missing.js'}], {}, {}, 'missing_resource'],
   ['missing-vector', [standard], {}, {icons: [{...icons[0], name: 'absent'}]}, 'missing_resource']
 ]
