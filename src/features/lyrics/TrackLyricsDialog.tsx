@@ -10,7 +10,7 @@ import {accountQueryKey} from '../../services/queryKeys'
 import {isMobile} from '../../services/platform'
 import {lyricSearchQuery, rememberLyricSearchQuery} from './lyricSearchQuery'
 import {createLyricSearchSession} from './lyricSearch'
-import {resolveLyricPluginProvider, useLyricProviders} from '../plugins/lyricProviders'
+import {resolveLyricPluginProvider, subscribeLyricProviders, useLyricProviders} from '../plugins/lyricProviders'
 import {LyricsChooser} from './LyricsChooser'
 import {saveTrackLyrics} from './saveTrackLyrics'
 
@@ -35,7 +35,7 @@ export function TrackLyricsDialog({
     [manualText, setManualText] = useState('')
   const [saving, setSaving] = useState(false),
     [error, setError] = useState('')
-  const [session, setSession] = useState(() => createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, formatError: commandErrorMessage}))
+  const [session, setSession] = useState(() => createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, subscribeProviderChanges: subscribeLyricProviders, formatError: commandErrorMessage}))
   const searchState = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   const providers = useLyricProviders()
   const pending = useRef(false),
@@ -78,7 +78,7 @@ export function TrackLyricsDialog({
     alive.current = true
     let active = session
     if (disposedSession.current === active) {
-      active = createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, formatError: commandErrorMessage})
+      active = createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, subscribeProviderChanges: subscribeLyricProviders, formatError: commandErrorMessage})
       disposedSession.current = null
       setSession(active)
     }
@@ -120,8 +120,8 @@ export function TrackLyricsDialog({
     }
   }
   const choose = async (candidate: LyricCandidate, updateMetadata: boolean) => {
+    if (!valid() || !session.canUseCandidate(candidate)) return
     if (!onPick) return save(() => saveTrackLyrics(track, candidate, updateMetadata, client, valid), candidate.provider === 'local' ? undefined : query)
-    if (!valid()) return
     session.cancel()
     try {
       onPick(candidate, updateMetadata)

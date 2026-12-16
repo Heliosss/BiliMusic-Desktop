@@ -1360,3 +1360,167 @@ test('dialog account switch and unmount send extension_cancel and ignore late re
   pending.get(secondId).resolve([pluginResultItem])
   await flush()
 })
+
+test('dialog invalidates returned plugin candidates immediately when provider disappears, revokes or re-registers on save and chapter onPick paths', async t => {
+  const fixture = await createUiFixture(t)
+  const {act, fireEvent, waitFor} = fixture.testing
+  let builtInCalls = 0
+  let saveCalls = 0
+  let pickCalls = 0
+  let lastSavedCandidate = null
+  fixture.r11Ui.searchLyrics = async () => {
+    builtInCalls++
+    return {candidates: []}
+  }
+  fixture.r11Ui.saveTrackLyrics = async (_track, candidate) => {
+    saveCalls++
+    lastSavedCandidate = candidate
+    return {trackId: 'track-1', provider: candidate.provider, providerLyricId: String(candidate.id), rawText: candidate.syncedLyrics || candidate.plainLyrics || '', parsedJson: '[]', biasMs: 0, biasSource: 'none', selectedManually: true, writeToken: 'tok', accountSession: 's1'}
+  }
+  fixture.r11Ui.dispatch = async () => [pluginResultItem]
+
+  // Path 1: chapter selection (onPick) — search succeeds -> uninstall / revoke / same-key re-register
+  for (const mode of ['uninstall', 'revoke', 'reregister']) {
+    fixture.setExtensions([makeExtension({digest: `digest-${mode}-1`})])
+    const view = fixture.renderDialog({
+      onPick: () => {
+        pickCalls++
+      }
+    })
+    fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
+    fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
+    await waitFor(() => assert.ok(view.queryByText('红豆')))
+
+    await act(async () => {
+      if (mode === 'uninstall') fixture.setExtensions([])
+      else if (mode === 'revoke') fixture.setExtensions([makeExtension({digest: `digest-${mode}-1`, revoked: true})])
+      else fixture.setExtensions([makeExtension({digest: `digest-${mode}-2`})])
+    })
+
+    // Old candidate must disappear immediately; unavailable label stays visible; never falls back to built-in.
+    assert.equal(view.queryByText('红豆'), null, `stale candidate remained visible after ${mode}`)
+    assert.match(document.querySelector('[data-source-label]')?.textContent ?? '', /Demo Lyrics（不可用）/)
+    assert.ok(view.getByRole('alert').textContent.length > 0)
+    assert.equal(pickCalls, 0)
+    assert.equal(builtInCalls, 0)
+    view.unmount()
+  }
+
+  // Path 2: normal save path — search succeeds -> uninstall -> old candidates gone, manual paste still works!
+  fixture.setExtensions([makeExtension({digest: 'digest-save-1'})])
+  let savedCount = 0
+  let closedCount = 0
+  const view = fixture.renderDialog({
+    onSaved: () => {
+      savedCount++
+    },
+    onClose: () => {
+      closedCount++
+    }
+  })
+  fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
+  fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
+  await waitFor(() => assert.ok(view.queryByText('红豆')))
+
+  await act(async () => {
+    fixture.setExtensions([])
+  })
+  assert.equal(view.queryByText('红豆'), null)
+  assert.match(document.querySelector('[data-source-label]')?.textContent ?? '', /Demo Lyrics（不可用）/)
+  assert.equal(saveCalls, 0)
+  assert.equal(builtInCalls, 0)
+
+  // Manual paste/import remains available while selected plugin is unavailable.
+  fireEvent.click(view.getByRole('button', {name: /粘贴歌词/}))
+  const textarea = view.getByLabelText('粘贴歌词内容')
+  fireEvent.change(textarea, {target: {value: '[00:01.00]手动粘贴歌词'}})
+  await act(async () => {
+    fireEvent.submit(textarea.closest('form'))
+  })
+  await waitFor(() => assert.equal(saveCalls, 1))
+  assert.equal(lastSavedCandidate.provider, 'local')
+  assert.equal(savedCount, 1)
+  assert.equal(closedCount, 1)
+  assert.equal(builtInCalls, 0)
+  view.unmount()
+})
+
+test('lyricSearch session canUseCandidate rejects stale registration results even if invoked directly', async () => {
+  let available = true
+  let registrationId = 'reg-1'
+  const listeners = new Set()
+  const notify = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const candidate = {
+    provider: 'lrclib',
+    id: 1,
+    trackName: '红豆',
+    artistName: '王菲',
+    albumName: '唱游',
+    duration: 256,
+    instrumental: false,
+    syncedLyrics: '[00:01.00]还没好好的感受'
+  }
+  const session = core.createLyricSearchSession({
+    epoch: 1,
+    getAccountEpoch: () => 1,
+    resolvePluginProvider: selection => {
+      if (!available || selection.registrationId !== registrationId) {
+        return {status: 'unavailable', error: new Error('歌词插件来源已失效')}
+      }
+      return {
+        status: 'ready',
+        provider: {
+          kind: 'plugin',
+          key: selection.key,
+          title: selection.title,
+          plugin: selection.plugin,
+          providerId: selection.providerId,
+          registrationId,
+          search: async () => ({candidates: [candidate]})
+        }
+      }
+    },
+    subscribeProviderChanges: listener => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }
+  })
+  session.selectSource({
+    kind: 'plugin',
+    key: 'demo.lyrics:search',
+    plugin: 'demo.lyrics',
+    providerId: 'search',
+    title: 'Demo Lyrics',
+    registrationId: 'reg-1'
+  })
+  await session.search({title: '红豆', artist: '王菲'})
+  assert.equal(session.getState().candidates.length, 1)
+  assert.equal(session.canUseCandidate(candidate), true)
+
+  // Even BEFORE subscription fires, direct re-check rejects stale candidate on re-registration!
+  registrationId = 'reg-2'
+  assert.equal(session.canUseCandidate(candidate), false)
+  assert.equal(session.getState().candidates.length, 0)
+  assert.equal(session.canUseCandidate({...candidate, provider: 'local'}), true)
+
+  // Subscription notification also immediately clears returned candidates.
+  registrationId = 'reg-2'
+  session.selectSource({
+    kind: 'plugin',
+    key: 'demo.lyrics:search',
+    plugin: 'demo.lyrics',
+    providerId: 'search',
+    title: 'Demo Lyrics',
+    registrationId: 'reg-2'
+  })
+  await session.search({title: '红豆', artist: '王菲'})
+  assert.equal(session.getState().candidates.length, 1)
+  available = false
+  notify()
+  assert.equal(session.getState().candidates.length, 0)
+  assert.equal(session.canUseCandidate(candidate), false)
+  assert.match(session.getState().error, /已失效/)
+  session.dispose()
+})

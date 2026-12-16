@@ -52,6 +52,7 @@ export type LyricSearchSessionOptions = {
   getAccountEpoch?: () => number
   builtInProvider?: LyricSearchProvider
   resolvePluginProvider: (selection: Extract<LyricSourceSelection, {kind: 'plugin'}>) => LyricProviderLookupResult
+  subscribeProviderChanges?: (listener: () => void) => () => void
   formatError?: (cause: unknown) => string
   initialSelection?: LyricSourceSelection
 }
@@ -132,6 +133,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
   let alive = true
   let operation = 0
   let activeController: AbortController | undefined
+  let resultSelection: LyricSourceSelection | undefined
   let state: LyricSearchState = {
     selection: options.initialSelection ?? {kind: 'builtin'},
     candidates: [],
@@ -147,8 +149,35 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
   }
 
   const unavailable = (error: Error, applies: () => boolean) => {
-    if (applies()) update({candidates: [], loading: false, error: formatError(error), warning: ''})
+    if (applies()) {
+      resultSelection = undefined
+      update({candidates: [], loading: false, error: formatError(error), warning: ''})
+    }
   }
+
+  const invalidateIfUnavailable = (forceError = false): boolean => {
+    if (!alive || state.selection.kind !== 'plugin') return false
+    const lookup = options.resolvePluginProvider(state.selection)
+    if (lookup.status === 'ready') return false
+    activeController?.abort()
+    activeController = undefined
+    operation++
+    const hadResultOrPending = state.candidates.length > 0 || resultSelection !== undefined || state.loading || Boolean(state.warning)
+    resultSelection = undefined
+    if (hadResultOrPending || forceError) {
+      update({
+        candidates: [],
+        loading: false,
+        warning: '',
+        error: formatError(lookup.error)
+      })
+    }
+    return true
+  }
+
+  const unsubscribeProviders = options.subscribeProviderChanges?.(() => {
+    invalidateIfUnavailable(false)
+  })
 
   const resolveProvider = (selection: LyricSourceSelection, applies: () => boolean): LyricSearchProvider | undefined => {
     if (selection.kind === 'builtin') return builtInProvider
@@ -173,6 +202,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     activeController = controller
     const op = ++operation
     const currentSelection = state.selection
+    resultSelection = undefined
     update({loading: true, searched: true, error: '', warning: ''})
     const applies = () => alive && operation === op && !controller.signal.aborted && getAccountEpoch() === options.epoch && sameSelection(state.selection, currentSelection)
     try {
@@ -181,13 +211,27 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
       const normalized = normalizeLyricSearchInput(input)
       const result = await provider.search({...normalized, signal: controller.signal, accountEpoch: options.epoch})
       if (!pluginStillReady(currentSelection, applies)) return
-      if (applies()) update({candidates: result.candidates, warning: result.warning || '', error: '', loading: false})
+      if (applies()) {
+        resultSelection = currentSelection
+        update({candidates: result.candidates, warning: result.warning || '', error: '', loading: false})
+      }
     } catch (cause) {
-      if (applies()) update({candidates: [], error: formatError(cause), warning: '', loading: false})
+      if (applies()) {
+        resultSelection = undefined
+        update({candidates: [], error: formatError(cause), warning: '', loading: false})
+      }
     } finally {
       if (activeController === controller) activeController = undefined
       if (applies() && state.loading) update({loading: false})
     }
+  }
+
+  const canUseCandidate = (candidate: LyricCandidate): boolean => {
+    if (!alive || getAccountEpoch() !== options.epoch) return false
+    if (candidate.provider === 'local') return true
+    if (invalidateIfUnavailable(true)) return false
+    if (!resultSelection || !sameSelection(state.selection, resultSelection)) return false
+    return state.candidates.includes(candidate)
   }
 
   const selectSource = (selection: LyricSourceSelection) => {
@@ -195,6 +239,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     activeController?.abort()
     activeController = undefined
     operation++
+    resultSelection = undefined
     update({selection, candidates: [], loading: false, searched: false, error: '', warning: ''})
   }
 
@@ -207,6 +252,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
 
   const dispose = () => {
     alive = false
+    unsubscribeProviders?.()
     activeController?.abort()
     activeController = undefined
     operation++
@@ -221,5 +267,5 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     }
   }
 
-  return {getState: () => state, subscribe, selectSource, search, cancel, dispose}
+  return {getState: () => state, subscribe, selectSource, search, canUseCandidate, cancel, dispose}
 }

@@ -211,13 +211,22 @@ export function createLyricProviderRegistry(dispatch: ProviderDispatchFn = dispa
 }
 
 export const lyricProviderRegistry = createLyricProviderRegistry()
+const providerListeners = new Set<() => void>()
 lyricProviderRegistry.sync(useDesktopExtensions.getState().extensions)
 useDesktopExtensions.subscribe(state => {
   lyricProviderRegistry.sync(state.extensions)
+  for (const listener of [...providerListeners]) listener()
 })
 
 export function resolveLyricPluginProvider(selection: PluginSelection): LyricProviderLookupResult {
   return lyricProviderRegistry.resolve(selection)
+}
+
+export function subscribeLyricProviders(listener: () => void): () => void {
+  providerListeners.add(listener)
+  return () => {
+    providerListeners.delete(listener)
+  }
 }
 
 export function useLyricProviders(): readonly LyricProvider[] {
