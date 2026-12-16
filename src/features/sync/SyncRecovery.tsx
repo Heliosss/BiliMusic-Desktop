@@ -43,7 +43,7 @@ export function SyncRecovery({
     })
     if (conflicts.length) details.push(`待确认修改 ${conflicts.length} 处`)
     try {
-      await copyText(['BiliMusic 云同步', ...details].join('\n'))
+      await copyText(['坚果云同步', ...details].join('\n'))
       if (session === accountEpoch()) setCopyStatus('诊断信息已复制')
     } catch {
       if (session === accountEpoch()) setCopyStatus('复制失败，请稍后重试')

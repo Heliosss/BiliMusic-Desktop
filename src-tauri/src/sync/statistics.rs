@@ -1,15 +1,14 @@
 //! Independent, single-writer monthly listening contributions. Never re-publish remote totals.
 use super::{SyncState, active, secret, transport};
 use crate::infrastructure::database::{Database, account_session};
-use crate::infrastructure::repositories::auth::AuthRepository;
+#[cfg(test)]
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    io::{Read, Write},
-};
+#[cfg(test)]
+use std::io::Read;
+use std::{collections::BTreeMap, io::Write};
 use tauri::{AppHandle, Manager, State};
 type Seconds = BTreeMap<String, f64>;
 #[cfg(any(desktop, target_os = "ios", target_os = "android", target_env = "ohos"))]
@@ -794,12 +793,14 @@ pub(super) fn valid(b: &Bucket, uid: &str) -> bool {
             .values()
             .all(|(t, a)| t.len() <= 4096 && a.len() <= 4096)
 }
+#[cfg(test)]
 fn encode(b: &Bucket) -> Result<Vec<u8>, String> {
     let mut z = GzEncoder::new(Vec::new(), Compression::default());
     z.write_all(&serde_json::to_vec(b).map_err(err)?)
         .map_err(err)?;
     z.finish().map_err(err)
 }
+#[cfg(test)]
 pub(super) fn decode(bytes: &[u8], uid: &str) -> Result<Bucket, String> {
     let mut v = Vec::new();
     GzDecoder::new(bytes)
@@ -815,10 +816,12 @@ pub(super) fn decode(bytes: &[u8], uid: &str) -> Result<Bucket, String> {
     }
     Ok(b)
 }
+#[cfg(test)]
 #[derive(Default, Serialize, Deserialize)]
 struct Index {
     months: BTreeMap<String, u64>,
 }
+#[cfg(test)]
 async fn response_bytes(mut r: reqwest::Response) -> Result<Vec<u8>, String> {
     let mut v = Vec::new();
     while let Some(chunk) = r.chunk().await.map_err(err)? {
@@ -830,9 +833,9 @@ async fn response_bytes(mut r: reqwest::Response) -> Result<Vec<u8>, String> {
     }
     Ok(v)
 }
-// Reuse the account's chosen service, but do not gate statistics on the library merge or legacy
-// opt-in flag. Pausing library synchronization does not stop collecting account contributions.
-fn selected_config(c: &Connection, uid: &str) -> Result<Option<super::Config>, String> {
+// Reuse the account's chosen WebDAV service, without gating statistics on library merge or
+// legacy opt-in flags. Legacy BiliMusic Cloud configurations are treated as unconnected.
+pub(super) fn selected_config(c: &Connection, uid: &str) -> Result<Option<super::Config>, String> {
     if uid.is_empty() {
         return Ok(None);
     }
@@ -846,9 +849,14 @@ fn selected_config(c: &Connection, uid: &str) -> Result<Option<super::Config>, S
         return Ok(None);
     };
     let cfg: super::Config = serde_json::from_str(&value).map_err(err)?;
-    Ok((cfg.uid == uid && (cfg.enabled || cfg.initialized)).then_some(cfg))
+    Ok((super::is_supported_provider(&cfg.provider)
+        && cfg.uid == uid
+        && (cfg.enabled || cfg.initialized))
+        .then_some(cfg))
 }
-fn account_config_with_session(db: &Database) -> Result<Option<(super::Config, String)>, String> {
+pub(super) fn account_config_with_session(
+    db: &Database,
+) -> Result<Option<(super::Config, String)>, String> {
     let uid = std::fs::read_to_string(db.1.join("active-profile")).unwrap_or_default();
     if uid.is_empty() {
         return Ok(None);
@@ -931,51 +939,15 @@ async fn account_credentials(
     cfg: &super::Config,
 ) -> Result<transport::Secret, String> {
     // Credentials belong to the selected account/service; never silently change providers.
+    if !super::is_supported_provider(&cfg.provider) {
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
+    }
     let stored = {
         let _account = state.account_gate.lock().await;
         active(db, &cfg.uid)?;
         secret(app, cfg, None, false)?
     };
-    if cfg.provider == "webdav" {
-        return serde_json::from_str(&stored.ok_or("请在云同步设置中重新连接坚果云")?).map_err(err);
-    }
-    if let Some(value) = stored {
-        let credentials: transport::Secret = serde_json::from_str(&value).map_err(err)?;
-        let response = super::traffic::send(
-            transport::client()?
-                .get(super::cloud_transport::endpoint(cfg)?.replace("/vault", "/statistics/"))
-                .bearer_auth(&credentials.password),
-        )
-        .await
-        .map_err(|_| "无法连接账号统计服务")?;
-        if response.status().is_success() {
-            return Ok(credentials);
-        }
-        if response.status().as_u16() != 401 {
-            return Err(format!(
-                "账号统计服务暂不可用：HTTP {}",
-                response.status().as_u16()
-            ));
-        }
-    }
-    let cookie = {
-        let _account = state.account_gate.lock().await;
-        active(db, &cfg.uid)?;
-        let c = db.0.lock().map_err(err)?;
-        AuthRepository::get_cookie(&c, "bilibili")
-            .map_err(err)?
-            .ok_or("请重新登录B站账号以同步统计")?
-    };
-    let credentials = transport::authenticate(cookie, &cfg.uid).await?;
-    let _account = state.account_gate.lock().await;
-    active(db, &cfg.uid)?;
-    secret(
-        app,
-        cfg,
-        Some(&serde_json::to_string(&credentials).map_err(err)?),
-        false,
-    )?;
-    Ok(credentials)
+    serde_json::from_str(&stored.ok_or("请在云同步设置中重新连接坚果云")?).map_err(err)
 }
 
 #[tauri::command]
@@ -987,7 +959,8 @@ pub async fn listening_sync(
     automatic: Option<bool>,
 ) -> Result<bool, String> {
     let cfg = super::config(&database)?;
-    if cfg.uid.is_empty()
+    if !super::is_supported_provider(&cfg.provider)
+        || cfg.uid.is_empty()
         || !(cfg.enabled || cfg.initialized)
         || active(&database, &cfg.uid).is_err()
     {
@@ -1021,8 +994,8 @@ async fn listening_sync_inner(
         let Some((cfg, session)) = account_config_with_session(&database)? else {
             return Ok(false);
         };
-        if !matches!(cfg.provider.as_str(), "webdav" | "cloud") {
-            return Err("未知的同步服务".into());
+        if !super::is_supported_provider(&cfg.provider) {
+            return Ok(false);
         }
         let cancellation = tokio_util::sync::CancellationToken::new();
         *state.statistics_active.lock().map_err(err)? = Some(cancellation.clone());
@@ -1030,13 +1003,8 @@ async fn listening_sync_inner(
     };
     let operation = async {
         let credentials = account_credentials(&app, &database, &state, &cfg).await?;
-        let base = statistics_endpoint(&cfg)?;
-        if cfg.provider == "webdav" {
-            super::statistics_v2::exchange_for_session(&database, &cfg, &credentials, &session)
-                .await
-        } else {
-            exchange_cloud(&database, &cfg, &credentials, &base).await
-        }
+        let _ = statistics_endpoint(&cfg)?;
+        super::statistics_v2::exchange_for_session(&database, &cfg, &credentials, &session).await
     };
     let result =
         tokio::select! {_=cancellation.cancelled()=>Err("统计同步已取消".into()),r=operation=>r};
@@ -1047,11 +1015,10 @@ async fn listening_sync_inner(
     result.map(|_| true)
 }
 fn statistics_endpoint(cfg: &super::Config) -> Result<String, String> {
-    if cfg.provider == "webdav" {
-        v2_endpoint(cfg)
-    } else {
-        Ok(super::cloud_transport::endpoint(cfg)?.replace("/vault", "/statistics/"))
+    if !super::is_supported_provider(&cfg.provider) {
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
     }
+    v2_endpoint(cfg)
 }
 pub(super) fn v2_endpoint(cfg: &super::Config) -> Result<String, String> {
     Ok(format!(
@@ -1061,6 +1028,7 @@ pub(super) fn v2_endpoint(cfg: &super::Config) -> Result<String, String> {
         super::migration::Genesis::for_config(cfg)?.vault
     ))
 }
+#[cfg(test)]
 async fn exchange_cloud(
     db: &Database,
     cfg: &super::Config,

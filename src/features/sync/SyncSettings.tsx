@@ -5,8 +5,7 @@ import {useSyncAttention, clearSyncAttention, reportSyncError} from '../../servi
 import {useState, useEffect} from 'react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {invoke} from '@tauri-apps/api/core'
-import {Check, ChevronDown, Cloud, LoaderCircle, RefreshCw} from '../../shared/icons'
-import {ActionMenu} from '../../shared/ActionMenu'
+import {Cloud, LoaderCircle, RefreshCw} from '../../shared/icons'
 import {SyncDevices} from './SyncDevices'
 import {SyncTrackRepair} from './SyncTrackRepair'
 import {SyncRecovery, type IssueArea} from './SyncRecovery'
@@ -36,8 +35,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
     [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(''),
     [outcome, setOutcome] = useState<SyncOutcome | null>(pending)
-  const [editing, setEditing] = useState(false),
-    [confirmDelete, setConfirmDelete] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [repair, setRepair] = useState<TrackRepairPreview | null>(null)
   const [repairBackup, setRepairBackup] = useState('')
   const [recovery, setRecovery] = useState(false)
@@ -61,9 +59,11 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
     setOutcome(pending)
   }, [pending])
   const saved = status.data?.config
-  const connected = !!(saved?.enabled || saved?.initialized)
+  const connected = !!(saved?.provider === 'webdav' && (saved.enabled || saved.initialized))
   useEffect(() => {
-    if (status.data) setConfig(status.data.config)
+    if (!status.data) return
+    const next = status.data.config
+    setConfig(next.provider === 'webdav' ? next : {...defaultSyncConfig, uid: next.uid})
   }, [status.data])
   const notify = () => window.dispatchEvent(new Event('bilimusic-sync-configured'))
   const action = async (fn: (session: number) => Promise<void>, syncAction: 'sync' | 'connect' | false = false) => {
@@ -128,7 +128,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
   const connect = () =>
     action(async session => {
       setOutcome(null)
-      await invoke('sync_connect_v2', {request: {settings: config, username, password, consent}})
+      await invoke('sync_connect_v2', {request: {settings: {...config, provider: 'webdav'}, username, password, consent}})
       if (session !== accountEpoch()) return
       clearSyncAttention()
       setPassword('')
@@ -201,7 +201,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
               </div>
               <div className="sync-heading-copy">
                 <h3>云同步</h3>
-                <p>{connected ? `${saved?.provider === 'cloud' ? 'BiliMusic 云' : '坚果云'} · ${saved?.enabled ? (saved.initialized ? '已开启' : '待首次同步') : '已暂停'}` : '在不同设备间同步你的音乐资料，默认关闭'}</p>
+                <p>{connected ? `坚果云 · ${saved?.enabled ? (saved.initialized ? '已开启' : '待首次同步') : '已暂停'}` : '通过坚果云 WebDAV 在不同设备间同步你的音乐资料，默认关闭'}</p>
               </div>
             </>
           )}
@@ -264,89 +264,40 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
               className="sync-connection"
               onSubmit={e => {
                 e.preventDefault()
-                if (consent && !busy && config.provider === 'webdav') void connect()
+                if (consent && !busy) void connect()
               }}
             >
               <fieldset disabled={busy || status.isPending}>
-                <div className="sync-provider-field">
-                  <span id="sync-provider-label">同步服务</span>
-                  <div className="sync-provider-picker" role="group" aria-labelledby="sync-provider-label">
-                    <ActionMenu
-                      label={`同步服务：${config.provider === 'cloud' ? 'BiliMusic 云' : '坚果云'}`}
-                      panelClassName="sync-provider-menu"
-                      icon={
-                        <>
-                          <Cloud size={16} />
-                          <span>{config.provider === 'cloud' ? 'BiliMusic 云' : '坚果云'}</span>
-                          <ChevronDown size={16} />
-                        </>
-                      }
-                    >
-                      {close => (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={config.provider === 'webdav'}
-                            disabled={busy}
-                            onClick={() => {
-                              setConfig({...config, provider: 'webdav'})
-                              setConsent(false)
-                              close()
-                            }}
-                          >
-                            <span>
-                              坚果云<small>WebDAV 同步</small>
-                            </span>
-                            {config.provider === 'webdav' && <Check size={16} />}
-                          </button>
-                          <button type="button" role="menuitemradio" aria-checked={config.provider === 'cloud'} disabled>
-                            <span>
-                              BiliMusic 云<small>暂不可用</small>
-                            </span>
-                            {config.provider === 'cloud' && <Check size={16} />}
-                          </button>
-                        </>
-                      )}
-                    </ActionMenu>
-                  </div>
+                <div className="sync-credentials">
+                  <label>
+                    坚果云账号
+                    <input type="text" inputMode="email" required value={username} autoComplete="off" placeholder="邮箱或手机号" onChange={e => setUsername(e.target.value)} />
+                  </label>
+                  <label>
+                    应用密码
+                    <input type="password" required value={password} autoComplete="new-password" placeholder="非登录密码，在坚果云「安全选项」中生成" onChange={e => setPassword(e.target.value)} />
+                  </label>
                 </div>
-                {config.provider === 'webdav' ? (
-                  <>
-                    <div className="sync-credentials">
-                      <label>
-                        坚果云账号
-                        <input type="text" inputMode="email" required value={username} autoComplete="off" placeholder="邮箱或手机号" onChange={e => setUsername(e.target.value)} />
-                      </label>
-                      <label>
-                        应用密码
-                        <input type="password" required value={password} autoComplete="new-password" placeholder="非登录密码，在坚果云「安全选项」中生成" onChange={e => setPassword(e.target.value)} />
-                      </label>
-                    </div>
-                    <details className="sync-address">
-                      <summary>服务器地址</summary>
-                      <label>
-                        <input aria-label="服务器地址" value={config.url} required type="url" onChange={e => setConfig({...config, url: e.target.value})} spellCheck={false} />
-                      </label>
-                    </details>
-                    <p className="sync-note">请填写坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」生成的专用「应用密码」，不要填写登录密码。凭据仅保存在系统安全存储中。</p>
-                  </>
-                ) : (
-                  <p className="sync-note">BiliMusic 云暂不可用，请选择坚果云连接。</p>
-                )}
+                <details className="sync-address">
+                  <summary>服务器地址</summary>
+                  <label>
+                    <input aria-label="服务器地址" value={config.url} required type="url" onChange={e => setConfig({...config, url: e.target.value})} spellCheck={false} />
+                  </label>
+                </details>
+                <p className="sync-note">请填写坚果云网页版「账户信息 → 安全选项 → 第三方应用管理」生成的专用「应用密码」，不要填写登录密码。凭据仅保存在系统安全存储中。</p>
                 <label className="sync-check">
                   <input type="checkbox" checked={config.history} onChange={e => setConfig({...config, history: e.target.checked})} />
                   <span>
                     同步播放记录<small>最近 200 首的记录和断点、收藏合集续播，默认关闭</small>
                   </span>
                 </label>
-                <p className="sync-note">听歌统计通过所选服务，按 B 站账号自动汇总所有设备，无需先完成资料库合并。可在听歌统计页查看、暂停或恢复。</p>
+                <p className="sync-note">听歌统计通过坚果云 WebDAV，按 B 站账号自动汇总所有设备，无需先完成资料库合并。可在听歌统计页查看、暂停或恢复。</p>
                 <label className="sync-check">
                   <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
-                  <span>同意向所选服务同步歌单、B 站关联收藏夹、合集收藏、歌曲修改和歌词设置，以及听歌统计和所选的播放记录，并同意上述身份核验方式。</span>
+                  <span>同意向坚果云 WebDAV 同步歌单、B 站关联收藏夹、合集收藏、歌曲修改和歌词设置，以及听歌统计和所选的播放记录，并同意在系统安全存储中保存应用密码。</span>
                 </label>
                 <div className="sync-actions">
-                  <button className="sync-primary" type="submit" disabled={!consent || config.provider === 'cloud'}>
+                  <button className="sync-primary" type="submit" disabled={!consent}>
                     {busy && <LoaderCircle className="spin" />}连接并同步
                   </button>
                   {(!embedded || connected) && (
@@ -356,7 +307,7 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
                         setEditing(false)
                         setPassword('')
                         setConsent(false)
-                        if (saved) setConfig(saved)
+                        if (saved) setConfig(saved.provider === 'webdav' ? saved : {...defaultSyncConfig, uid: saved.uid})
                       }}
                     >
                       取消
@@ -479,11 +430,6 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
                         >
                           断开连接
                         </button>
-                        {saved.provider === 'cloud' && (
-                          <button className="sync-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
-                            删除云端资料
-                          </button>
-                        )}
                       </div>
                     </div>
                   )}
@@ -491,38 +437,12 @@ export function SyncSettings({embedded = false}: {embedded?: boolean} = {}) {
               )}
               <details>
                 <summary>隐私与存储说明</summary>
-                <p>只同步个人资料，不上传音视频或登录会话缓存。关联收藏夹只同步导入清单和名称，内容从 B 站重新读取。失去所有同步列表引用的歌曲修改不再上传。每个收藏合集只保留一条续播进度。关闭播放记录同步后，已上传的播放记录仍会保留在云端。</p>
-                <p>BiliMusic 云保存B站UID和设备令牌摘要，令牌30天到期；身份核验会话不落库。删除云端资料会撤销全部设备令牌，加密备份最多保留两个日版本，删除内容随轮换清除。坚果云凭据不发送到BiliMusic。传输使用HTTPS，不是端到端加密。</p>
-                <p>每个账号最多500个歌单、5000首歌曲、10000个歌单成员。坚果云使用增量同步，每个同步对象上限12MB；请将所有设备更新到支持新版同步的版本。</p>
+                <p>只同步个人资料，不上传音视频或登录会话缓存。关联收藏夹只同步导入清单和名称，内容从 B 站重新读取。失去所有同步列表引用的歌曲修改不再上传。每个收藏合集只保留一条续播进度。关闭播放记录同步后，已上传的播放记录仍会保留在坚果云中。</p>
+                <p>同步数据保存在你的坚果云 WebDAV 专用目录中，凭据仅保存在本机系统安全存储，不发送到 BiliMusic。传输使用 HTTPS，不是端到端加密。</p>
+                <p>每个账号最多 500 个歌单、5000 首歌曲、10000 个歌单成员。坚果云使用增量同步，每个同步对象上限 12MB；请将所有设备更新到支持新版同步的版本。</p>
               </details>
             </div>
           </details>
-          {confirmDelete && (
-            <div className="sync-preview" role="alert">
-              <strong>删除全部云端资料？</strong>
-              <p>将删除云端歌单、合集收藏、修改和历史，并撤销所有设备令牌。本机资料保留。</p>
-              <div className="sync-actions">
-                <button
-                  className="sync-danger"
-                  disabled={busy}
-                  onClick={() =>
-                    void action(async () => {
-                      await invoke('sync_delete_cloud')
-                      setConfirmDelete(false)
-                      setOutcome(null)
-                      notify()
-                      setMessage('已删除云端资料并暂停同步')
-                    })
-                  }
-                >
-                  确认删除
-                </button>
-                <button disabled={busy} onClick={() => setConfirmDelete(false)}>
-                  取消
-                </button>
-              </div>
-            </div>
-          )}
         </>
       )}
     </section>

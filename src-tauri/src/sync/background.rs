@@ -9,7 +9,7 @@ use crate::infrastructure::diagnostics::{
 use rusqlite::OptionalExtension;
 use tauri::{AppHandle, State};
 
-fn context_key(db: &Database, c: &rusqlite::Connection) -> Result<String, String> {
+pub(super) fn context_key(db: &Database, c: &rusqlite::Connection) -> Result<String, String> {
     let value: Option<String> = c
         .query_row("SELECT json FROM sync_settings WHERE id=1", [], |r| {
             r.get(0)
@@ -18,6 +18,9 @@ fn context_key(db: &Database, c: &rusqlite::Connection) -> Result<String, String
         .map_err(|e| e.to_string())?;
     let cfg: super::Config =
         serde_json::from_str(&value.ok_or("尚未连接同步服务")?).map_err(|_| "同步设置损坏")?;
+    if !super::is_supported_provider(&cfg.provider) {
+        return Err("尚未连接同步服务".into());
+    }
     super::active(db, &cfg.uid)?;
     scope_key(c, &cfg)
 }
@@ -231,6 +234,17 @@ pub async fn sync_background(
     let job = Box::pin(background_inner(app, database, state, hint, bulk_import));
     super::v2_net::discovery_round(job).await
 }
+pub(super) fn background_eligible(database: &Database) -> Result<Option<super::Config>, String> {
+    let cfg = config(database)?;
+    if !super::is_supported_provider(&cfg.provider)
+        || cfg.uid.is_empty()
+        || super::active(database, &cfg.uid).is_err()
+    {
+        return Ok(None);
+    }
+    Ok(Some(cfg))
+}
+
 async fn background_inner(
     app: AppHandle,
     database: State<'_, Database>,
@@ -238,10 +252,9 @@ async fn background_inner(
     hint: Hint,
     bulk_import: Option<bool>,
 ) -> Result<Report, String> {
-    let cfg = config(&database)?;
-    if cfg.uid.is_empty() || super::active(&database, &cfg.uid).is_err() {
+    let Some(cfg) = background_eligible(&database)? else {
         return Ok(Report::default());
-    }
+    };
     context(&database, &state)?;
     state
         .scheduler

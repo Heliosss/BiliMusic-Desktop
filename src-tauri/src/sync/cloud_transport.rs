@@ -222,6 +222,7 @@ pub async fn write(
     }
     Ok(true)
 }
+#[allow(dead_code)]
 pub async fn authenticate(cookie: String, expected_uid: &str) -> Result<Secret, String> {
     let response = client()?
         .post(format!("{}/auth", cloud()))

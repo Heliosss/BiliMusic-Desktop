@@ -10,6 +10,7 @@ pub mod actor;
 pub mod background;
 mod cache;
 pub mod causal;
+#[cfg(test)]
 mod cloud_transport;
 pub mod device_policy;
 pub mod devices;
@@ -42,7 +43,7 @@ use crate::infrastructure::{
     database::Database, providers::bilibili::BilibiliProvider, repositories::auth::AuthRepository,
 };
 use model::*;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
@@ -168,6 +169,19 @@ fn save(db: &Database, cfg: &Config) -> Result<(), String> {
     db.0.lock().map_err(|_|"数据库正忙")?.execute("INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",[serde_json::to_string(cfg).unwrap()]).map_err(|e|e.to_string())?;
     Ok(())
 }
+pub(super) fn is_supported_provider(provider: &str) -> bool {
+    provider == "webdav"
+}
+pub(super) fn effective_config(cfg: Config) -> Config {
+    if is_supported_provider(&cfg.provider) {
+        cfg
+    } else {
+        Config {
+            uid: cfg.uid,
+            ..Config::default()
+        }
+    }
+}
 fn active(db: &Database, uid: &str) -> Result<(), String> {
     if uid.is_empty()
         || std::fs::read_to_string(db.1.join("active-profile")).unwrap_or_default() != uid
@@ -176,157 +190,6 @@ fn active(db: &Database, uid: &str) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-fn check_cloud_session(
-    db: &Database,
-    c: &rusqlite::Connection,
-    uid: &str,
-    expected_session: &str,
-) -> Result<(), String> {
-    active(db, uid)?;
-    if crate::infrastructure::database::account_session(c).map_err(|e| e.to_string())?
-        != expected_session
-    {
-        return Err("同步账号会话已变更".into());
-    }
-    Ok(())
-}
-fn disable_cloud_on_auth_error_if_session(
-    db: &Database,
-    cfg: &Config,
-    session: &str,
-) -> Result<(), String> {
-    let c = db.0.lock().map_err(|_| "数据库正忙")?;
-    check_cloud_session(db, &c, &cfg.uid, session)?;
-    let mut disabled = cfg.clone();
-    disabled.enabled = false;
-    c.execute(
-        "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
-        [serde_json::to_string(&disabled).map_err(|e| e.to_string())?],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
-}
-fn write_cloud_backup_if_session(
-    db: &Database,
-    cfg: &Config,
-    session: &str,
-    backup: &Snapshot,
-) -> Result<(), String> {
-    let c = db.0.lock().map_err(|_| "数据库正忙")?;
-    check_cloud_session(db, &c, &cfg.uid, session)?;
-    c.execute(
-        "INSERT INTO sync_info(key,value) VALUES('backup',?1) ON CONFLICT(key) DO NOTHING",
-        [serde_json::to_string(backup).map_err(|e| e.to_string())?],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
-}
-struct CloudCommit<'a> {
-    remote: &'a cloud_transport::Remote,
-    merged: &'a Snapshot,
-    initial_with_full_bias: &'a Snapshot,
-    history_deletions: &'a history_delete::Deletions,
-}
-fn apply_cloud_sync_commit(
-    db: &Database,
-    cfg: &Config,
-    session: &str,
-    target: &str,
-    commit: CloudCommit<'_>,
-) -> Result<bool, String> {
-    let c = db.0.lock().map_err(|_| "数据库正忙")?;
-    check_cloud_session(db, &c, &cfg.uid, session)?;
-    let remote = commit.remote;
-    let merged = commit.merged;
-    let initial_with_full_bias = commit.initial_with_full_bias;
-    let history_deletions = commit.history_deletions;
-    let mut current = storage::export(&c, &cfg.uid, cfg.history)?;
-    let local_linked = current.linked_folders();
-    current.omit_linked_folders();
-    current.omit_followed_season_progress();
-    if remote.legacy_cloud {
-        current.use_legacy_cloud_format();
-    }
-    if !remote.track_positions {
-        current.omit_track_positions();
-    }
-    let local_scopes: Vec<_> = current
-        .records
-        .iter()
-        .filter(|(_, r)| r.kind == "collectionFolder")
-        .filter_map(|(k, r)| r.fields.get("scope").map(|v| (k.clone(), v.clone())))
-        .collect();
-    if !remote.creator_groups {
-        current.omit_folder_scopes();
-    }
-    let local_creators: Vec<_> = current
-        .records
-        .iter()
-        .filter(|(_, r)| {
-            (r.kind == "collection" && text(r, "bvid").starts_with("up:"))
-                || (r.kind == "collectionProgress" && text(r, "reference").starts_with("up:"))
-        })
-        .map(|(k, r)| (k.clone(), r.clone()))
-        .collect();
-    if !remote.creators {
-        current.omit_creators();
-    }
-    // Rebase edits made while network IO was in flight. Never overwrite a new local edit.
-    let mut merged_for_device = merged.clone();
-    if !remote.wide_lyric_bias || !remote.lyric_bias_source {
-        cloud_transport::restore_local_lyric_bias(
-            &mut merged_for_device,
-            initial_with_full_bias,
-            remote.wide_lyric_bias,
-            remote.lyric_bias_source,
-        );
-    }
-    let mut local_baseline = initial_with_full_bias.clone();
-    if cfg.history {
-        history_delete::merge_cloud_history(
-            &mut local_baseline,
-            &mut current,
-            &mut merged_for_device,
-            &history_delete::Deletions::new(),
-            remote.legacy_cloud,
-        );
-    }
-    let (mut final_local, post_conflicts) =
-        merge(&local_baseline, &current, &merged_for_device, Some("local"));
-    final_local.records.extend(local_linked.records);
-    if !remote.creators {
-        final_local.records.extend(local_creators);
-    }
-    if !remote.creator_groups {
-        for (k, scope) in local_scopes {
-            if let Some(r) = final_local.records.get_mut(&k) {
-                r.fields.insert("scope".into(), scope);
-            }
-        }
-    }
-    final_local.compact(true);
-    let inferred = final_local.restore_missing_tracks();
-    if !post_conflicts.is_empty() {
-        return Err("同步期间本机数据发生冲突，已保留本机修改，请再次同步".into());
-    }
-    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-    storage::apply_with_inferred_tracks(&c, &final_local, cfg.history, &inferred)?;
-    if !history_deletions.is_empty() {
-        history_delete::clear(&c, target)?;
-    }
-    c.execute("INSERT INTO sync_target_base(target,json) VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET json=excluded.json",params![target,serde_json::to_string(merged).unwrap()]).map_err(|e|e.to_string())?;
-    c.execute("INSERT INTO sync_info(key,value) VALUES(?1,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[format!("last_success:{target}")]).map_err(|e|e.to_string())?;
-    c.execute("INSERT INTO sync_info(key,value) VALUES('active_target',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[target]).map_err(|e|e.to_string())?;
-    let mut saved = cfg.clone();
-    saved.initialized = true;
-    c.execute(
-        "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
-        [serde_json::to_string(&saved).map_err(|e| e.to_string())?],
-    )
-    .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(initial_with_full_bias != &final_local)
 }
 fn secret(
     app: &AppHandle,
@@ -380,26 +243,29 @@ fn secret(
         Err("此平台暂不支持安全保存同步凭据".into())
     }
 }
-#[tauri::command]
-#[cfg_attr(all(test, desktop), specta::specta)]
-pub fn sync_status(database: State<'_, Database>) -> Result<Status, String> {
+pub(super) fn status_for_database(database: &Database) -> Result<Status, String> {
     let c = database.0.lock().map_err(|_| "数据库正忙")?;
-    let mut cfg = config_from_connection(&c)?.unwrap_or_default();
-    // Local import/export remains available even when no cloud connection was made.
+    let saved = config_from_connection(&c)?.unwrap_or_default();
+    let supported = is_supported_provider(&saved.provider);
+    let mut cfg = effective_config(saved);
+    // Local import/export remains available even when no sync connection was made.
     if cfg.uid.is_empty() {
         let uid = std::fs::read_to_string(database.1.join("active-profile")).unwrap_or_default();
         if !uid.is_empty() && uid.bytes().all(|c| c.is_ascii_digit()) {
             cfg.uid = uid;
         }
     }
-    let last = c
-        .query_row(
+    let last = if supported {
+        c.query_row(
             "SELECT value FROM sync_info WHERE key='last_success:' || (SELECT value FROM sync_info WHERE key='active_target')",
             [],
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
     let (snapshot, track_repair, local_error) = if cfg.uid.is_empty() {
         (None, None, None)
     } else {
@@ -414,10 +280,26 @@ pub fn sync_status(database: State<'_, Database>) -> Result<Status, String> {
         }
     };
     Ok(Status {
-        visibility_error: sync_area_error(&c, "visibility-error")?,
-        import_error: sync_area_error(&c, "import-error")?,
-        chapters_error: sync_area_error(&c, "chapters-error")?,
-        favorite_order_error: sync_area_error(&c, "favorite-order-error")?,
+        visibility_error: if supported {
+            sync_area_error(&c, "visibility-error")?
+        } else {
+            None
+        },
+        import_error: if supported {
+            sync_area_error(&c, "import-error")?
+        } else {
+            None
+        },
+        chapters_error: if supported {
+            sync_area_error(&c, "chapters-error")?
+        } else {
+            None
+        },
+        favorite_order_error: if supported {
+            sync_area_error(&c, "favorite-order-error")?
+        } else {
+            None
+        },
         local_error,
         config: cfg,
         track_repair,
@@ -427,6 +309,12 @@ pub fn sync_status(database: State<'_, Database>) -> Result<Status, String> {
             .as_ref()
             .map_or(0, |s| serde_json::to_vec(s).unwrap().len()),
     })
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub fn sync_status(database: State<'_, Database>) -> Result<Status, String> {
+    status_for_database(&database)
 }
 
 fn sync_area_error(c: &rusqlite::Connection, key: &str) -> Result<Option<String>, String> {
@@ -496,54 +384,29 @@ pub async fn sync_connect_v2(
         database.switch(Some(uid), Some(&cookie))?;
     }
     active(&database, &settings.uid)?;
-    if !matches!(settings.provider.as_str(), "cloud" | "webdav") {
-        return Err("无效的同步服务商".into());
+    if !is_supported_provider(&settings.provider) {
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
     }
-    let credentials = if settings.provider == "cloud" {
-        let cookie = {
-            let c = database.0.lock().map_err(|_| "数据库正忙")?;
-            AuthRepository::get_cookie(&c, "bilibili")
-                .map_err(|_| "无法读取登录状态")?
-                .ok_or("登录已失效")?
-        };
-        transport::authenticate(cookie, &settings.uid).await?
-    } else {
-        transport::validate_nutstore(&settings)?;
-        if username.trim().is_empty() || password.is_empty() {
-            return Err("请输入坚果云账号和应用密码".into());
-        }
-        transport::Secret {
-            username: username.trim().into(),
-            password,
-        }
+    transport::validate_nutstore(&settings)?;
+    if username.trim().is_empty() || password.is_empty() {
+        return Err("请输入坚果云账号和应用密码".into());
+    }
+    let credentials = transport::Secret {
+        username: username.trim().into(),
+        password,
     };
-    // Keep the old BiliMusic Cloud baseline associated with its original credentials.
-    let previous = config(&database)?;
-    if previous.provider == "cloud" {
-        let previous_target = secret(&app, &previous, None, false)
-            .ok()
-            .flatten()
-            .and_then(|value| serde_json::from_str::<transport::Secret>(&value).ok())
-            .and_then(|value| {
-                storage::target_key("cloud", &previous.uid, &previous.url, &value.username).ok()
-            })
-            .unwrap_or_else(|| "unbound-legacy".into());
-        let c = database.0.lock().map_err(|_| "数据库正忙")?;
-        storage::bind_cloud_baseline(&c, &previous_target)?;
-    }
     // Read-only connection test. A new remote will only be created by explicit first sync.
-    if settings.provider == "webdav" {
-        engine::probe(&settings, &credentials).await?;
-    } else {
-        cloud_transport::read(&settings, &credentials).await?;
-    }
+    engine::probe(&settings, &credentials).await?;
+    let previous = config(&database)?;
     secret(
         &app,
         &settings,
         Some(&serde_json::to_string(&credentials).unwrap()),
         false,
     )?;
-    if uuid::Uuid::parse_str(&settings.device_id).is_err() {
+    if !is_supported_provider(&previous.provider)
+        || uuid::Uuid::parse_str(&settings.device_id).is_err()
+    {
         settings.device_id = uuid::Uuid::new_v4().to_string();
     }
     let target = storage::target_key(
@@ -594,6 +457,18 @@ pub async fn sync_connect(
     .await
 }
 
+pub(super) fn pause_sync_config(database: &Database, paused: bool) -> Result<(), String> {
+    let mut c = config(database)?;
+    if !is_supported_provider(&c.provider) {
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
+    }
+    if !paused {
+        active(database, &c.uid)?;
+    }
+    c.enabled = !paused;
+    save(database, &c)
+}
+
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn sync_pause(
@@ -603,12 +478,7 @@ pub async fn sync_pause(
 ) -> Result<(), String> {
     state.interrupt();
     let _gate = state.gate.lock().await;
-    let mut c = config(&database)?;
-    if !paused {
-        active(&database, &c.uid)?;
-    }
-    c.enabled = !paused;
-    save(&database, &c)
+    pause_sync_config(&database, paused)
 }
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
@@ -620,48 +490,16 @@ pub async fn sync_disconnect(
     state.interrupt();
     let _gate = state.gate.lock().await;
     let mut c = config(&database)?;
+    if !is_supported_provider(&c.provider) {
+        return Ok(());
+    }
     c.enabled = false;
     c.initialized = false;
     save(&database, &c)?;
-    let mut revoke_error = None;
     if !c.uid.is_empty() {
-        if c.provider == "cloud"
-            && let Some(value) = secret(&app, &c, None, false)?
-            && let Ok(credentials) = serde_json::from_str::<transport::Secret>(&value)
-        {
-            revoke_error = transport::cloud_delete(&credentials, "session").await.err();
-        }
         secret(&app, &c, None, true)?;
     }
-    if revoke_error.is_some() {
-        return Err(
-            "已关闭同步并删除本机凭据，但服务器撤销未完成；原设备令牌将在到期后失效".into(),
-        );
-    }
     Ok(())
-}
-fn preserve_history(base: &mut Snapshot, local: &mut Snapshot, remote: &Snapshot) {
-    for (k, r) in &remote.records {
-        if r.kind == "collectionProgress" {
-            base.records.insert(k.clone(), r.clone());
-            local.records.insert(k.clone(), r.clone());
-        } else if r.kind == "history" {
-            base.records.insert(k.clone(), r.clone());
-            local.records.insert(k.clone(), r.clone());
-            let t = format!("track:{}", text(r, "trackId"));
-            if !local.records.contains_key(&t)
-                && let Some(track) = remote.records.get(&t)
-            {
-                base.records.insert(t.clone(), track.clone());
-                local.records.insert(t, track.clone());
-                let lyric_key = format!("lyric:{}", text(r, "trackId"));
-                if let Some(lyric) = remote.records.get(&lyric_key) {
-                    base.records.insert(lyric_key.clone(), lyric.clone());
-                    local.records.insert(lyric_key, lyric.clone());
-                }
-            }
-        }
-    }
 }
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
@@ -670,6 +508,9 @@ pub fn sync_conflict_options(
 ) -> Result<engine::ConflictMenu, String> {
     let c = database.0.lock().map_err(|_| "数据库正忙")?;
     let cfg = config_from_connection(&c)?.ok_or("尚未连接同步服务")?;
+    if !is_supported_provider(&cfg.provider) {
+        return Err("尚未连接同步服务".into());
+    }
     active(&database, &cfg.uid)?;
     let target: String = c
         .query_row(
@@ -679,6 +520,15 @@ pub fn sync_conflict_options(
         )
         .map_err(|_| "尚未连接同步目标")?;
     engine::get(&c, &target, "conflict-menu")?.ok_or("请先预览同步冲突".into())
+}
+pub(super) fn validate_sync_config(cfg: &Config) -> Result<(), String> {
+    if !is_supported_provider(&cfg.provider) {
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
+    }
+    if !cfg.enabled {
+        return Err("云同步已关闭".into());
+    }
+    Ok(())
 }
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
@@ -691,6 +541,23 @@ pub async fn sync_now(
     automatic: Option<bool>,
 ) -> Result<Outcome, String> {
     let auto = automatic.unwrap_or(false);
+    let cfg = config(&database)?;
+    if !is_supported_provider(&cfg.provider) {
+        if auto {
+            return Ok(Outcome {
+                skipped: true,
+                conflicts: vec![],
+                visibility_error: None,
+                import_error: None,
+                chapters_error: None,
+                favorite_order_error: None,
+                records: 0,
+                bytes: 0,
+                changed: false,
+            });
+        }
+        return Err("客户端已停止支持 BiliMusic 云，请连接坚果云 WebDAV".into());
+    }
     background::run(
         app.try_state::<crate::infrastructure::diagnostics::Diagnostics>()
             .map(|state| state.inner().clone()),
@@ -704,7 +571,6 @@ pub async fn sync_now(
             state.clone(),
             resolution,
             preview,
-            automatic,
         )),
         |outcome| {
             (
@@ -735,19 +601,12 @@ async fn sync_now_inner(
     state: State<'_, SyncState>,
     resolution: Option<String>,
     preview: Option<bool>,
-    automatic: Option<bool>,
 ) -> Result<Outcome, String> {
     let _gate = state.gate.lock().await;
     let cfg = config(&database)?;
-    if !cfg.enabled {
-        return Err("云同步已关闭".into());
-    }
+    validate_sync_config(&cfg)?;
     active(&database, &cfg.uid)?;
     let cancellation = state.begin();
-    // Nutstore V2 joins automatically; only destructive conflicts require a choice.
-    if automatic.unwrap_or(false) && !cfg.initialized && cfg.provider != "webdav" {
-        return Err("请先在设置中预览并确认首次合并".into());
-    }
     if resolution
         .as_deref()
         .is_some_and(|s| !engine::validate_resolution(s))
@@ -757,163 +616,17 @@ async fn sync_now_inner(
     let credentials: transport::Secret =
         serde_json::from_str(&secret(&app, &cfg, None, false)?.ok_or("请重新连接同步服务")?)
             .map_err(|_| "凭据无效，请重新连接")?;
-    let target = storage::target_key(&cfg.provider, &cfg.uid, &cfg.url, &credentials.username)?;
-    if cfg.provider == "webdav" {
-        return tokio::select! {_ = cancellation.cancelled()=>Err("同步已取消".into()), result=async{
-            let outcome=engine::sync(&database,&cfg,&credentials,resolution.as_deref(),preview.unwrap_or(false)).await?;
-            if !preview.unwrap_or(false)&&outcome.conflicts.is_empty(){let updated=config(&database)?;let _=devices::after_sync(&database,&updated,&credentials).await;}
+    tokio::select! {
+        _ = cancellation.cancelled() => Err("同步已取消".into()),
+        result = async {
+            let outcome = engine::sync(&database, &cfg, &credentials, resolution.as_deref(), preview.unwrap_or(false)).await?;
+            if !preview.unwrap_or(false) && outcome.conflicts.is_empty() {
+                let updated = config(&database)?;
+                let _ = devices::after_sync(&database, &updated, &credentials).await;
+            }
             Ok(outcome)
-        }=>result};
+        } => result,
     }
-    if cfg.provider != "cloud" {
-        return Err("未知的同步服务".into());
-    }
-    let (initial, base, history_deletions, session) = {
-        let c = database.0.lock().map_err(|_| "数据库正忙")?;
-        let session =
-            crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?;
-        storage::bind_cloud_baseline(&c, &target)?;
-        let current = storage::export(&c, &cfg.uid, cfg.history)?;
-        let base = c
-            .query_row(
-                "SELECT json FROM sync_target_base WHERE target=?1",
-                [&target],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?
-            .map(|s| serde_json::from_str::<Snapshot>(&s).map_err(|_| "同步基准损坏"))
-            .transpose()?
-            .unwrap_or_else(|| Snapshot::empty(&cfg.uid));
-        let history_deletions = if cfg.history {
-            history_delete::pending(&c, &target)?
-        } else {
-            Default::default()
-        };
-        (current, base, history_deletions, session)
-    };
-    for _ in 0..3 {
-        let response = tokio::select! {
-            _ = cancellation.cancelled() => return Err("同步已取消".into()),
-            response = cloud_transport::read(&cfg, &credentials) => response,
-        };
-        let remote = match response {
-            Ok(r) => r,
-            Err(e) => {
-                if e.contains("授权失效") {
-                    disable_cloud_on_auth_error_if_session(&database, &cfg, &session)?;
-                }
-                return Err(e);
-            }
-        };
-        let mut initial = initial.clone();
-        let mut baseline = base.clone();
-        initial.omit_linked_folders();
-        baseline.omit_linked_folders();
-        initial.omit_followed_season_progress();
-        baseline.omit_followed_season_progress();
-        if remote.legacy_cloud {
-            initial.use_legacy_cloud_format();
-            baseline.use_legacy_cloud_format();
-        }
-        if !remote.track_positions {
-            initial.omit_track_positions();
-            baseline.omit_track_positions();
-        }
-        if !remote.creators {
-            initial.omit_creators();
-            baseline.omit_creators();
-        }
-        if !remote.creator_groups {
-            initial.omit_folder_scopes();
-            baseline.omit_folder_scopes();
-        }
-        let initial_with_full_bias = initial.clone();
-        if !remote.wide_lyric_bias || !remote.lyric_bias_source {
-            cloud_transport::project_lyric_bias(
-                &mut initial,
-                remote.wide_lyric_bias,
-                remote.lyric_bias_source,
-            );
-            cloud_transport::project_lyric_bias(
-                &mut baseline,
-                remote.wide_lyric_bias,
-                remote.lyric_bias_source,
-            );
-        }
-        let mut local = initial.clone();
-        let mut remote_projection = remote.snapshot.clone();
-        if cfg.history {
-            history_delete::merge_cloud_history(
-                &mut baseline,
-                &mut local,
-                &mut remote_projection,
-                &history_deletions,
-                remote.legacy_cloud,
-            );
-        } else {
-            preserve_history(&mut baseline, &mut local, &remote_projection);
-        }
-        let (mut merged, conflicts) =
-            merge(&baseline, &local, &remote_projection, resolution.as_deref());
-        merged.compact(true);
-        merged.restore_missing_tracks();
-        merged.validate(&cfg.uid)?;
-        let bytes = serde_json::to_vec(&merged).unwrap().len();
-        let count = merged.records.len();
-        if preview.unwrap_or(false) || (!conflicts.is_empty() && resolution.is_none()) {
-            return Ok(Outcome {
-                skipped: false,
-                conflicts,
-                visibility_error: None,
-                import_error: None,
-                chapters_error: None,
-                favorite_order_error: None,
-                records: count,
-                bytes,
-                changed: merged != remote.snapshot,
-            });
-        }
-        // A consistent copy is made before the first upload/merge, never from credentials.
-        write_cloud_backup_if_session(&database, &cfg, &session, &initial_with_full_bias)?;
-        if merged != remote.snapshot || remote.version.is_none() {
-            let written = tokio::select! {
-                _ = cancellation.cancelled() => return Err("同步已取消".into()),
-                result = cloud_transport::write(&cfg, &credentials, &remote, &merged) => result,
-            }?;
-            if !written {
-                continue;
-            }
-        }
-        active(&database, &cfg.uid)?;
-        if cancellation.is_cancelled() {
-            return Err("同步已取消".into());
-        }
-        let changed = apply_cloud_sync_commit(
-            &database,
-            &cfg,
-            &session,
-            &target,
-            CloudCommit {
-                remote: &remote,
-                merged: &merged,
-                initial_with_full_bias: &initial_with_full_bias,
-                history_deletions: &history_deletions,
-            },
-        )?;
-        return Ok(Outcome {
-            skipped: false,
-            conflicts: vec![],
-            visibility_error: None,
-            import_error: None,
-            chapters_error: None,
-            favorite_order_error: None,
-            records: count,
-            bytes,
-            changed,
-        });
-    }
-    Err("其它设备正在修改，请稍后重新同步".into())
 }
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
@@ -1010,45 +723,11 @@ pub async fn sync_export(
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
 pub async fn sync_delete_cloud(
-    app: AppHandle,
-    database: State<'_, Database>,
-    state: State<'_, SyncState>,
+    _app: AppHandle,
+    _database: State<'_, Database>,
+    _state: State<'_, SyncState>,
 ) -> Result<(), String> {
-    state.interrupt();
-    let _gate = state.gate.lock().await;
-    let _statistics = state.statistics_gate.lock().await;
-    let mut cfg = config(&database)?;
-    active(&database, &cfg.uid)?;
-    if cfg.provider != "cloud" {
-        return Err("坚果云数据请在专用目录自行管理".into());
-    }
-    let credentials: transport::Secret =
-        serde_json::from_str(&secret(&app, &cfg, None, false)?.ok_or("请先连接BiliMusic云")?)
-            .map_err(|_| "凭据无效")?;
-    let session = {
-        let c = database.0.lock().map_err(|_| "数据库正忙")?;
-        crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?
-    };
-    transport::cloud_delete(&credentials, "vault").await?;
-    {
-        let c = database.0.lock().map_err(|_| "数据库正忙")?;
-        check_cloud_session(&database, &c, &cfg.uid, &session)?;
-        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-        statistics::init(&tx, &database.1, &cfg.uid)?;
-        statistics::put_meta(&tx, "account_sync_paused", "1")?;
-        cfg.enabled = false;
-        cfg.initialized = false;
-        tx.execute(
-            "INSERT INTO sync_settings(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",
-            [serde_json::to_string(&cfg).map_err(|e| e.to_string())?],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM sync_base WHERE provider='cloud'", [])
-            .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
-    }
-    secret(&app, &cfg, None, true)?;
-    Ok(())
+    Err("客户端已停止支持 BiliMusic 云，不再操作云端资料".into())
 }
 
 #[derive(Serialize)]
@@ -1094,9 +773,6 @@ pub(crate) async fn remove_history(
             .optional()
             .map_err(|error| error.to_string())?
             .ok_or("请先完成同步，再删除云端播放记录")?;
-        if cfg.provider == "cloud" {
-            return history_delete::remove_local(&c, ids, session, Some(&target));
-        }
         (cfg, target)
     };
     engine::remove_history_cloud(database, &cfg, &target, ids, session)

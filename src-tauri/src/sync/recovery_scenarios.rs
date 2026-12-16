@@ -1,9 +1,8 @@
 //! R14 end-to-end recovery and session isolation scenarios over real SQLite
 //! files, real legacy schemas/snapshots and the loopback WebDAV store.
 use super::{
-    Config, Database, Outcome,
-    cloud_transport::Remote,
-    engine, history_delete, local_data, repair, statistics, statistics_v2, storage,
+    Config, Database, Outcome, SyncState, background, engine, local_data, repair, statistics,
+    statistics_v2, storage,
     test_dav::{self, Failure, Fault, Gate},
     transport::Secret,
 };
@@ -241,17 +240,6 @@ fn diff_tables(db: &Database, tables: &[&str], before: &[BTreeMap<String, usize>
                 .sum::<usize>()
         })
         .sum()
-}
-
-fn saved_config(db: &Database) -> Config {
-    let raw: String =
-        db.0.lock()
-            .unwrap()
-            .query_row("SELECT json FROM sync_settings WHERE id=1", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-    serde_json::from_str(&raw).unwrap()
 }
 
 fn sync_info_value(db: &Database, table: &str, key: &str) -> Option<String> {
@@ -1169,155 +1157,241 @@ async fn run_account_switch_scenario(aba: bool) {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+async fn counting_cloud_server() -> (
+    String,
+    Arc<std::sync::atomic::AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/api/sync/v1", listener.local_addr().unwrap());
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = hits.clone();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        }
+    });
+    (url, hits, handle)
+}
+
 #[tokio::test]
-async fn cloud_sync_session_guard_blocks_stale_auth_disable_backup_and_commit() {
-    let dir = temp_dir("cloud-guard");
-    let cfg = Config {
-        enabled: true,
-        provider: "cloud".into(),
-        uid: "42".into(),
-        url: "https://bilimusic.cn/api/sync/v1".into(),
-        history: true,
-        statistics: false,
-        initialized: false,
-        device_id: uuid::Uuid::new_v4().to_string(),
-    };
-    let db = file_device(dir.clone(), &cfg);
-    add_track(&db, T1, "Cloud Song", 180);
-    sql(
-        &db,
-        &format!(
-            "INSERT INTO playlists(id,name) VALUES('{P1}','old name');
-             INSERT INTO playlist_items(playlist_id,track_id,position) VALUES('{P1}','{T1}',0);
-             INSERT INTO favorites(track_id) VALUES('{T1}');"
-        ),
-    );
-    let old_session = {
-        let c = db.0.lock().unwrap();
-        account_session(&c).unwrap()
-    };
-    {
-        let c = db.0.lock().unwrap();
-        c.execute(
-            "UPDATE account_session SET token=lower(hex(randomblob(16)))",
-            [],
+async fn legacy_cloud_configs_are_unconnected_with_zero_http_requests_and_preserve_local_data_for_webdav()
+ {
+    use std::sync::atomic::Ordering;
+    let (cloud_url, cloud_hits, cloud_server) = counting_cloud_server().await;
+    let (mut webdav_cfg, secret, _store, dav_server) = test_dav::server().await;
+    webdav_cfg.history = true;
+
+    // 1 & 2: Legacy BiliMusic Cloud enabled=true and enabled=false/initialized=true must both be
+    // treated as unconnected across status, library, background, history-delete, and statistics.
+    for (label, enabled, initialized) in [
+        ("cloud-enabled", true, true),
+        ("cloud-paused-init", false, true),
+    ] {
+        let dir = temp_dir(label);
+        let legacy_cfg = Config {
+            enabled,
+            provider: "cloud".into(),
+            uid: "42".into(),
+            url: cloud_url.clone(),
+            history: true,
+            statistics: true,
+            initialized,
+            device_id: uuid::Uuid::new_v4().to_string(),
+        };
+        let db = file_device(dir.clone(), &legacy_cfg);
+        add_track(&db, T1, "Legacy Local Song", 180);
+        sql(
+            &db,
+            &format!(
+                "INSERT INTO playlists(id,name) VALUES('{P1}','Local kept playlist');
+                 INSERT INTO playlist_items(playlist_id,track_id,position) VALUES('{P1}','{T1}',0);
+                 INSERT INTO favorites(track_id) VALUES('{T1}');
+                 INSERT INTO play_history(track_id,played_at) VALUES('{T1}','2026-12-01 10:00:00.000');
+                 INSERT INTO lyrics(track_id,provider,provider_lyric_id,raw_text,parsed_json,bias_ms,selected_manually,bias_source)
+                    VALUES('{T1}','lrclib','1','[00:01]local','[]',0,1,'none');
+                 INSERT INTO sync_base(provider,json) VALUES('cloud','{{\"legacy\":true}}');
+                 INSERT INTO sync_info(key,value) VALUES('active_target','legacy-cloud-target');
+                 INSERT INTO sync_info(key,value) VALUES('last_success:legacy-cloud-target','2026-12-01 09:00:00');
+                 INSERT INTO sync_target_base(target,json) VALUES('legacy-cloud-target','{{\"legacy\":true}}');"
+            ),
+        );
+        statistics::record(
+            &db.0.lock().unwrap(),
+            &db.1,
+            "42",
+            T1,
+            45.0,
+            None,
+            Some(&format!("legacy-stat-{label}")),
         )
         .unwrap();
-        c.execute(
-            "UPDATE account_session SET token=lower(hex(randomblob(16)))",
-            [],
+
+        let status = super::status_for_database(&db).unwrap();
+        assert_eq!(status.config.provider, "webdav", "{label}");
+        assert!(!status.config.enabled, "{label}");
+        assert!(!status.config.initialized, "{label}");
+        assert_eq!(
+            status.config.url, "https://dav.jianguoyun.com/dav/",
+            "{label}"
+        );
+        assert!(status.last_success.is_none(), "{label}");
+        assert!(
+            status.records > 0,
+            "{label}: local library must stay readable"
+        );
+        assert!(status.bytes > 0, "{label}");
+
+        assert!(super::validate_sync_config(&legacy_cfg).is_err(), "{label}");
+        assert!(super::pause_sync_config(&db, false).is_err(), "{label}");
+        assert!(
+            background::background_eligible(&db).unwrap().is_none(),
+            "{label}"
+        );
+        {
+            let c = db.0.lock().unwrap();
+            assert!(background::context_key(&db, &c).is_err(), "{label}");
+            assert!(
+                statistics::selected_config(&c, "42").unwrap().is_none(),
+                "{label}"
+            );
+            let stat_query = statistics::query(&c, &db.1, "42").unwrap();
+            assert!(stat_query["sync"]["provider"].is_null(), "{label}");
+            assert_eq!(stat_query["sync"]["enabled"], json!(false), "{label}");
+            assert!(stat_query["sync"]["lastSuccess"].is_null(), "{label}");
+            assert!(stat_query["sync"]["error"].is_null(), "{label}");
+            assert!(
+                (stat_query["total"]["seconds"].as_f64().unwrap() - 45.0).abs() < 0.01,
+                "{label}: local statistics must remain intact"
+            );
+        }
+        assert!(
+            statistics::account_config_with_session(&db)
+                .unwrap()
+                .is_none(),
+            "{label}"
+        );
+
+        let session = {
+            let c = db.0.lock().unwrap();
+            account_session(&c).unwrap()
+        };
+        assert!(!super::history_presence(&db, &session).unwrap().can_sync);
+        let sync_state = SyncState::default();
+        assert_eq!(
+            super::remove_history(&db, &sync_state, &[T1.to_owned()], &session)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(count(&db, "play_history"), 0);
+        let queued_cloud_deletes: i64 =
+            db.0.lock()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_info WHERE key LIKE 'history-delete:%'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        assert_eq!(queued_cloud_deletes, 0, "{label}");
+
+        // Local backup still succeeds with all local data preserved and validates cleanly.
+        let (manifest, backup) = local_data::export_payload_for_test(&db, &session).unwrap();
+        assert!(backup.contains("Local kept playlist"));
+        let preview = serde_json::to_value(
+            local_data::local_data_preview_import_payload(manifest, backup).unwrap(),
         )
         .unwrap();
+        assert_eq!(preview["counts"]["playlists"], json!(1), "{label}");
+        assert_eq!(preview["counts"]["favorites"], json!(1), "{label}");
+        assert_eq!(preview["counts"]["lyrics"], json!(1), "{label}");
+        assert_eq!(cloud_hits.load(Ordering::SeqCst), 0, "{label}");
+
+        // Switching to a fresh Jianguoyun WebDAV connection works without reusing legacy Cloud URL/baseline.
+        let mut fresh_webdav = webdav_cfg.clone();
+        fresh_webdav.device_id = uuid::Uuid::new_v4().to_string();
+        super::save(&db, &fresh_webdav).unwrap();
+        let outcome = run_sync(&db, &fresh_webdav, &secret).await;
+        assert!(outcome.conflicts.is_empty(), "{label}");
+        let stat_session = {
+            let c = db.0.lock().unwrap();
+            account_session(&c).unwrap()
+        };
+        statistics_v2::exchange_for_session(&db, &fresh_webdav, &secret, &stat_session)
+            .await
+            .unwrap();
+        assert_eq!(cloud_hits.load(Ordering::SeqCst), 0, "{label}");
+
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
-    let new_session = {
-        let c = db.0.lock().unwrap();
-        account_session(&c).unwrap()
-    };
-    assert_ne!(old_session, new_session);
 
-    let initial = snapshot(&db, "42", true);
-    let mut remote_snapshot = initial.clone();
-    remote_snapshot
-        .records
-        .get_mut(&format!("playlist:{P1}"))
-        .unwrap()
-        .fields
-        .insert("name".into(), json!("remote new name"));
-    let remote = Remote {
-        snapshot: remote_snapshot.clone(),
-        version: Some("\"etag-1\"".into()),
-        legacy_cloud: false,
-        track_positions: true,
-        creators: true,
-        creator_groups: true,
-        wide_lyric_bias: true,
-        lyric_bias_source: true,
-    };
-    let deletions = history_delete::Deletions::new();
-    let target = "target-cloud-guard";
-    let before_data = capture_tables(&db, DATA_TABLES);
-    let before_rollback = capture_tables(&db, ROLLBACK_TABLES);
-
+    // 3: Unconfigured profile stays disconnected and readable locally.
     {
-        let c = db.0.lock().unwrap();
-        assert!(super::check_cloud_session(&db, &c, "42", &old_session).is_err());
+        let dir = temp_dir("unconfigured");
+        std::fs::write(dir.join("active-profile"), "42").unwrap();
+        let c = Connection::open(dir.join("profile.sqlite3")).unwrap();
+        migrations::migrate(&c).unwrap();
+        storage::init(&c).unwrap();
+        let db = Database(Mutex::new(c), dir.clone());
+        add_track(&db, T1, "Unconfigured Song", 180);
+        sql(
+            &db,
+            &format!("INSERT INTO favorites(track_id) VALUES('{T1}');"),
+        );
+        let status = super::status_for_database(&db).unwrap();
+        assert_eq!(status.config.provider, "webdav");
+        assert!(!status.config.enabled);
+        assert!(!status.config.initialized);
+        assert!(status.records > 0);
+        assert!(background::background_eligible(&db).unwrap().is_none());
+        assert!(
+            statistics::account_config_with_session(&db)
+                .unwrap()
+                .is_none()
+        );
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
-    assert!(super::disable_cloud_on_auth_error_if_session(&db, &cfg, &old_session).is_err());
-    assert!(
-        saved_config(&db).enabled,
-        "stale auth error disabled cloud sync"
-    );
-    assert!(super::write_cloud_backup_if_session(&db, &cfg, &old_session, &initial).is_err());
-    assert!(sync_info_value(&db, "sync_info", "backup").is_none());
-    let error = super::apply_cloud_sync_commit(
-        &db,
-        &cfg,
-        &old_session,
-        target,
-        super::CloudCommit {
-            remote: &remote,
-            merged: &remote_snapshot,
-            initial_with_full_bias: &initial,
-            history_deletions: &deletions,
-        },
-    )
-    .unwrap_err();
-    assert_eq!(error, "同步账号会话已变更");
-    assert_eq!(diff_tables(&db, DATA_TABLES, &before_data), 0);
-    assert_eq!(diff_tables(&db, ROLLBACK_TABLES, &before_rollback), 0);
-    assert!(!saved_config(&db).initialized);
-    assert!(
-        !db.0
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sync_target_base WHERE target=?1)",
-                [target],
-                |r| r.get::<_, bool>(0),
-            )
-            .unwrap()
-    );
 
-    let changed = super::apply_cloud_sync_commit(
-        &db,
-        &cfg,
-        &new_session,
-        target,
-        super::CloudCommit {
-            remote: &remote,
-            merged: &remote_snapshot,
-            initial_with_full_bias: &initial,
-            history_deletions: &deletions,
-        },
-    )
-    .unwrap();
-    assert!(changed);
-    assert!(saved_config(&db).initialized);
-    assert_eq!(
-        db.0.lock()
-            .unwrap()
-            .query_row("SELECT name FROM playlists WHERE id=?1", [P1], |r| r
-                .get::<_, String>(0),)
-            .unwrap(),
-        "remote new name"
-    );
-    assert!(
-        db.0.lock()
-            .unwrap()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sync_target_base WHERE target=?1)",
-                [target],
-                |r| r.get::<_, bool>(0),
-            )
-            .unwrap()
-    );
-    super::write_cloud_backup_if_session(&db, &cfg, &new_session, &initial).unwrap();
-    let backup = sync_info_value(&db, "sync_info", "backup").unwrap();
-    let stored_backup: super::model::Snapshot = serde_json::from_str(&backup).unwrap();
-    assert_eq!(stored_backup, initial);
-    super::disable_cloud_on_auth_error_if_session(&db, &cfg, &new_session).unwrap();
-    assert!(!saved_config(&db).enabled);
+    // 4: Normal WebDAV profile syncs library and statistics end-to-end with zero Cloud requests.
+    {
+        let dir = temp_dir("normal-webdav");
+        let db = file_device(dir.clone(), &webdav_cfg);
+        assert!(background::background_eligible(&db).unwrap().is_some());
+        assert!(
+            statistics::account_config_with_session(&db)
+                .unwrap()
+                .is_some()
+        );
+        let outcome = run_sync(&db, &webdav_cfg, &secret).await;
+        assert!(outcome.conflicts.is_empty());
+        let snap = snapshot(&db, "42", true);
+        assert!(snap.records.contains_key(&format!("playlist:{P1}")));
+        let session = {
+            let c = db.0.lock().unwrap();
+            account_session(&c).unwrap()
+        };
+        statistics_v2::exchange_for_session(&db, &webdav_cfg, &secret, &session)
+            .await
+            .unwrap();
+        assert!(statistics_total_ms(&db) >= 45_000);
+        assert_eq!(cloud_hits.load(Ordering::SeqCst), 0);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
-    drop(db);
-    std::fs::remove_dir_all(dir).unwrap();
+    cloud_server.abort();
+    dav_server.abort();
 }

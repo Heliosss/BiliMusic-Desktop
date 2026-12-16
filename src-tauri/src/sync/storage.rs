@@ -35,6 +35,7 @@ pub fn target_key(
 }
 
 /// Claim the original BiliMusic Cloud baseline once, before replacing its credentials.
+#[cfg(test)]
 pub(super) fn bind_cloud_baseline(c: &Connection, target: &str) -> Result<(), String> {
     init(c)?;
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
