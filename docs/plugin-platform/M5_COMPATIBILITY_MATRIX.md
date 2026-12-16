@@ -42,25 +42,73 @@
 
 ## 平台依赖隔离
 
-`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块内，不得泄漏到全局 `[dependencies]`：
+`src-tauri/Cargo.toml` 中的平台专有 crate 必须位于对应的 `[target.'cfg(...)'.dependencies]` 条件块内，不得泄漏到全局 `[dependencies]`。脚本内置 Rust `cfg(...)` 递归下降解析器与布尔求值器，支持 `all(...)`、`any(...)`、`not(...)`、键值对 `target_os` / `target_env` / `target_family` 以及 `unix`、`windows`、`desktop`、`mobile` 标识符，也解析裸目标三元组条件块（例如 `x86_64-pc-windows-msvc`）。
 
-- macOS：`objc2*`、`mac-notification-sys`、Apple 基础桥接依赖（`objc2*` 允许出现在 macOS/iOS 的 Apple 条件块）。
-- Windows：`windows`、`windows-*`、`winreg`、`webview2-com*`。
-- Android：`tauri-plugin-android-player`、`jni`、`ndk` 等。
-- iOS：`tauri-plugin-ios-player` 及 Apple 条件块依赖。
-- Linux：`gtk*`、`webkit2gtk*`。
+对每个目标环境画像逐一求值并生成 `platformDependencies.effectiveDependenciesByTarget`：
 
-脚本解析 target 条件块并重新检查全局依赖与各条件块；发现全局泄漏或放错平台条件块时 `--check` 以非零状态退出。
+| 画像 | `target_os` | `target_env` | `target_family` | 说明 |
+| --- | --- | --- | --- | --- |
+| `macos` | `macos` | 空 | `unix` | 桌面端 |
+| `windows` | `windows` | `msvc` | `windows` | 桌面端 |
+| `linux` | `linux` | `gnu` | `unix` | 桌面端 |
+| `android` | `android` | 空 | `unix` | 移动端 |
+| `ios` | `ios` | 空 | `unix` | 移动端 |
+| `harmony` | `linux` | `ohos` | `unix` | 鸿蒙（Linux 目标 OS + OHOS 环境） |
+
+平台专有依赖规则在全部非允许目标上求值结果必须严格为 `false`，任一越界或 `cfg` 无法解析都会输出「依赖名 + 条件表达式 + 越界平台列表」违规：
+
+- macOS / Apple：`objc2*` 仅允许 macOS 与 iOS；`mac-notification-sys`、`cocoa`、`core-foundation*` 仅允许 macOS。
+- Windows：`windows`、`windows-*`、`winreg`、`webview2-com*` 仅允许 Windows。
+- Android：`tauri-plugin-android-player`、`jni`、`ndk` 等仅允许 Android。
+- iOS：`tauri-plugin-ios-player` 仅允许 iOS。
+- Linux：`gtk*`、`webkit2gtk*` 仅允许 Linux 且不得泄漏到鸿蒙；例如 `cfg(all(target_os = "linux", not(target_env = "ohos")))` 在 `linux` 为 `true`、在 `harmony` 为 `false`。去掉 `not(target_env = "ohos")` 或写成 `any(target_os = "linux", target_env = "ohos")` 会被判定越界。
+
+负向回归用例覆盖 `any(target_os = "windows", target_os = "linux")` 携带 `winreg`、`not(target_os = "macos")` 携带 `winreg`、`gtk` 条件泄漏到鸿蒙以及不可解析的 `cfg(...)`，均要求 `collectCompatMatrix` / `validateCompatMatrix` 与 CLI `--check` 失败并指出越界平台。
+
+## 冻结清单与版本锁定
+
+`docs/plugin-platform/m5-compat-lock.json` 是仓内冻结锁文件，生成与对照彻底分离：
+
+```sh
+# 重新生成冻结清单（修改契约文件或包版本后显式执行）
+node scripts/plugins/m5-compat-matrix.mjs --freeze docs/plugin-platform/m5-compat-lock.json
+
+# 默认对照 docs/plugin-platform/m5-compat-lock.json；--lock 可指定自定义锁文件
+node scripts/plugins/m5-compat-matrix.mjs --check
+node scripts/plugins/m5-compat-matrix.mjs --check --lock <lock.json>
+```
+
+冻结清单锁定 `host.packageVersion`、`host.cargoPackageVersion`、`host.hostApiVersion`、三个插件包的版本 / 导出表 / 依赖、六个契约与样本文件的真实 `sha256` 与 `bytes`，以及传入外部输入时可选的外部签名目录文件摘要与签名包摘要。`--check` 逐项比对实时计算结果，任一条目（哪怕改动 1 个字节的契约/样本文件或只修改包版本号）都会失败并输出 `字段: expected ..., actual ...` 差异。脚本导出 `createCompatLock(matrix)` 与 `compareCompatLock(matrix, lock)` 供回归测试和后续 R18 复用；`--root <dir>` 可指向临时副本做隔离验证。
+
+## 签名目录与实包校验
+
+`verifyCatalogAndInstallerMatrix(rootDir, options)` 以及 CLI 参数串联真实签名目录、签名包与宿主安装器选包逻辑：
+
+```sh
+node scripts/plugins/m5-compat-matrix.mjs --check \
+  --catalog <签名目录> --package <真实 .bmplugin 路径> \
+  --public-key <公钥 PEM> [--recovery-public-key <PEM>] [--verify-v2] [--verify-v3] [--desktop-only]
+```
+
+- **真实签名目录**：通过 `scripts/plugins/catalog.mjs` 的 `verifyDistribution` 校验目录签名、目录结构与包摘要（`--verify-v2` / `--verify-v3` / `--desktop-only` 与目录发布模式对应）。
+- **真实签名原包**：读取并校验 `.bmplugin` 归档、`packages/plugin-sdk/contract.mjs` 的 `validateManifest`，与目录中发布条目的 `sha256` / `size` 及 `verifyExecutableManifest` 交叉核对。
+- **新旧宿主选包**：加载真实 `src/services/pluginRegistry.ts` 的 `pluginReleases` / `pluginCapability` / `supportsPluginPermission`，验证旧包（`minAppVersion: 0.6.0`）在新宿主（`0.6.2`）可选、旧宿主（`0.5.0` 或仅旧权限集）回退兼容旧版或拒绝更高版本/未支持必需权限、新包在新宿主可选、必需能力缺失拒装、可选能力缺失降级不阻断。
+- **篡改拒绝**：签名目录或包内容篡改 1 个字节均严格拒装；函数同时主动执行 1 字节篡改自检并写入报告。
+- **待外部实物的边界**：未传入官方线上实包 `licpp.music-charts@0.2.4`（期望 SHA-256 `5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff`）时，报告将该外部实物对照项明确标为 `status: "pending"` 并提示通过 `--package <path>` 传入本地文件；测试构造的签名样本只用于验证流程，不会被当作外部官方真包通过。
+
+`--freeze` 与 `--catalog` / `--package` / `--public-key` 同时使用时，会把已校验的外部目录文件摘要与签名包摘要写入锁文件的 `external` 条目；`--check` 携带相同外部输入时同时比对这部分摘要。
 
 ## 校验入口
 
 ```sh
+node scripts/plugins/m5-compat-matrix.mjs --freeze docs/plugin-platform/m5-compat-lock.json
 node scripts/plugins/m5-compat-matrix.mjs --check
 node scripts/plugins/m5-compat-matrix.mjs --json
+node scripts/plugins/m5-compat-matrix.mjs --check --catalog <签名目录> --package <真实 .bmplugin> --public-key <PEM>
 node --test tests/r17-platform-compat-matrix.test.mjs
 cd src-tauri && cargo test --lib platform_adapter && cargo test --lib executable_package
 npm run architecture:baseline:check
 python3 scripts/release_changelog.py --check
 ```
 
-`--check` 校验版本对齐、上游待合入状态、导出表、六个契约文件摘要、平台依赖隔离与四组兼容场景；`--json` 输出可重复的完整矩阵记录，`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试同时通过 esbuild 加载真实 `pluginRegistry.ts` 与 `plugin-sdk/contract.mjs` 验证必需/可选能力与未知权限拒绝，并核对架构例外清单已全量清零。
+`--check` 校验版本对齐、上游待合入状态、导出表、六个契约文件摘要、平台 `cfg` 全量求值与依赖隔离、四组兼容场景，并对照冻结清单输出差异；`--json` 输出可重复的完整矩阵记录与校验结果；`--baseline <40 位提交>` 可固定宿主基线 SHA。回归测试使用临时副本固化 `cfg(...)` 越界与锁文件差异负向用例，并通过 `scripts/plugins/catalog.mjs` 真实签发流程构造签名目录与 `.bmplugin` 实包，校验新旧宿主选包、必需/可选能力回退与 1 字节篡改拒装，同时核对架构例外清单已全量清零。
