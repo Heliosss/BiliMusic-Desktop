@@ -474,6 +474,7 @@ export type SdkDispatch = (method: 'command' | 'view' | 'event' | 'extension' | 
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const own = (value: unknown, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key)
+let sdkInstanceCounter = 0
 
 function encodeBytes(bytes: Uint8Array): string {
   const chunks: string[] = []
@@ -590,8 +591,11 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
   const sdk: Record<string, Record<string, (...args: unknown[]) => unknown>> = Object.create(null)
   const commands = new Map<string, CommandCallback>()
   const views = new Map<string, ViewHandlers>()
-  const extensions = new Map<string, ExtensionProvider>()
+  const extensionBindings = new Map<string, {callback: ExtensionProvider; token: string; sequence: number}>()
+  const extensionSequences = new Map<string, number>()
   const extensionCleanup = new Map<string, Cleanup>()
+  const instanceNonce = `${++sdkInstanceCounter}-${Date.now().toString(36)}`
+  let nextBindingSequence = 0
   const tools = new Map<string, ToolHandler>()
   const listeners = new Map<string, Set<EventRegistration>>()
   const unsubscribe = new Map<string, Cleanup | void>()
@@ -615,18 +619,28 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
     'extensions.provide': (descriptor, callback) => {
       const info = descriptor as {contract: string; version: number}
       const id = `${info.contract}@${info.version}`
-      const release = bind(extensions, id, callback as ExtensionProvider)
+      if (extensionBindings.has(id)) throw new PluginError('conflict', 'Plugin callback is already registered')
+      const sequence = (extensionSequences.get(id) ?? 0) + 1
+      extensionSequences.set(id, sequence)
+      const token = `cb:${instanceNonce}:${++nextBindingSequence}`
+      const binding = {callback: callback as ExtensionProvider, token, sequence}
+      extensionBindings.set(id, binding)
       let deregister: Cleanup | void
+      const descriptorWithToken = {...info, callbackToken: token}
       try {
-        deregister = transport.register?.('extension', id, info)
+        deregister = transport.register?.('extension', id, descriptorWithToken)
       } catch (error) {
-        release()
+        if (extensionBindings.get(id) === binding) extensionBindings.delete(id)
+        if ((extensionSequences.get(id) ?? 0) === sequence) {
+          if (sequence === 1) extensionSequences.delete(id)
+          else extensionSequences.set(id, sequence - 1)
+        }
         throw sdkError(error)
       }
       const off = () => {
         if (extensionCleanup.get(id) !== off) return
         extensionCleanup.delete(id)
-        release()
+        if (extensionBindings.get(id) === binding) extensionBindings.delete(id)
         if (typeof deregister === 'function') deregister()
       }
       extensionCleanup.set(id, off)
@@ -709,6 +723,22 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
     Object.freeze(api)
   }
 
+  function resolveExtensionBinding(message: Record<string, unknown>) {
+    const id = `${message.contract}@${message.version}`
+    const binding = extensionBindings.get(id)
+    const expected = message.$registration
+    if (expected !== undefined && expected !== null && typeof expected !== 'string') throw new PluginError('invalid_argument', 'Invalid plugin registration identity')
+    if (!binding) {
+      if (typeof expected === 'string') throw new PluginError('stale_context', 'Plugin extension provider is no longer current')
+      throw new PluginError('not_found', 'Plugin extension provider is not registered')
+    }
+    if (typeof expected === 'string') {
+      const current = expected === '$initial' ? binding.sequence === 1 : binding.token === expected
+      if (!current) throw new PluginError('stale_context', 'Plugin extension provider is no longer current')
+    }
+    return binding
+  }
+
   async function dispatch(method: 'command' | 'view' | 'event' | 'extension' | 'tool', args: Json): Promise<Json> {
     const message = decodeSdkValue(args) as Record<string, unknown>
     switch (method) {
@@ -725,9 +755,8 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
         return encodeSdkValue(await callback(message.payload, message.window))
       }
       case 'extension': {
-        const callback = extensions.get(`${message.contract}@${message.version}`)
-        if (!callback) throw new PluginError('not_found', 'Plugin extension provider is not registered')
-        return encodeSdkValue(await callback({method: message.method, input: message.input}))
+        const binding = resolveExtensionBinding(message)
+        return encodeSdkValue(await binding.callback({method: message.method, input: message.input}))
       }
       case 'event': {
         const callbacks = listeners.get(message.event as string) ?? []
@@ -752,7 +781,8 @@ export function createSdk(transport: SdkTransport): {sdk: Sdk; dispatch: SdkDisp
     listeners.clear()
     commands.clear()
     views.clear()
-    extensions.clear()
+    extensionBindings.clear()
+    extensionSequences.clear()
     tools.clear()
   }
 

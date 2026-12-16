@@ -3,7 +3,10 @@ use crate::{
         bmmcp::registry::ToolRegistry,
         database::{Database, account_session},
         diagnostics::Step,
-        plugins::{ExecutablePlugin, Grant, PluginRegistry, blob::BlobIdentity, providers},
+        plugins::{
+            ExecutablePlugin, Grant, PluginRegistry, blob::BlobIdentity,
+            plugin_statistics_authorized, providers,
+        },
     },
     plugin_runtime::{
         HostCallback, PageStage, PluginCall, PluginFailure, PluginRuntime, RuntimeObserver,
@@ -52,6 +55,8 @@ pub struct DispatchCallContext {
     pub trace_id: Option<String>,
     pub caller_instance: Option<String>,
     pub auth_version: Option<String>,
+    pub expected_instance: Option<String>,
+    pub registration_id: Option<String>,
 }
 
 fn arbitrate_budget(
@@ -68,6 +73,37 @@ fn arbitrate_budget(
 fn validate_request_id(request_id: &str) -> Result<(), PluginFailure> {
     if request_id.is_empty() || request_id.len() > 128 {
         return Err(PluginFailure::new("invalid_argument", "请求标识无效"));
+    }
+    Ok(())
+}
+
+/// Installs the authoritative callback registration identity from the host call
+/// context into the provider payload. Payload fields are untrusted input: a
+/// forged or conflicting `$registration` is rejected, and without an
+/// authoritative context any internal marker is stripped.
+fn apply_provider_registration(
+    payload: &mut Value,
+    call_context: Option<&DispatchCallContext>,
+) -> Result<(), PluginFailure> {
+    let expected = call_context.and_then(|context| context.registration_id.as_deref());
+    let object = payload
+        .as_object_mut()
+        .ok_or_else(|| PluginFailure::new("invalid_argument", "扩展接口参数无效"))?;
+    match expected {
+        Some(expected) => {
+            if let Some(existing) = object.get("$registration")
+                && existing.as_str() != Some(expected)
+            {
+                return Err(stale_context());
+            }
+            object.insert(
+                "$registration".to_owned(),
+                Value::String(expected.to_owned()),
+            );
+        }
+        None => {
+            object.remove("$registration");
+        }
     }
     Ok(())
 }
@@ -214,26 +250,27 @@ impl FrontendBridge {
             return super::plugin_storage::queue_read(app, owner, call).await;
         }
         if call.method == "statistics.query" {
-            if !owner
-                .grants
-                .iter()
-                .any(|grant| grant.name == "statistics.read")
-            {
-                return Err(PluginFailure::new(
-                    "permission_denied",
-                    "插件未获得统计读取授权",
-                ));
+            let registry = app.state::<PluginRegistry>();
+            super::plugin_statistics::authorize(
+                &owner.grants,
+                registry.plugin_statistics_available(),
+            )?;
+            if !statistics_dispatch_valid(owner) || !owner.is_current(app).await? {
+                return Err(stale_context());
             }
             let application = app.clone();
-            let account = owner.account.clone();
+            let account = owner.account().to_owned();
             let args = call.args;
             let result = tauri::async_runtime::spawn_blocking(move || {
                 super::plugin_statistics::query(&application, &account, args)
             })
             .await
             .map_err(|_| internal())?;
-            if *call.cancelled.borrow() || !owner.is_current(app).await? {
+            if *call.cancelled.borrow() {
                 return Err(cancelled());
+            }
+            if !statistics_dispatch_valid(owner) || !owner.is_current(app).await? {
+                return Err(stale_context());
             }
             return result;
         }
@@ -1118,6 +1155,112 @@ fn cancelled() -> PluginFailure {
 fn internal() -> PluginFailure {
     PluginFailure::new("internal", "插件宿主暂时不可用")
 }
+fn stale_context() -> PluginFailure {
+    PluginFailure::new("stale_context", "插件、权限或实例已切换")
+}
+
+fn canonicalize_json(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(canonicalize_json).collect()),
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let mut ordered = serde_json::Map::new();
+            for key in keys {
+                if let Some(entry) = map.get(key) {
+                    ordered.insert(key.clone(), canonicalize_json(entry));
+                }
+            }
+            Value::Object(ordered)
+        }
+        _ => value.clone(),
+    }
+}
+
+fn hash_utf8(value: &str) -> String {
+    let mut h1: u32 = 0x811c_9dc5;
+    let mut h2: u32 = 0x050c_5d1f;
+    for &byte in value.as_bytes() {
+        h1 = (h1 ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        h2 = (h2 ^ u32::from(byte ^ 0x5a)).wrapping_mul(0x0100_0193);
+    }
+    format!("{h1:08x}{h2:08x}")
+}
+
+fn grants_fingerprint(grants: &[Grant]) -> String {
+    let mut entries: Vec<(String, String)> = grants
+        .iter()
+        .map(|grant| {
+            let scope = match grant.scope.as_ref() {
+                None | Some(Value::Null) => String::new(),
+                Some(value) => serde_json::to_string(&canonicalize_json(value)).unwrap_or_default(),
+            };
+            (grant.name.clone(), scope)
+        })
+        .collect();
+    entries.sort();
+    hash_utf8(&serde_json::to_string(&entries).unwrap_or_default())
+}
+
+fn auth_version_matches(expected: Option<&str>, digest: &str, grants: &[Grant]) -> bool {
+    let Some(expected) = expected else {
+        return true;
+    };
+    let mut parts = expected.split(':');
+    if parts.next() != Some(digest) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(expected_grants) => expected_grants == grants_fingerprint(grants),
+    }
+}
+
+fn verify_executable_auth(
+    auth_version: Option<&str>,
+    plugin: &ExecutablePlugin,
+) -> Result<(), PluginFailure> {
+    if auth_version_matches(auth_version, &plugin.digest, &plugin.grants) {
+        Ok(())
+    } else {
+        Err(stale_context())
+    }
+}
+
+fn verify_owner_dispatch(
+    owner: &Owner,
+    plugin_id: &str,
+    account: &str,
+    expected_instance: Option<&str>,
+    auth_version: Option<&str>,
+) -> Result<(), PluginFailure> {
+    let valid = owner.is_active()
+        && owner.id == plugin_id
+        && owner.account() == account
+        && expected_instance.is_none_or(|expected| owner.instance == expected)
+        && auth_version_matches(auth_version, &owner.digest, &owner.grants);
+    if valid { Ok(()) } else { Err(stale_context()) }
+}
+
+async fn invoke_authorized_instance<F, Fut>(
+    owner: &Owner,
+    plugin_id: &str,
+    account: &str,
+    expected_instance: Option<&str>,
+    auth_version: Option<&str>,
+    invoke: F,
+) -> Result<Value, PluginFailure>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Reply>,
+{
+    verify_owner_dispatch(owner, plugin_id, account, expected_instance, auth_version)?;
+    invoke().await
+}
+
+fn statistics_dispatch_valid(owner: &Owner) -> bool {
+    owner.is_active() && plugin_statistics_authorized(&owner.grants)
+}
 
 fn safe_mode_path(app: &AppHandle) -> Result<std::path::PathBuf, PluginFailure> {
     Ok(app
@@ -1415,10 +1558,19 @@ pub(super) async fn call_provider(
     queue_resolution: bool,
     account: String,
     mut payload: Value,
+    expected_instance: Option<String>,
     call_context: Option<DispatchCallContext>,
 ) -> Reply {
     const MAX_INPUT: usize = 64 * 1024;
     const MAX_OUTPUT: usize = 256 * 1024;
+    let expected_instance = expected_instance.or_else(|| {
+        call_context
+            .as_ref()
+            .and_then(|context| context.expected_instance.clone())
+    });
+    let auth_version = call_context
+        .as_ref()
+        .and_then(|context| context.auth_version.clone());
     let request_id = call_context
         .as_ref()
         .and_then(|context| context.request_id.clone());
@@ -1443,6 +1595,7 @@ pub(super) async fn call_provider(
         PROVIDER_TIMEOUT,
     )?;
     let deadline = tokio::time::Instant::now() + budget;
+    apply_provider_registration(&mut payload, call_context.as_ref())?;
     if serde_json::to_vec(&payload).map_or(true, |bytes| bytes.len() > MAX_INPUT) {
         return Err(PluginFailure::new("limit_exceeded", "扩展接口参数过大"));
     }
@@ -1499,6 +1652,7 @@ pub(super) async fn call_provider(
             return Err(PluginFailure::new("not_found", "插件未声明可用的扩展接口"));
         }
     }
+    verify_executable_auth(auth_version.as_deref(), plugin)?;
     let mut cancel_guard = match request_id.clone() {
         Some(request_id) => Some(host.dispatches.register(request_id)?),
         None => None,
@@ -1514,18 +1668,72 @@ pub(super) async fn call_provider(
         activation["queueResolution"] = json!(true);
     }
     let operation = async {
+        verify_executable_auth(auth_version.as_deref(), plugin)?;
+        if let Some(expected) = expected_instance.as_deref() {
+            let instances = host.instances.lock().await;
+            let live = instances.get(&plugin.manifest.id).is_some_and(|instance| {
+                instance.owner.instance == expected
+                    && instance.owner.id == plugin.manifest.id
+                    && instance.owner.account() == account.as_str()
+                    && instance.owner.is_active()
+                    && instance.runtime.is_running()
+            });
+            if !live {
+                return Err(stale_context());
+            }
+        }
         let instance = host.start(app, plugin, account.clone(), activation).await?;
-        let result = instance
-            .runtime
-            .invoke_with_budget("extension", payload, Some(deadline), request_id.clone())
-            .await?;
-        if !instance.owner.is_current(app).await? {
-            return Err(cancelled());
-        }
-        if serde_json::to_vec(&result).map_or(true, |bytes| bytes.len() > MAX_OUTPUT) {
-            return Err(PluginFailure::new("limit_exceeded", "扩展接口返回内容过大"));
-        }
-        Ok(result)
+        invoke_authorized_instance(
+            &instance.owner,
+            &plugin.manifest.id,
+            &account,
+            expected_instance.as_deref(),
+            auth_version.as_deref(),
+            || async {
+                if !instance.owner.is_current(app).await? {
+                    return Err(stale_context());
+                }
+                if let Some(expected) = expected_instance.as_deref() {
+                    let instances = host.instances.lock().await;
+                    let live = instances.get(&plugin.manifest.id).is_some_and(|current| {
+                        Arc::ptr_eq(current, &instance)
+                            && current.owner.instance == expected
+                            && current.runtime.is_running()
+                    });
+                    if !live {
+                        return Err(stale_context());
+                    }
+                }
+                let result = instance
+                    .runtime
+                    .invoke_with_budget("extension", payload, Some(deadline), request_id.clone())
+                    .await?;
+                if !instance.owner.is_current(app).await? {
+                    return Err(stale_context());
+                }
+                if let Some(expected) = expected_instance.as_deref() {
+                    let instances = host.instances.lock().await;
+                    let live = instances.get(&plugin.manifest.id).is_some_and(|current| {
+                        Arc::ptr_eq(current, &instance) && current.owner.instance == expected
+                    });
+                    if !live {
+                        return Err(stale_context());
+                    }
+                }
+                verify_owner_dispatch(
+                    &instance.owner,
+                    &plugin.manifest.id,
+                    &account,
+                    None,
+                    auth_version.as_deref(),
+                )?;
+                if serde_json::to_vec(&result).map_or(true, |bytes| bytes.len() > MAX_OUTPUT) {
+                    return Err(PluginFailure::new("limit_exceeded", "扩展接口返回内容过大"));
+                }
+                Ok(result)
+            },
+        )
+        .await
     };
     let caller_stopped = async {
         let Some(request) = caller_request else {
@@ -1674,7 +1882,9 @@ pub async fn extension_dispatch(
     }
     let account = current_account(window.app_handle())?;
     // A usage snapshot belongs to a live subscriber. Never start a new plugin for it.
-    if expected_instance.is_some() || (kind == "event" && payload["event"] == "storage.changed") {
+    if (expected_instance.is_some() && kind != "extension")
+        || (kind == "event" && payload["event"] == "storage.changed")
+    {
         let expected = expected_instance.ok_or_else(cancelled)?;
         let request_id = call_context
             .as_ref()
@@ -1752,6 +1962,11 @@ pub async fn extension_dispatch(
         None,
     );
     if kind == "extension" {
+        let expected = expected_instance.or_else(|| {
+            call_context
+                .as_ref()
+                .and_then(|context| context.expected_instance.clone())
+        });
         return call_provider(
             window.app_handle(),
             &host,
@@ -1760,6 +1975,7 @@ pub async fn extension_dispatch(
             false,
             account,
             payload,
+            expected,
             call_context,
         )
         .await;
@@ -2137,5 +2353,297 @@ mod tests {
         drop(guard);
         let error = registry.register("req-79".into()).err().unwrap();
         assert_eq!(error.code, "cancelled");
+    }
+
+    fn statistics_owner(instance: &str, grants: Vec<Grant>) -> Owner {
+        Owner {
+            id: "author.stats".into(),
+            version: "1.0.0".into(),
+            digest: "digest-stats-1".into(),
+            instance: instance.into(),
+            account: "acct".into(),
+            manifest: json!({}),
+            grants,
+            blob_identity: None,
+            active: AtomicBool::new(true),
+            authority_expires_at: AtomicU64::new(u64::MAX),
+            authority_epoch: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_dispatch_rejects_replaced_or_revoked_instance_before_invoking_it() {
+        let grants = vec![Grant {
+            name: "extensions.provide".into(),
+            scope: Some(json!({"contracts": ["demo.format"]})),
+        }];
+        let mut old = statistics_owner("instance-old", grants.clone());
+        old.id = "author.provider".into();
+        let auth = format!("{}:{}:1", old.digest, grants_fingerprint(&old.grants));
+        assert!(auth_version_matches(Some(&auth), &old.digest, &old.grants));
+
+        let mut replacement = statistics_owner("instance-new", grants);
+        replacement.id = "author.provider".into();
+
+        let received = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = received.clone();
+        let error = invoke_authorized_instance(
+            &replacement,
+            "author.provider",
+            "acct",
+            Some("instance-old"),
+            Some(&auth),
+            || async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, PluginFailure>(json!({}))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "stale_context");
+        assert_eq!(received.load(Ordering::SeqCst), 0);
+
+        let mut replacement_same_digest =
+            statistics_owner("instance-new", replacement.grants.clone());
+        replacement_same_digest.id = "author.provider".into();
+        let counter = received.clone();
+        let error = invoke_authorized_instance(
+            &replacement_same_digest,
+            "author.provider",
+            "acct",
+            None,
+            Some(&format!(
+                "digest-other:{}:1",
+                grants_fingerprint(&replacement_same_digest.grants)
+            )),
+            || async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, PluginFailure>(json!({}))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "stale_context");
+        assert_eq!(received.load(Ordering::SeqCst), 0);
+
+        // Revocation while the request is queued: active flag is cleared before
+        // entering the instance, so the invocation closure never runs.
+        let mut revoked = statistics_owner("instance-old", replacement.grants.clone());
+        revoked.id = "author.provider".into();
+        revoked.active.store(false, Ordering::Release);
+        let counter = received.clone();
+        let error = invoke_authorized_instance(
+            &revoked,
+            "author.provider",
+            "acct",
+            Some("instance-old"),
+            Some(&auth),
+            || async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, PluginFailure>(json!({}))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "stale_context");
+        assert_eq!(received.load(Ordering::SeqCst), 0);
+
+        // Sanity: the exact matching generation is allowed to enter.
+        let confirmed = statistics_owner("instance-old", replacement.grants.clone());
+        let mut confirmed = confirmed;
+        confirmed.id = "author.provider".into();
+        let counter = received.clone();
+        let value = invoke_authorized_instance(
+            &confirmed,
+            "author.provider",
+            "acct",
+            Some("instance-old"),
+            Some(&auth),
+            || async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, PluginFailure>(json!({"ok": true}))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(value, json!({"ok": true}));
+        assert_eq!(received.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn statistics_query_requires_explicit_grant_and_never_inherits_permissions() {
+        use crate::infrastructure::plugins::Platform;
+        assert!(crate::infrastructure::plugins::plugin_statistics_available(
+            Platform::Macos
+        ));
+        let inherited = vec![
+            Grant {
+                name: "library.read".into(),
+                scope: None,
+            },
+            Grant {
+                name: "extensions.provide".into(),
+                scope: Some(json!({"contracts": ["catalog.lyrics-search"]})),
+            },
+        ];
+        assert_eq!(
+            super::super::plugin_statistics::authorize(&[], false)
+                .unwrap_err()
+                .code,
+            "unsupported"
+        );
+        assert_eq!(
+            super::super::plugin_statistics::authorize(&inherited, true)
+                .unwrap_err()
+                .code,
+            "permission_denied"
+        );
+        let own = vec![Grant {
+            name: "statistics.read".into(),
+            scope: None,
+        }];
+        assert!(super::super::plugin_statistics::authorize(&own, true).is_ok());
+
+        let mut owner = statistics_owner("stats-instance", own.clone());
+        assert!(statistics_dispatch_valid(&owner));
+        owner.grants.clear();
+        assert!(!statistics_dispatch_valid(&owner));
+        owner.grants = own;
+        owner.active.store(false, Ordering::Release);
+        assert!(!statistics_dispatch_valid(&owner));
+    }
+
+    #[test]
+    fn statistics_query_connection_executes_authorized_query_and_checks_account() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE listening_buckets (source TEXT, month TEXT, json TEXT);
+                 CREATE TABLE listening_meta (key TEXT, value TEXT);
+                 INSERT INTO listening_meta VALUES ('migrated','1');
+                 CREATE TABLE tracks (id TEXT PRIMARY KEY, title TEXT, artist TEXT);
+                 CREATE TABLE metadata_overrides (track_id TEXT PRIMARY KEY, title TEXT, artist TEXT);",
+            )
+            .unwrap();
+        let session = crate::infrastructure::database::account_session(&connection).unwrap();
+        let input = json!({
+            "startMs": 1_738_339_200_000i64,
+            "endMs": 1_738_598_400_000i64,
+            "dimension": "summary"
+        });
+        let report = super::super::plugin_statistics::query_connection(
+            &connection,
+            "current",
+            &session,
+            vec![input.clone()],
+        )
+        .unwrap();
+        assert_eq!(report["items"][0]["id"], "summary");
+        assert_eq!(report["coverage"]["timezone"], "Asia/Shanghai");
+        let stale = super::super::plugin_statistics::query_connection(
+            &connection,
+            "current",
+            "other-account",
+            vec![input],
+        )
+        .unwrap_err();
+        assert_eq!(stale.code, "stale_context");
+        let invalid = super::super::plugin_statistics::query_connection(
+            &connection,
+            "current",
+            &session,
+            vec![json!({})],
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code, "invalid_argument");
+    }
+
+    #[test]
+    fn provider_registration_identity_is_forwarded_from_authoritative_call_context() {
+        let context = DispatchCallContext {
+            registration_id: Some("cb:worker-1:2".into()),
+            ..Default::default()
+        };
+        let mut payload = json!({
+            "contract": "demo.format",
+            "version": 1,
+            "method": "run",
+            "input": {}
+        });
+        apply_provider_registration(&mut payload, Some(&context)).unwrap();
+        assert_eq!(payload["$registration"], json!("cb:worker-1:2"));
+
+        // Re-dispatching a payload that already carries the same identity keeps it.
+        let mut existing = json!({"$registration": "cb:worker-1:2", "method": "run"});
+        apply_provider_registration(&mut existing, Some(&context)).unwrap();
+        assert_eq!(existing["$registration"], json!("cb:worker-1:2"));
+
+        let initial = DispatchCallContext {
+            registration_id: Some("$initial".into()),
+            ..Default::default()
+        };
+        let mut cold_start = json!({"contract": "demo.format", "version": 1});
+        apply_provider_registration(&mut cold_start, Some(&initial)).unwrap();
+        assert_eq!(cold_start["$registration"], json!("$initial"));
+    }
+
+    #[test]
+    fn provider_registration_rejects_forged_payload_identity_and_strips_without_authority() {
+        let context = DispatchCallContext {
+            registration_id: Some("cb:worker-1:2".into()),
+            ..Default::default()
+        };
+        for forged in [
+            json!("cb:worker-1:1"),
+            json!("$initial"),
+            json!(null),
+            json!(1),
+        ] {
+            let mut payload = json!({"method": "run", "$registration": forged});
+            let error = apply_provider_registration(&mut payload, Some(&context)).unwrap_err();
+            assert_eq!(error.code, "stale_context");
+        }
+
+        // Without an authoritative host context, an external payload cannot inject
+        // the internal marker for the SDK's registration check.
+        let mut anonymous = json!({"method": "run", "$registration": "cb:worker-1:2"});
+        apply_provider_registration(&mut anonymous, None).unwrap();
+        assert!(anonymous.get("$registration").is_none());
+        assert_eq!(anonymous["method"], json!("run"));
+
+        let bare = DispatchCallContext::default();
+        let mut anonymous_marker = json!({"$registration": "$initial"});
+        apply_provider_registration(&mut anonymous_marker, Some(&bare)).unwrap();
+        assert!(anonymous_marker.get("$registration").is_none());
+    }
+
+    #[test]
+    fn auth_version_matches_typescript_provider_generations_golden_vector() {
+        let grants = vec![
+            Grant {
+                name: "statistics.read".into(),
+                scope: None,
+            },
+            Grant {
+                name: "extensions.provide".into(),
+                scope: Some(json!({"b": 1, "contracts": ["catalog.lyrics-search"], "a": true})),
+            },
+        ];
+        assert_eq!(grants_fingerprint(&grants), "3cd3caecc4dceaa2");
+        assert!(auth_version_matches(
+            Some("digest-abc:3cd3caecc4dceaa2:7"),
+            "digest-abc",
+            &grants
+        ));
+        assert!(!auth_version_matches(
+            Some("digest-abc:3cd3caecc4dceaa2:7"),
+            "digest-abc",
+            &grants[..1]
+        ));
+        assert!(!auth_version_matches(
+            Some("digest-abc:0000000000000000:7"),
+            "digest-abc",
+            &grants
+        ));
     }
 }

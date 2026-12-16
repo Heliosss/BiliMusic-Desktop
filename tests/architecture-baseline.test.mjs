@@ -155,7 +155,8 @@ test('harmless comments and legal imports keep architecture baseline validation 
     const original = await generateArchitectureBaseline(root)
     validateArchitectureBaseline(original, root)
     const originalSignatures = writerSignatures(original)
-    const writerPath = 'src/features/settings/ExtensionsSettings.tsx'
+    const writerPath = original.stateWriters[0]?.file
+    assert.ok(writerPath)
     const originalLines = writerLines(original, writerPath)
     assert.ok(originalLines.length > 0)
 

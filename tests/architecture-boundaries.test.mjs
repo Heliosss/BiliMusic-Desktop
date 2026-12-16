@@ -76,9 +76,9 @@ test('architecture exceptions follow issue 209 milestone and task ownership', ()
   for (const exception of [...architectureExceptions.directionExceptions, ...architectureExceptions.stateWriteExceptions]) {
     counts[exception.targetMilestone] += 1
   }
-  assert.deepEqual(counts, {M1: 0, M2: 0, M3: 0, M4: 0, M5: 6})
+  assert.deepEqual(counts, {M1: 0, M2: 0, M3: 0, M4: 0, M5: 0})
   assert.equal(architectureExceptions.directionExceptions.length, 0)
-  assert.equal(architectureExceptions.stateWriteExceptions.length, 6)
+  assert.equal(architectureExceptions.stateWriteExceptions.length, 0)
   assert.equal(
     architectureExceptions.stateWriteExceptions.some(exception => exception.store === 'usePlayerStore'),
     false

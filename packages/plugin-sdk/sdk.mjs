@@ -2,6 +2,7 @@ import { EVENTS, METHODS, PluginError, validateArgs } from './contract.mjs';
 export { HOST_API_VERSION, PluginError } from './contract.mjs';
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+let sdkInstanceCounter = 0;
 function encodeBytes(bytes) {
     const chunks = [];
     let chunk = '';
@@ -117,8 +118,11 @@ export function createSdk(transport) {
     const sdk = Object.create(null);
     const commands = new Map();
     const views = new Map();
-    const extensions = new Map();
+    const extensionBindings = new Map();
+    const extensionSequences = new Map();
     const extensionCleanup = new Map();
+    const instanceNonce = `${++sdkInstanceCounter}-${Date.now().toString(36)}`;
+    let nextBindingSequence = 0;
     const tools = new Map();
     const listeners = new Map();
     const unsubscribe = new Map();
@@ -142,20 +146,35 @@ export function createSdk(transport) {
         'extensions.provide': (descriptor, callback) => {
             const info = descriptor;
             const id = `${info.contract}@${info.version}`;
-            const release = bind(extensions, id, callback);
+            if (extensionBindings.has(id))
+                throw new PluginError('conflict', 'Plugin callback is already registered');
+            const sequence = (extensionSequences.get(id) ?? 0) + 1;
+            extensionSequences.set(id, sequence);
+            const token = `cb:${instanceNonce}:${++nextBindingSequence}`;
+            const binding = { callback: callback, token, sequence };
+            extensionBindings.set(id, binding);
             let deregister;
+            const descriptorWithToken = { ...info, callbackToken: token };
             try {
-                deregister = transport.register?.('extension', id, info);
+                deregister = transport.register?.('extension', id, descriptorWithToken);
             }
             catch (error) {
-                release();
+                if (extensionBindings.get(id) === binding)
+                    extensionBindings.delete(id);
+                if ((extensionSequences.get(id) ?? 0) === sequence) {
+                    if (sequence === 1)
+                        extensionSequences.delete(id);
+                    else
+                        extensionSequences.set(id, sequence - 1);
+                }
                 throw sdkError(error);
             }
             const off = () => {
                 if (extensionCleanup.get(id) !== off)
                     return;
                 extensionCleanup.delete(id);
-                release();
+                if (extensionBindings.get(id) === binding)
+                    extensionBindings.delete(id);
                 if (typeof deregister === 'function')
                     deregister();
             };
@@ -242,6 +261,24 @@ export function createSdk(transport) {
             api.onChanged = handler => subscribe('storage.changed', (event) => handler(event.value));
         Object.freeze(api);
     }
+    function resolveExtensionBinding(message) {
+        const id = `${message.contract}@${message.version}`;
+        const binding = extensionBindings.get(id);
+        const expected = message.$registration;
+        if (expected !== undefined && expected !== null && typeof expected !== 'string')
+            throw new PluginError('invalid_argument', 'Invalid plugin registration identity');
+        if (!binding) {
+            if (typeof expected === 'string')
+                throw new PluginError('stale_context', 'Plugin extension provider is no longer current');
+            throw new PluginError('not_found', 'Plugin extension provider is not registered');
+        }
+        if (typeof expected === 'string') {
+            const current = expected === '$initial' ? binding.sequence === 1 : binding.token === expected;
+            if (!current)
+                throw new PluginError('stale_context', 'Plugin extension provider is no longer current');
+        }
+        return binding;
+    }
     async function dispatch(method, args) {
         const message = decodeSdkValue(args);
         switch (method) {
@@ -260,10 +297,8 @@ export function createSdk(transport) {
                 return encodeSdkValue(await callback(message.payload, message.window));
             }
             case 'extension': {
-                const callback = extensions.get(`${message.contract}@${message.version}`);
-                if (!callback)
-                    throw new PluginError('not_found', 'Plugin extension provider is not registered');
-                return encodeSdkValue(await callback({ method: message.method, input: message.input }));
+                const binding = resolveExtensionBinding(message);
+                return encodeSdkValue(await binding.callback({ method: message.method, input: message.input }));
             }
             case 'event': {
                 const callbacks = listeners.get(message.event) ?? [];
@@ -291,7 +326,8 @@ export function createSdk(transport) {
         listeners.clear();
         commands.clear();
         views.clear();
-        extensions.clear();
+        extensionBindings.clear();
+        extensionSequences.clear();
         tools.clear();
     }
     return { sdk: Object.freeze(sdk), dispatch, dispose };

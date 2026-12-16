@@ -9,6 +9,8 @@ import {artworkThumbnail} from '../../shared/artworkThumbnail'
 import {dispatchBack} from '../../shared/overlayStack'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {createCallContext, type PluginCallContext} from './callContext'
+import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, sortCapabilityProviders} from './capabilitySelection'
+import {declaredProviderRecords, dynamicProviderRecords, invalidateDeclaredPlugin, liveProviderRecord, providerBinding, providerScope, providesContract, registerDynamicProvider, removeDynamicProvider, removeDynamicSession, type ProviderBinding, type ProviderRecord} from './providerGenerations'
 import {MUSIC_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import {artworkScope, checkCall, failure, confirm, integer, list, page, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest, type PluginSession} from './context'
 import {musicHandlers, queueNextFromWorkspace, type Handler} from './music'
@@ -40,8 +42,9 @@ type Ports = {
   broadcast: (event: string, payload: (session: PluginSession) => unknown) => void
   run: (id: string, kind: string, payload: Data, callerRequest?: string, callContext?: PluginCallContext) => Promise<unknown>
   contentProviders: typeof import('./host').contentProviders
-  installed: () => {manifest: PluginManifest; grants: Grant[]}[]
+  installed: () => {manifest: PluginManifest; grants: Grant[]; digest?: string}[]
   isInstalled: (id: string) => boolean
+  sessionInstance?: (plugin: string) => string | undefined
 }
 const taskScheduler = createTaskScheduler({
   account: () => invoke('extension_task_scope'),
@@ -49,8 +52,6 @@ const taskScheduler = createTaskScheduler({
   read: key => localStorage.getItem(key),
   write: (key, value) => localStorage.setItem(key, value)
 })
-type Provision = {contract: string; version: number}
-const providers = new Map<PluginSession, Map<string, Provision>>()
 const diagnostics = new WeakMap<PluginSession, Data[]>()
 
 export function appearance() {
@@ -62,9 +63,10 @@ export function appearance() {
 export function disposeHostedState(session: PluginSession, ports: Ports) {
   discardStandard(session)
   const plugin = session.manifest.id
-  const removed = providers.get(session)
-  providers.delete(session)
-  for (const contract of new Set([...(removed?.values() ?? [])].map(entry => entry.contract))) providerChanged(ports, plugin, contract)
+  const state = providerScope(ports)
+  const removed = removeDynamicSession(state, session)
+  const contracts = new Set([...removed.map(entry => entry.contract), ...invalidateDeclaredPlugin(state, plugin)])
+  for (const contract of contracts) providerChanged(ports, plugin, contract)
   const {prompt, sampling} = useExtensionTools.getState()
   if (prompt?.plugin === plugin) prompt.finish(null)
   if (sampling?.plugin === plugin) sampling.stop()
@@ -158,33 +160,64 @@ function hostContent(contract: string) {
   return contract === 'bilimusic.content.browse' || contract === 'bilimusic.content.resolve'
 }
 
-function visibleProviders(session: PluginSession, contract: string, ports: Ports): Provider[] {
-  accessList(session, 'extensions.call', 'contracts', contract)
-  if (hostContent(contract)) return []
+function providerRecords(session: PluginSession, contract: string, ports: Ports) {
+  const state = providerScope(ports)
   const declaration = session.grant('extensions.call').scope
   const allowed = declaration && record(declaration).providers
   const allowedProvider = (provider: string) => provider !== session.manifest.id && (!allowed || list(allowed).includes(provider))
-  const declared = ports.installed().flatMap(({manifest, grants}) => {
-    if (!allowedProvider(manifest.id) || !providesContract(grants, contract)) return []
-    return (manifest.contributes?.providers ?? []).filter(entry => entry.contract === contract).map(entry => ({provider: manifest.id, ...entry}))
+  const declared = declaredProviderRecords(state, ports.installed()).filter(entry => {
+    return entry.contract === contract && allowedProvider(entry.provider)
   })
-  const legacy = [...providers].flatMap(([owner, entries]) => {
-    const provider = owner.manifest.id
-    if (owner.manifest.hostApiVersion === 2 || !ports.isInstalled(provider) || owner.signal.aborted || !allowedProvider(provider)) return []
-    return [...entries.values()].filter(entry => entry.contract === contract).map(entry => ({provider, ...entry}))
+  const legacy = dynamicProviderRecords(state).filter(entry => {
+    const owner = entry.session
+    return owner !== undefined && entry.contract === contract && owner.manifest.hostApiVersion !== 2 && ports.isInstalled(entry.provider) && !owner.signal.aborted && allowedProvider(entry.provider)
   })
-  return [...declared, ...legacy]
+  return sortCapabilityProviders([...declared, ...legacy])
 }
 
-export function providesContract(grants: Grant[], contract: string) {
-  return grants.some(grant => grant.name === 'extensions.provide' && grant.scope && Array.isArray((grant.scope as Data).contracts) && ((grant.scope as Data).contracts as unknown[]).includes(contract))
+function visibleProviders(session: PluginSession, contract: string, ports: Ports): Provider[] {
+  accessList(session, 'extensions.call', 'contracts', contract)
+  if (hostContent(contract)) return []
+  return providerRecords(session, contract, ports).map(entry => ({
+    provider: entry.provider,
+    ...(entry.id !== undefined && {id: entry.id}),
+    contract: entry.contract,
+    version: entry.version,
+    ...(entry.title !== undefined && {title: entry.title})
+  }))
 }
+
+export {providesContract}
 
 function providerChanged(ports: Ports, provider: string, contract: string) {
   ports.broadcast('extensions.providersChanged', session => {
     accessList(session, 'extensions.call', 'providers', provider)
     return {contract, providers: visibleProviders(session, contract, ports)}
   })
+}
+
+function unregisterExtension(session: PluginSession, call: Call, ports: Ports) {
+  const raw = call.args[0] === 'extension' ? call.args[1] : call.args[0]
+  const id = string(raw, 120)
+  const tokenArg = call.args[0] === 'extension' ? call.args[2] : call.args[1]
+  const token = typeof tokenArg === 'string' && tokenArg.length > 0 && tokenArg.length <= 256 ? tokenArg : undefined
+  const state = providerScope(ports)
+  let removed = removeDynamicProvider(state, session, id, token)
+  if (!removed) {
+    const match = [...(state.dynamic.get(session)?.entries() ?? [])].find(([, record]) => record.id === id && (token === undefined || record.callbackToken === token))
+    if (match) removed = removeDynamicProvider(state, session, match[0], token)
+  }
+  if (removed) providerChanged(ports, session.manifest.id, removed.contract)
+}
+
+function expectedRegistrationToken(binding: ProviderBinding) {
+  if (binding.kind === 'bound') return binding.callbackToken
+  if (binding.kind === 'initial') return '$initial'
+  return undefined
+}
+
+function providerRecordMatchesSelection(live: ProviderRecord | undefined, selected: ProviderRecord) {
+  return Boolean(live && live.registrationId === selected.registrationId && live.authVersion === selected.authVersion && live.callbackToken === selected.callbackToken)
 }
 
 function bytesData(value: unknown) {
@@ -545,18 +578,87 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const contract = string(call.args[0], 128)
       return visibleProviders(session, contract, ports)
     },
-    'extensions.call'(session, call) {
+    async 'extensions.call'(session, call) {
       const input = record(call.args[0])
       const provider = string(input.provider, 100)
       const contract = string(input.contract, 128)
       const version = integer(input.version, 1, 65535)
       const id = input.id === undefined ? undefined : string(input.id, 64)
+      const method = string(input.method, 128)
       if (hostContent(contract)) failure('permission_denied', '此内容接口仅供宿主使用')
       accessList(session, 'extensions.call', 'contracts', contract)
       accessList(session, 'extensions.call', 'providers', provider)
       if (provider === session.manifest.id || call.context.fromExtension) failure('conflict', '插件不能递归调用扩展接口')
-      if (!visibleProviders(session, contract, ports).some(item => item.provider === provider && item.version === version && (id === undefined || item.id === id))) failure('not_found', '扩展接口不兼容或已退出')
-      return ports.run(provider, 'extension', input, call.request, createCallContext({signal: call.signal, callerInstance: session.instance, authScope: 'foreground', owner: 'host'}))
+      const state = providerScope(ports)
+      const matching = () => providerRecords(session, contract, ports).filter(item => item.provider === provider && item.version === version && (id === undefined || item.id === id))
+      if (!matching().length) failure('not_found', '扩展接口不兼容或已退出')
+      const selection = selectCapabilityProvider(matching(), {preference: {kind: 'plugin', provider, ...(id !== undefined && {id})}, allowBuiltIn: false})
+      if (selection.status !== 'selected') failure('not_found', '扩展接口不兼容或已退出')
+      const selected = selection.provider
+      if (selected.source === 'declared') declaredProviderRecords(state, ports.installed())
+      const sessionInstance = ports.sessionInstance?.(provider)
+      const expectedBinding = providerBinding(state, selected, selected.providerInstance ?? sessionInstance)
+      const expectedInstance = selected.providerInstance ?? (expectedBinding.kind === 'bound' ? expectedBinding.providerInstance : undefined) ?? sessionInstance
+      const expectedRegistration = expectedRegistrationToken(expectedBinding)
+      const callerAllowed = () => {
+        try {
+          accessList(session, 'extensions.call', 'contracts', contract)
+          accessList(session, 'extensions.call', 'providers', provider)
+          return true
+        } catch {
+          return false
+        }
+      }
+      const assessment = () => {
+        if (selected.source === 'declared') declaredProviderRecords(state, ports.installed())
+        const live = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
+        return assessCapabilityAccess({
+          available: Boolean(live),
+          authorized: callerAllowed(),
+          executionValid: providerRecordMatchesSelection(live, selected),
+          cancelled: call.signal.aborted || session.signal.aborted
+        })
+      }
+      const payload: Data = {
+        contract,
+        version,
+        ...(id !== undefined && {id}),
+        method,
+        input: input.input === undefined ? null : input.input,
+        ...(expectedRegistration !== undefined && {$registration: expectedRegistration})
+      }
+      let result: unknown
+      const outcome = await executeWithCapabilityGuard({
+        checkBefore: assessment,
+        checkAfter: assessment,
+        run: () =>
+          ports.run(
+            provider,
+            'extension',
+            payload,
+            call.request,
+            createCallContext({
+              signal: call.signal,
+              callerInstance: session.instance,
+              authScope: 'foreground',
+              authVersion: selected.authVersion,
+              registrationId: selected.registrationId,
+              ...(expectedRegistration !== undefined && {expectedRegistration}),
+              ...(expectedInstance !== undefined && {expectedInstance}),
+              owner: 'host'
+            })
+          ),
+        commit: value => {
+          result = value
+        }
+      })
+      if (call.signal.aborted || session.signal.aborted) failure('cancelled', '插件调用已取消')
+      if (!outcome.committed) failure('stale_context', '目标扩展已升级、撤权或重新注册')
+      const current = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
+      if (!providerRecordMatchesSelection(current, selected) || !callerAllowed()) {
+        failure('stale_context', '目标扩展已升级、撤权或重新注册')
+      }
+      return result
     },
     '$registerExtension'(session, call) {
       const descriptor = record(call.args[2])
@@ -564,23 +666,23 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       accessList(session, 'extensions.provide', 'contracts', contract)
       const version = integer(descriptor.version, 1, 65535)
       if (session.manifest.hostApiVersion === 2 && !session.manifest.contributes?.providers?.some(item => item.id === descriptor.id && item.contract === contract && item.version === version)) failure('permission_denied', '请先在清单中声明此扩展接口')
-      const owned = providers.get(session) ?? new Map<string, Provision>()
+      const state = providerScope(ports)
       const key = `${contract}@${version}`
-      if (!owned.has(key)) {
-        owned.set(key, {contract, version})
-        providers.set(session, owned)
-        providerChanged(ports, session.manifest.id, contract)
-      }
+      const installed = ports.installed().find(item => item.manifest.id === session.manifest.id)
+      const rawDigest = installed && 'digest' in installed && typeof installed.digest === 'string' ? installed.digest : undefined
+      const digest = rawDigest ?? installed?.manifest.version ?? session.manifest.version
+      const id = typeof descriptor.id === 'string' && descriptor.id.length > 0 && descriptor.id.length <= 64 ? descriptor.id : undefined
+      const title = typeof descriptor.title === 'string' ? descriptor.title : undefined
+      const callbackToken = typeof descriptor.callbackToken === 'string' && descriptor.callbackToken.length > 0 && descriptor.callbackToken.length <= 256 ? descriptor.callbackToken : undefined
+      const registered = registerDynamicProvider(state, session, key, {contract, version, ...(id !== undefined && {id}), ...(title !== undefined && {title})}, digest, session.grants, callbackToken)
+      if (registered) providerChanged(ports, session.manifest.id, contract)
+    },
+    '$unregisterExtension'(session, call) {
+      unregisterExtension(session, call, ports)
     },
     '$unregister'(session, call) {
       if (call.args[0] !== 'extension') return
-      const id = string(call.args[1], 120)
-      const owned = providers.get(session)
-      const removed = owned?.get(id)
-      if (removed) {
-        owned?.delete(id)
-        providerChanged(ports, session.manifest.id, removed.contract)
-      }
+      unregisterExtension(session, call, ports)
     }
   }
   return handlers
