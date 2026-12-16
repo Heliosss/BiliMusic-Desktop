@@ -1,0 +1,8 @@
+{
+  "kind": "internal",
+  "platforms": [
+    "all"
+  ],
+  "summary": "增加非 Linux 平台体验包构建入口。",
+  "detail": "仅上传 Actions 安装包，跳过发布任务，不修改更新清单。"
+}

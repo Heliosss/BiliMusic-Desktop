@@ -1,5 +1,5 @@
 name: Publish BiliMusic release
-run-name: BiliMusic ${{ inputs.targets }} · ${{ inputs.build_number }} · ${{ inputs.dry_run && 'dry run' || 'publish' }}
+run-name: BiliMusic ${{ inputs.targets }} · ${{ inputs.build_number }} · ${{ inputs.targets == 'preview-no-linux' && 'build only' || inputs.dry_run && 'dry run' || 'publish' }}
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
       targets:
         description: Installer targets
         type: choice
-        options: [car, android-phone, android-all, windows, linux, mac, mac-intel, ios, ohos, cloud-all, all]
+        options: [car, android-phone, android-all, windows, linux, mac, mac-intel, ios, ohos, cloud-all, all, preview-no-linux]
         default: car
       build_number:
         description: Platform build number (auto or 1–50)
@@ -83,7 +83,12 @@ jobs:
           REUSE_RELEASE_RUN: ${{ inputs.reuse_run }}
           REQUESTED_BUILD: ${{ inputs.build_number }}
           PREBUILT_OHOS: ${{ inputs.prebuilt_ohos }}
-        run: python scripts/release_patch.py --targets "$RELEASE_TARGETS" --build "$REQUESTED_BUILD" --prebuilt-ohos "$PREBUILT_OHOS" --plan-only
+        run: |
+          if [[ "$RELEASE_TARGETS" == preview-no-linux ]]; then
+            test -z "$REUSE_RELEASE_RUN" && test -z "$PREBUILT_OHOS" || exit 1
+            RELEASE_TARGETS=android,android-large,mac,mac-intel,windows,windows-arm64,ios,ohos
+          fi
+          python scripts/release_patch.py --targets "$RELEASE_TARGETS" --build "$REQUESTED_BUILD" --prebuilt-ohos "$PREBUILT_OHOS" --plan-only
 
       # Every native job needs plan. A failed preflight must stop the whole matrix.
       - uses: actions/setup-node@v5
@@ -378,7 +383,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.repository == 'licpp/BiliMusic-Desktop' &&
-      needs.plan.result == 'success' &&
+      inputs.targets != 'preview-no-linux' && needs.plan.result == 'success' &&
       (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
       (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped') &&
       (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped') &&
