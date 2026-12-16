@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "新增跨平台能力适配样本与 M5 兼容矩阵，以 cargo metadata 结构化读取依赖并按真实目标三元组校验 Rust cfg 隔离，冻结锁并校验签名目录与实包选包，记录 #220 与 #222 上游依赖。",
+  "detail": "新增仅测试启用的 Rust 平台能力适配器及单元测试，覆盖目标端授权与句柄回收、非目标端零注册、必需与可选能力回退、旧客户端未知权限拒绝；新增 scripts/plugins/m5-compat-matrix.mjs 读取真实宿主版本、插件包版本导出表、契约摘要，改用 cargo metadata --offline --no-deps --format-version=1 --manifest-path src-tauri/Cargo.toml 按 manifest_path 精确匹配根包并只读取根包自身 dependencies 数组（仅 dep.kind === null 的普通运行/目标依赖，使用真实包名 dep.name 支持分表、目标分表、多行表与重命名依赖，按 dep.target 的 null/cfg(...)/裸三元组分组），保持离线只读且不重写 Cargo.lock 与冻结锁，cargo metadata 失败时明确报错并使 --check 非零退出，按工作流与发布配置核对 9 个真实构建目标三元组（macOS ARM64/Intel、Windows x64/ARM64、Linux x64、Android arm64/armv7、iOS arm64、鸿蒙 arm64），基于 rustc --print cfg --target 事实集合实现 Rust cfg(...) 递归下降解析与三值求值（all/any/not、多值键、裸谓词与裸目标三元组），严格区分不满足与无法确认的 uncovered 并先按目标三元组求值再汇总到平台；新增 docs/plugin-platform/m5-compat-lock.json 冻结清单与 --freeze/--check/--lock/--root 对照校验，分离生成与验证并输出 expected/actual 差异且 --check 只读；新增 verifyCatalogAndInstallerMatrix 与 --catalog/--package 真实签名目录、实包摘要与真实 pluginRegistry 新旧宿主选包、必需/可选能力和 1 字节篡改拒装校验，缺少官方外部实包时明确标记 pending 与期望 SHA-256；配套 docs/plugin-platform/M5_COMPATIBILITY_MATRIX.md 与覆盖 Windows 目标分表正例、全局分表 winreg 越界、重命名依赖越界与非法清单显式失败的回归测试；提取能力选择辅助函数使 ESLint 告警不超出既有预算；#207 的 #220 与 #222 专项仍由 Sunsy30 上游推进，R17 不重复实现。"
+}

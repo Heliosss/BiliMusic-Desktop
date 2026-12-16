@@ -9,6 +9,8 @@ mod executable_package;
 mod icon_themes;
 pub(crate) mod limits_generated;
 mod permissions_generated;
+#[cfg(any(test, feature = "test-platform-adapter"))]
+mod platform_adapter;
 mod private_storage;
 pub(crate) mod providers;
 mod publication;
@@ -50,6 +52,12 @@ macro_rules! plugin_env {
 pub use desktop::{InstallPlan, PlanConsent, RollbackPreview};
 pub use executable_package::{ExecutablePlugin, Grant};
 pub use icon_themes::IconThemeSelection;
+#[cfg(any(test, feature = "test-platform-adapter"))]
+#[allow(unused_imports)]
+pub use platform_adapter::{
+    CapabilityHandle, DESKTOP_WINDOW_PROBE, DESKTOP_WINDOW_PROBE_PERMISSION, InstanceId,
+    ListenerId, PlatformAdapterError, PlatformCapabilitySpec, TestPlatformAdapterRegistry,
+};
 pub use private_storage::{LegacyStorage, PrivateStorage, StoragePatch, StorageRows};
 pub use schema::Platform;
 pub(crate) use schema::{stable_version as stable_plugin_version, valid_id as valid_plugin_id};
