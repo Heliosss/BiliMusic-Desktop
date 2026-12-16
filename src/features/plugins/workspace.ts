@@ -10,7 +10,7 @@ import {dispatchBack} from '../../shared/overlayStack'
 import {requireRandomUuid} from '../../shared/randomUuid'
 import {createCallContext, type PluginCallContext} from './callContext'
 import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, sortCapabilityProviders} from './capabilitySelection'
-import {declaredProviderRecords, dynamicProviderRecords, invalidateDeclaredPlugin, liveProviderRecord, providerBinding, providerScope, providesContract, registerDynamicProvider, removeDynamicProvider, removeDynamicSession} from './providerGenerations'
+import {declaredProviderRecords, dynamicProviderRecords, invalidateDeclaredPlugin, liveProviderRecord, providerBinding, providerScope, providesContract, registerDynamicProvider, removeDynamicProvider, removeDynamicSession, type ProviderBinding, type ProviderRecord} from './providerGenerations'
 import {MUSIC_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import {artworkScope, checkCall, failure, confirm, integer, list, page, record, requireAction, string, type Call, type Data, type Grant, type PluginManifest, type PluginSession} from './context'
 import {musicHandlers, queueNextFromWorkspace, type Handler} from './music'
@@ -208,6 +208,16 @@ function unregisterExtension(session: PluginSession, call: Call, ports: Ports) {
     if (match) removed = removeDynamicProvider(state, session, match[0], token)
   }
   if (removed) providerChanged(ports, session.manifest.id, removed.contract)
+}
+
+function expectedRegistrationToken(binding: ProviderBinding) {
+  if (binding.kind === 'bound') return binding.callbackToken
+  if (binding.kind === 'initial') return '$initial'
+  return undefined
+}
+
+function providerRecordMatchesSelection(live: ProviderRecord | undefined, selected: ProviderRecord) {
+  return Boolean(live && live.registrationId === selected.registrationId && live.authVersion === selected.authVersion && live.callbackToken === selected.callbackToken)
 }
 
 function bytesData(value: unknown) {
@@ -589,7 +599,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const sessionInstance = ports.sessionInstance?.(provider)
       const expectedBinding = providerBinding(state, selected, selected.providerInstance ?? sessionInstance)
       const expectedInstance = selected.providerInstance ?? (expectedBinding.kind === 'bound' ? expectedBinding.providerInstance : undefined) ?? sessionInstance
-      const expectedRegistration = expectedBinding.kind === 'bound' ? expectedBinding.callbackToken : expectedBinding.kind === 'initial' ? '$initial' : undefined
+      const expectedRegistration = expectedRegistrationToken(expectedBinding)
       const callerAllowed = () => {
         try {
           accessList(session, 'extensions.call', 'contracts', contract)
@@ -602,11 +612,10 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       const assessment = () => {
         if (selected.source === 'declared') declaredProviderRecords(state, ports.installed())
         const live = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
-        const registrationCurrent = Boolean(live && live.registrationId === selected.registrationId && live.authVersion === selected.authVersion && live.callbackToken === selected.callbackToken)
         return assessCapabilityAccess({
           available: Boolean(live),
           authorized: callerAllowed(),
-          executionValid: registrationCurrent,
+          executionValid: providerRecordMatchesSelection(live, selected),
           cancelled: call.signal.aborted || session.signal.aborted
         })
       }
@@ -646,7 +655,7 @@ export function createApplicationHandlers(ports: Ports): Record<string, Handler>
       if (call.signal.aborted || session.signal.aborted) failure('cancelled', '插件调用已取消')
       if (!outcome.committed) failure('stale_context', '目标扩展已升级、撤权或重新注册')
       const current = liveProviderRecord(state, selected, {binding: expectedBinding, providerInstance: expectedInstance})
-      if (!current || current.registrationId !== selected.registrationId || current.authVersion !== selected.authVersion || current.callbackToken !== selected.callbackToken || !callerAllowed()) {
+      if (!providerRecordMatchesSelection(current, selected) || !callerAllowed()) {
         failure('stale_context', '目标扩展已升级、撤权或重新注册')
       }
       return result
