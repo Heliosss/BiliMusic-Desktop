@@ -666,7 +666,7 @@ async function setupProviderHarness({api, contracts, manifestId = 'example.provi
   const registeredTokens = []
   let held = hold
   const enqueue = action => (held ? pendingNotifications.push(action) : action())
-  let runImpl = async (kind, payload) => runtime.dispatch(kind, payload)
+  let runImpl = async (kind, payload, _context) => runtime.dispatch(kind, payload)
   const ports = {
     broadcast() {},
     contentProviders: {},
