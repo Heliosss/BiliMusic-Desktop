@@ -213,13 +213,13 @@ function trackedSetup(options = {}) {
   return {sourceTracker, source, state, directory}
 }
 
-function assertClean(label, pool, directory, consumers, sourceTracker, sourceActive) {
+function assertClean(label, pool, directory, consumers, sourceTracker) {
   assert.equal(pool.size, 0, `${label}: pool.size`)
   assert.equal(directory.inFlightCount, 0, `${label}: inFlightCount`)
   for (const [name, tracker] of Object.entries(consumers)) {
     assert.equal(tracker.stats.active, 0, `${label}: ${name} active abort listeners`)
   }
-  if (sourceTracker) assert.equal(sourceTracker.stats.active, sourceActive, `${label}: source active abort listeners`)
+  assert.equal(sourceTracker.stats.active, 0, `${label}: source active abort listeners`)
 }
 
 test('InflightQueryPool shares identical in-flight keys and keeps no settled results', async () => {
@@ -1030,10 +1030,10 @@ test('cleanup: normal completion releases pool entry and abort listeners', async
   assert.equal(pool.size, 1)
   assert.equal(directory.inFlightCount, 1)
   assert.equal(consumer.stats.active, 1)
-  assert.equal(sourceTracker.stats.active, 2)
+  assert.equal(sourceTracker.stats.active, 1)
   pending[0].resolve({kind: 'unavailable'})
   await promise
-  assertClean('normal', pool, directory, {consumer}, sourceTracker, 1)
+  assertClean('normal', pool, directory, {consumer}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
 })
@@ -1049,7 +1049,7 @@ test('cleanup: provider rejection releases pool entry and abort listeners', asyn
   assert.equal(consumer.stats.active, 1)
   pending[0].reject(new Error('provider failed'))
   await assert.rejects(promise, /provider failed/)
-  assertClean('rejection', pool, directory, {consumer}, sourceTracker, 1)
+  assertClean('rejection', pool, directory, {consumer}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
 })
@@ -1073,7 +1073,7 @@ test('cleanup: partial consumer cancellation releases only cancelled consumer li
   assert.equal(pool.size, 1)
   pending[0].resolve({kind: 'unavailable'})
   await p2
-  assertClean('partial', pool, directory, {first, second}, sourceTracker, 1)
+  assertClean('partial', pool, directory, {first, second}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
 })
@@ -1095,7 +1095,7 @@ test('cleanup: full consumer cancellation releases pool entry and listeners', as
   second.controller.abort()
   await assert.rejects(p2, {code: 'cancelled'})
   assert.equal(underlying.aborted, true)
-  assertClean('full', pool, directory, {first, second}, sourceTracker, 1)
+  assertClean('full', pool, directory, {first, second}, sourceTracker)
   pending[0].resolve({kind: 'unavailable'})
   await flush()
   directory.close()
@@ -1121,7 +1121,7 @@ test('cleanup: consumer timeout releases its timer and listener without aborting
   assert.equal(pool.size, 1)
   pending[0].resolve({kind: 'unavailable'})
   await p1
-  assertClean('consumer-timeout', pool, directory, {patient, impatient}, sourceTracker, 1)
+  assertClean('consumer-timeout', pool, directory, {patient, impatient}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
 })
@@ -1138,7 +1138,7 @@ test('cleanup: group timeout aborts underlying and releases all listeners', asyn
   const underlying = pending[0].args[2]
   await assert.rejects(promise, {code: 'timeout'})
   assert.equal(underlying.aborted, true)
-  assertClean('group-timeout', pool, directory, {consumer}, sourceTracker, 1)
+  assertClean('group-timeout', pool, directory, {consumer}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
   pending[0].resolve({kind: 'unavailable'})
@@ -1163,7 +1163,7 @@ test('cleanup: refresh supersession releases aborted refresh listeners', async (
   pending[1].resolve(browsePage(state, pending[1].args[0]))
   await p2
   assert.equal(second.stats.active, 0)
-  assertClean('refresh', pool, directory, {first, second}, sourceTracker, 1)
+  assertClean('refresh', pool, directory, {first, second}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
 })
@@ -1178,13 +1178,13 @@ test('cleanup: source signal abort releases source and consumer listeners', asyn
   const promise = directory.resolve(page, 'find', entry, 'play', {signal: consumer.signal})
   assert.equal(pending.length, 1)
   const underlying = pending[0].args[2]
-  assert.equal(sourceTracker.stats.active, 2)
+  assert.equal(sourceTracker.stats.active, 1)
   assert.equal(consumer.stats.active, 1)
   state.active = false
   sourceTracker.controller.abort()
   await assert.rejects(promise, {code: 'permission_denied'})
   assert.equal(underlying.aborted, true)
-  assertClean('source-abort', pool, directory, {consumer}, sourceTracker, 0)
+  assertClean('source-abort', pool, directory, {consumer}, sourceTracker)
   directory.close()
   assert.equal(sourceTracker.stats.active, 0)
   pending[0].resolve({kind: 'unavailable'})
@@ -1201,13 +1201,13 @@ test('cleanup: directory close releases in-flight read listeners', async () => {
   const promise = directory.resolve(page, 'find', entry, 'play', {signal: consumer.signal})
   assert.equal(pending.length, 1)
   const underlying = pending[0].args[2]
-  assert.equal(sourceTracker.stats.active, 2)
+  assert.equal(sourceTracker.stats.active, 1)
   assert.equal(consumer.stats.active, 1)
   const rejection = assert.rejects(promise, {code: 'stale_context'})
   directory.close()
   await rejection
   assert.equal(underlying.aborted, true)
-  assertClean('close', pool, directory, {consumer}, sourceTracker, 0)
+  assertClean('close', pool, directory, {consumer}, sourceTracker)
   pending[0].resolve({kind: 'unavailable'})
   await flush()
 })
