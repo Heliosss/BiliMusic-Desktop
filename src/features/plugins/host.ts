@@ -504,10 +504,9 @@ export function installExtensionHost() {
       const current = ++recoverySnapshot
       void readPluginSnapshot()
         .then(result => {
-          if (epoch !== physical || current !== recoverySnapshot || usePluginStore.getState().snapshot !== before) return
+          if (epoch !== physical || current !== recoverySnapshot) return
           if (!result.installed.some(item => item.package.id === payload.plugin && item.package.version === payload.version)) return
-          const status = before?.status === 'online' && result.status === 'cached' ? 'online' : result.status
-          usePluginStore.setState({snapshot: {...result, status}})
+          usePluginStore.getState().applyRecoveredSnapshot(before, result)
         })
         .catch(() => undefined)
     })

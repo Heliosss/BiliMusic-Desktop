@@ -301,6 +301,9 @@ type PluginState = {
   revokePermission: (id: string, name: string) => Promise<boolean>
   rollback: (id: string, revision: string) => Promise<boolean>
   rate: (id: string, score: number) => Promise<void>
+  clearError: () => void
+  reportError: (message: string) => void
+  applyRecoveredSnapshot: (expected: PluginSnapshot | undefined, next: PluginSnapshot) => boolean
 }
 
 let initialRead: Promise<boolean> | undefined
@@ -595,6 +598,19 @@ export const usePluginStore = create<PluginState>(() => ({
   },
   revokePermission: (id, name) => run('plugin_executable_revoke', id, {id, name}),
   rollback: (id, revision) => run('plugin_executable_rollback', id, {id, revision}),
+  clearError() {
+    usePluginStore.setState({error: undefined})
+  },
+  reportError(message) {
+    usePluginStore.setState({error: message})
+  },
+  applyRecoveredSnapshot(expected, next) {
+    const before = usePluginStore.getState().snapshot
+    if (before !== expected) return false
+    const status = before?.status === 'online' && next.status === 'cached' ? 'online' : next.status
+    usePluginStore.setState({snapshot: {...next, status}})
+    return true
+  },
   async rate(id, score) {
     if (!native || usePluginStore.getState().busy || usePluginStore.getState().permissionConsent) return
     usePluginStore.setState({busy: `rate:${id}`, error: undefined})

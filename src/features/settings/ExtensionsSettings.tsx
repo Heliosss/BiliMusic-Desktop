@@ -88,13 +88,13 @@ export function ExtensionsSettings({pluginId, onOpenPlugin, visible = true}: Rea
   const entries = marketPlugins(snapshot, query, visibleCategory, platform, sort, stats)
   const hasInstalled = Boolean(snapshot?.installed.length)
   const marketStatus = snapshot?.status
-  const {refresh} = usePluginStore.getState()
+  const {refresh, clearError} = usePluginStore.getState()
   const selectTab = (next: typeof tab) => {
     setTab(next)
-    usePluginStore.setState({error: undefined})
+    clearError()
   }
   const openPlugin = (id: string, origin: HTMLButtonElement) => {
-    if (!busy) usePluginStore.setState({error: undefined})
+    if (!busy) clearError()
     onOpenPlugin(id, origin)
   }
 
@@ -290,7 +290,7 @@ function PluginDetailPage({entry, installed, snapshot, display, stats, busy, err
   const webViewDetail = minimum && `需要 WebView ${minimum} 或更高版本，当前${webViewVersion}`
   const unavailable = releases?.incompatible === 'webView' && webViewDetail ? webViewDetail : releases?.incompatible ? compatibilityMessages[releases.incompatible] : ''
   const status = installedStatus(installed) || unavailable || (!releases?.latest ? '暂无可用版本' : '')
-  const {install, setEnabled, uninstall, rate, grantPermission, revokePermission, rollback} = usePluginStore.getState()
+  const {install, setEnabled, uninstall, rate, grantPermission, revokePermission, rollback, clearError, reportError} = usePluginStore.getState()
   const permissions = snapshot ? applicablePluginPermissions(installedRelease, snapshot.platform) : []
   const developmentError = usePluginStore(state => state.developmentErrors?.[entry.id])
   const [plannedVersion, setPlannedVersion] = useState<string>()
@@ -317,7 +317,7 @@ function PluginDetailPage({entry, installed, snapshot, display, stats, busy, err
         await rollback(entry.id, preview.revision)
       }
     } catch (cause) {
-      if (account === accountEpoch()) usePluginStore.setState({error: commandErrorMessage(cause)})
+      if (account === accountEpoch()) reportError(commandErrorMessage(cause))
     } finally {
       setCheckingRollback(false)
     }
@@ -408,7 +408,7 @@ function PluginDetailPage({entry, installed, snapshot, display, stats, busy, err
             onClick={event => {
               const previous = event.currentTarget
               if (target.dependencies?.some(edge => !edge.platforms || (snapshot && edge.platforms.includes(snapshot.platform)))) {
-                usePluginStore.setState({error: undefined})
+                clearError()
                 setPlannedVersion(target.version)
                 return
               }

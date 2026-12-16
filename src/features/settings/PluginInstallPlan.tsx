@@ -41,7 +41,7 @@ export function PluginInstallPlan({target, version, onClose}: Readonly<{target: 
   function refresh() {
     setPlan(undefined)
     setError('')
-    usePluginStore.setState({error: undefined})
+    usePluginStore.getState().clearError()
     reload(value => value + 1)
   }
 
