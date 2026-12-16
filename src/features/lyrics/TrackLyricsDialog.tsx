@@ -1,16 +1,16 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query'
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useRef, useState, useSyncExternalStore} from 'react'
 import type {Track} from '../../domain/track'
 import {lyricsWereCleared, type LyricCandidate, type StoredLyrics} from '../../domain/lyrics'
 import {hasTimedLyrics} from '../../domain/lrc'
 import type {SongQuery} from '../../domain/songIdentity'
 import {accountEpoch} from '../../services/accountScope'
-import {clearStoredLyrics, commandErrorMessage, getStoredLyrics, searchLyrics} from '../../services/desktopApi'
-import {rankLyricCandidates} from '../../services/musicMatchRanking'
+import {clearStoredLyrics, commandErrorMessage, getStoredLyrics} from '../../services/desktopApi'
 import {accountQueryKey} from '../../services/queryKeys'
 import {isMobile} from '../../services/platform'
 import {lyricSearchQuery, rememberLyricSearchQuery} from './lyricSearchQuery'
-import {searchPluginLyrics, useLyricProviders} from '../plugins/lyricProviders'
+import {createLyricSearchSession} from './lyricSearch'
+import {resolveLyricPluginProvider, subscribeLyricProviders, useLyricProviders} from '../plugins/lyricProviders'
 import {LyricsChooser} from './LyricsChooser'
 import {saveTrackLyrics} from './saveTrackLyrics'
 
@@ -27,23 +27,20 @@ export function TrackLyricsDialog({
   readonly onClose: () => void
   readonly onSaved?: (lyrics: StoredLyrics) => void
 }) {
-  const client = useQueryClient(),
-    epoch = useRef(accountEpoch()).current
+  const client = useQueryClient()
+  const [epoch] = useState(accountEpoch)
   const [query, setQuery] = useState(() => (onPick ? {title: track.title, artist: track.artist ?? ''} : lyricSearchQuery(track, epoch)))
   const {title, artist} = query
   const [manualOpen, setManualOpen] = useState(false),
     [manualText, setManualText] = useState('')
+  const [saving, setSaving] = useState(false),
+    [error, setError] = useState('')
+  const [session, setSession] = useState(() => createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, subscribeProviderChanges: subscribeLyricProviders, formatError: commandErrorMessage}))
+  const searchState = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   const providers = useLyricProviders()
-  const [source, setSource] = useState('')
-  const [results, setResults] = useState<LyricCandidate[]>([])
-  const [searched, setSearched] = useState(false),
-    [loading, setLoading] = useState(false),
-    [saving, setSaving] = useState(false)
-  const [error, setError] = useState(''),
-    [searchWarning, setSearchWarning] = useState('')
   const pending = useRef(false),
-    request = useRef(0),
-    alive = useRef(true)
+    alive = useRef(true),
+    disposedSession = useRef<ReturnType<typeof createLyricSearchSession> | null>(null)
   const snapshot = useQuery({
     queryKey: accountQueryKey('lyric-editor', track.id),
     queryFn: () => getStoredLyrics(track.id),
@@ -54,47 +51,47 @@ export function TrackLyricsDialog({
   })
   const stored = currentSelection !== undefined ? currentSelection : (snapshot.data ?? null)
   const missingLyrics = stored?.provider === 'local' ? '请在本机重新导入歌词正文。' : '暂未获取到歌词正文，可重新匹配。'
-  const warning = searchWarning || (stored && !stored.rawText && !lyricsWereCleared(stored) ? missingLyrics : '')
+  const warning = searchState.warning || (stored && !stored.rawText && !lyricsWereCleared(stored) ? missingLyrics : '')
   const valid = () => alive.current && epoch === accountEpoch()
-  const search = async () => {
-    const operation = ++request.current
-    const applies = () => valid() && request.current === operation
-    setLoading(true)
-    setSearched(true)
+  const search = () => {
     setError('')
-    setSearchWarning('')
-    try {
-      const provider = providers.find(item => item.key === source)
-      if (provider) {
-        const found = await searchPluginLyrics(provider, title.trim(), artist.trim(), track.durationSeconds)
-        if (applies()) setResults(rankLyricCandidates(found, title, artist, track.durationSeconds))
-        return
-      }
-      const result = await searchLyrics(title.trim(), artist.trim() || undefined, true, undefined, {durationSeconds: track.durationSeconds})
-      if (applies()) {
-        setResults(result.candidates)
-        setSearchWarning(result.warning || '')
-      }
-    } catch (cause) {
-      if (applies()) {
-        setResults([])
-        setError(commandErrorMessage(cause))
-      }
-    } finally {
-      if (applies()) setLoading(false)
+    return session.search({title, artist, durationSeconds: track.durationSeconds, forceRefresh: true})
+  }
+  const chooseSource = (value: string) => {
+    setError('')
+    if (!value) {
+      session.selectSource({kind: 'builtin'})
+      return
     }
+    const provider = providers.find(item => item.key === value)
+    if (!provider) return
+    session.selectSource({
+      kind: 'plugin',
+      key: provider.key,
+      plugin: provider.plugin,
+      providerId: provider.id,
+      title: provider.title,
+      registrationId: provider.registrationId
+    })
   }
   useEffect(() => {
     alive.current = true
-    if (isMobile && title.trim()) void search()
+    let active = session
+    if (disposedSession.current === active) {
+      active = createLyricSearchSession({epoch, resolvePluginProvider: resolveLyricPluginProvider, subscribeProviderChanges: subscribeLyricProviders, formatError: commandErrorMessage})
+      disposedSession.current = null
+      setSession(active)
+    }
+    if (isMobile && title.trim()) void active.search({title, artist, durationSeconds: track.durationSeconds, forceRefresh: true})
     const leave = () => {
-      ++request.current
+      active.dispose()
       onClose()
     }
     window.addEventListener('bilimusic-account-changing', leave)
     return () => {
       alive.current = false
-      ++request.current
+      disposedSession.current = active
+      active.dispose()
       window.removeEventListener('bilimusic-account-changing', leave)
     }
   }, [])
@@ -102,9 +99,8 @@ export function TrackLyricsDialog({
   const save = async (work: () => Promise<StoredLyrics | undefined>, selectedQuery?: SongQuery) => {
     if (pending.current || !valid()) return
     pending.current = true
-    ++request.current
+    session.cancel()
     setSaving(true)
-    setLoading(false)
     setError('')
     try {
       const value = await work()
@@ -123,9 +119,10 @@ export function TrackLyricsDialog({
       if (valid()) setSaving(false)
     }
   }
-  const choose = async (candidate: LyricCandidate, updateMetadata: boolean) => {
-    if (!onPick) return save(() => saveTrackLyrics(track, candidate, updateMetadata, client, valid), candidate.provider === 'local' ? undefined : query)
+  const commitCandidate = async (candidate: LyricCandidate, updateMetadata: boolean, selectedQuery?: SongQuery) => {
     if (!valid()) return
+    if (!onPick) return save(() => saveTrackLyrics(track, candidate, updateMetadata, client, valid), selectedQuery)
+    session.cancel()
     try {
       onPick(candidate, updateMetadata)
       onClose()
@@ -133,10 +130,15 @@ export function TrackLyricsDialog({
       setError(commandErrorMessage(cause))
     }
   }
+  const choose = async (candidate: LyricCandidate, updateMetadata: boolean) => {
+    if (!valid() || !session.canUseCandidate(candidate)) return
+    return commitCandidate(candidate, updateMetadata, candidate.provider === 'local' ? undefined : query)
+  }
   const importLyrics = () => {
+    if (!valid()) return Promise.resolve()
     const text = manualText.trim()
     if (!text) return Promise.resolve()
-    return choose(
+    return commitCandidate(
       {
         provider: 'local',
         id: 0,
@@ -156,22 +158,15 @@ export function TrackLyricsDialog({
       artist={artist}
       onTitle={title => setQuery(previous => ({...previous, title}))}
       onArtist={artist => setQuery(previous => ({...previous, artist}))}
-      loading={loading}
-      searched={searched}
-      error={error || (snapshot.error ? commandErrorMessage(snapshot.error) : '')}
+      loading={searchState.loading}
+      searched={searchState.searched}
+      error={error || searchState.error || (snapshot.error ? commandErrorMessage(snapshot.error) : '')}
       warning={warning}
-      candidates={results}
+      candidates={searchState.candidates}
       sources={providers}
-      activeSource={providers.some(item => item.key === source) ? source : ''}
-      onSource={value => {
-        ++request.current
-        setSource(value)
-        setResults([])
-        setLoading(false)
-        setSearched(false)
-        setError('')
-        setSearchWarning('')
-      }}
+      activeSource={searchState.selection.kind === 'plugin' ? searchState.selection.registrationId : ''}
+      activeSourceLabel={searchState.selection.kind === 'plugin' ? searchState.selection.title : undefined}
+      onSource={chooseSource}
       stored={stored}
       saving={saving}
       onSearch={search}

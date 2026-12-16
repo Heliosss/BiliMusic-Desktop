@@ -2,17 +2,19 @@ import {playingChapter, subscribePlayingChapter} from '../chapters/playingChapte
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {lyricDisplayText} from '../../domain/lyricDisplay'
-import {storedLyricLines, systemLrc, floatingTimeline, lyricAt} from '../../domain/lyricTimeline'
+import {storedLyricLines, systemLrc, lyricAt} from '../../domain/lyricTimeline'
 import {parseLrc} from '../../domain/lrc'
 import {lyricsWereCleared, type LyricLine, type StoredLyrics} from '../../domain/lyrics'
 import {accountEpoch} from '../../services/accountScope'
 import {getStoredLyrics, enrichStoredLyricLines, inDesktopShell} from '../../services/desktopApi'
-import {nativeLyrics, setFloatingLyrics, setSystemTitleLyrics, useFloatingLyrics, type FloatingFrame} from '../../services/floatingLyrics'
+import {syncFloatingLyricsEnabled, nativeLyrics, setFloatingLyrics, setSystemTitleLyrics, useFloatingLyrics, type FloatingFrame} from '../../services/floatingLyrics'
 import {readFloatingPreferences, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
 import {isAndroid, isMobile, isIOS, isOHOS} from '../../services/platform'
 import {readSubtitlePreference} from '../../services/subtitlePreference'
 import {useThemeStore} from '../../services/theme'
-import {usePlayerStore, playbackClock, nativeLyricPlaybackSession} from '../player/playerStore'
+import {usePlayerStore, logicalPlaybackIdentity, playbackClock, nativeLyricPlaybackSession} from '../player/playerStore'
+import {getPlayerReadonlyState, subscribePlayerReadonly} from '../player/playerShell'
+import {createLyricPlaybackSnapshot, resolveLyricTimeline} from './lyricPresentation'
 import {subtitleScope, useSubtitleState} from './useBiliSubtitles'
 
 const NATIVE_WINDOW_THRESHOLD = 400
@@ -75,13 +77,13 @@ export function startFloatingLyrics() {
     lastNative = ''
   let pending = false,
     dirty = false
-  let displaySource: LyricLine[] | undefined,
+  let displaySource: readonly LyricLine[] | undefined,
     displayLines: LyricLine[] = [],
     timelineRevision = 0
   let nativeWindow: NativeWindow | undefined,
     nativeBiasMs = 0
   const currentKey = () => {
-    const id = usePlayerStore.getState().current?.id || ''
+    const id = getPlayerReadonlyState().current?.id || ''
     return `${accountEpoch()}:${id}:${isAndroid ? (nativeLyricPlaybackSession(id) ?? '') : ''}`
   }
   const publish = async () => {
@@ -90,29 +92,39 @@ export function startFloatingLyrics() {
       dirty = true
       return
     }
-    const state = usePlayerStore.getState(),
+    const state = getPlayerReadonlyState(),
       current = state.current,
       style = useFloatingPreferences.getState()
     const captions = useSubtitleState.getState()
     const chapter = playingChapter()
-    const sourceTimeline = floatingTimeline(chapter?.lines ?? lines, chapter ? 0 : stored?.biasMs || 0, subtitleScope(current?.source), captions)
+    const playback = createLyricPlaybackSnapshot(state, logicalPlaybackIdentity(), playbackClock)
+    const expectedScope = subtitleScope(current?.source)
+    const sourceTimeline = resolveLyricTimeline({
+      playback,
+      storedLines: lines,
+      storedBiasMs: stored?.biasMs || 0,
+      syncedLyrics: lines.length > 0,
+      chapter: chapter ? {index: chapter.index, title: chapter.title, artist: chapter.artist, lines: chapter.lines, timed: chapter.timed, biasDeltaMs: 0} : undefined,
+      subtitles: {active: captions.active && Boolean(expectedScope), scope: captions.scope, expectedScope, lines: captions.lines}
+    })
     const windowed = isMobile && sourceTimeline.lines.length > NATIVE_WINDOW_THRESHOLD
     if (sourceTimeline.lines !== displaySource) {
       displaySource = sourceTimeline.lines
       timelineRevision++
       nativeWindow = undefined
-      displayLines = windowed ? displaySource : displaySource.map(displayLine)
+      displayLines = windowed ? [...displaySource] : displaySource.map(displayLine)
     }
-    const timeline = {...sourceTimeline, lines: displayLines}
     const frame: FloatingFrame = {
       id: current?.id || '',
-      title: chapter?.title || current?.title || 'BiliMusic',
+      title: sourceTimeline.title || 'BiliMusic',
       artist: chapter?.artist ?? current?.artist ?? '',
-      position: playbackClock(),
-      rate: state.rate,
-      playing: state.status === 'playing',
+      position: playback.clockSeconds(),
+      rate: playback.rate,
+      playing: playback.playing,
       theme: useThemeStore.getState().theme,
-      ...timeline,
+      lines: displayLines,
+      biasMs: sourceTimeline.biasMs,
+      subtitles: sourceTimeline.source === 'subtitles',
       fontSize: style.fontSize,
       locked: style.locked,
       activeColor: style.activeColor,
@@ -175,7 +187,7 @@ export function startFloatingLyrics() {
     stored = null
     lines = []
     void publish()
-    const id = usePlayerStore.getState().current?.id
+    const id = getPlayerReadonlyState().current?.id
     if (!id) return
     try {
       const saved = await getStoredLyrics(id)
@@ -197,7 +209,7 @@ export function startFloatingLyrics() {
   }
   const updated = (event: Event) => {
     const saved = (event as CustomEvent<StoredLyrics>).detail
-    if (saved.trackId !== usePlayerStore.getState().current?.id) return
+    if (saved.trackId !== getPlayerReadonlyState().current?.id) return
     ++revision
     stored = saved
     lines = parseLrc(saved.rawText).length ? storedLyricLines(saved) : []
@@ -209,7 +221,7 @@ export function startFloatingLyrics() {
     if (!lastNative || nativeWindowNeedsRefresh(nativeWindow, index, displaySource.length)) void publish()
   }
   stop.push(
-    usePlayerStore.subscribe((state, previous) => {
+    subscribePlayerReadonly((state, previous) => {
       if (currentKey() !== trackKey) void load()
       else if (state.current?.title !== previous.current?.title || state.current?.artist !== previous.current?.artist || (isIOS && state.status === 'playing' && previous.status !== 'playing') || (!isMobile && (state.status !== previous.status || state.rate !== previous.rate))) void publish()
       else if (state.progressSeconds !== previous.progressSeconds) refreshNativeWindow()
@@ -285,7 +297,7 @@ export function startFloatingLyrics() {
     preferenceRequest++
     applyNativeStyle((event as CustomEvent<NativeStyle>).detail)
   })
-  onWindow('bilimusic-native-floating', event => useFloatingLyrics.setState({enabled: (event as CustomEvent<boolean>).detail}))
+  onWindow('bilimusic-native-floating', event => syncFloatingLyricsEnabled((event as CustomEvent<boolean>).detail))
   onWindow('bilimusic-floating-lyrics-change', () => {
     lastNative = ''
     void publish()
@@ -311,7 +323,7 @@ export function startFloatingLyrics() {
       else if (action === 'previous') void player.previous()
     })
     onDesktop('floating-lyrics-unlock', () => useFloatingPreferences.getState().update({locked: false}))
-    onDesktop('floating-lyrics-closed', () => useFloatingLyrics.setState({enabled: false}))
+    onDesktop('floating-lyrics-closed', () => syncFloatingLyricsEnabled(false))
     const timer = window.setInterval(() => {
       if (useFloatingLyrics.getState().enabled) void publish()
     }, 250)
@@ -332,7 +344,7 @@ export function startFloatingLyrics() {
   onWindow('bilimusic-subtitle-preference', syncSubtitles)
   syncSubtitles()
   onDesktop<string>('offline-media-lyrics-saved', id => {
-    if (id !== usePlayerStore.getState().current?.id) return
+    if (id !== getPlayerReadonlyState().current?.id) return
     const key = currentKey()
     const request = revision
     void getStoredLyrics(id, true)

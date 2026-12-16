@@ -87,7 +87,7 @@ export function withTrackTitle(track: Track): Track {
 }
 
 type SeriesHeading = {kind?: string; title?: string; collectionRef?: string}
-type SubtitleTrack = Pick<Track, 'artist' | 'sourceTitleContext' | 'titleOverridden' | 'importedEntry'> & {id?: string; source: Pick<Track['source'], 'uploaderName'>}
+type SubtitleTrack = Pick<Track, 'artist' | 'sourceTitleContext' | 'titleOverridden'> & {id?: string; source: Pick<Track['source'], 'uploaderName'>; importedEntry?: {readonly trackId?: string}}
 export function trackSeasonReference(track: Pick<Track, 'sourceTitleContext'>) {
   const context = track.sourceTitleContext
   const season = context && withoutLegacyCatalog(context).season

@@ -14,7 +14,7 @@ const mocks = {
   ScrollingTrackTitle: `import {createElement} from 'react';export const ScrollingTrackTitle=({enabled,text})=>createElement('h1',{'data-marquee-enabled':enabled},text);`,
   useCompactLayout: `export const useCompactLayout=()=>globalThis.mediaLayout.compact;export const useTabletWidth=()=>!globalThis.mediaLayout.compact;`,
   playerStore: `export const usePlayerStore=selector=>selector(globalThis.mediaLayout.state);usePlayerStore.getState=()=>globalThis.mediaLayout.state;export const logicalPlaybackIdentity=()=>globalThis.mediaLayout.session,playbackClock=()=>globalThis.mediaLayout.state.progressSeconds,playbackRates=[1],reloadCurrentAudioSource=()=>{};`,
-  floatingLyrics: `export const useFloatingLyrics=selector=>selector({error:''});`,
+  floatingLyrics: `export const useFloatingLyrics=selector=>selector({error:''});export const clearFloatingLyricsError=()=>{};`,
   useBiliSubtitles: `export const useBiliSubtitles=()=>({choices:[],toggle(){},active:Boolean(globalThis.mediaLayout.captions),preferred:false,lines:globalThis.mediaLayout.captions});`,
   useAutoLyricAlignment: `export const useAutoLyricAlignment=()=>({busy:false,message:'',failed:false,openBiasEditor(){}});export const editingBias=()=>false;export const watchEditors=()=>()=>{};`,
   useSourceTitleMetadata: `export const useSourceTitleMetadata=()=>globalThis.mediaLayout.detail;`,
@@ -327,7 +327,7 @@ async function fullscreenFixture(platform, captions) {
   fixture.state = {current: playbackTrack(1), status: 'paused', durationSeconds: 240, progressSeconds: 0, repeatMode: 'all'}
   fixture.captions = captions
   fixture.state.seek = seconds => {
-    fixture.state.progressSeconds = seconds
+    fixture.state = {...fixture.state, progressSeconds: seconds}
   }
   fixture.state.toggle = () => {}
   fixture.session = 1
@@ -363,12 +363,11 @@ async function fullscreenFixture(platform, captions) {
     cover: () => Boolean(query(large ? '.large-player-cover' : '[data-media-mode="cover"]')),
     close,
     setPosition(seconds) {
-      fixture.state.progressSeconds = seconds
+      fixture.state = {...fixture.state, progressSeconds: seconds}
       view.rerender(tree(true))
     },
     setTrack(track, {offline = false, status = 'paused'} = {}) {
-      fixture.state.current = track
-      fixture.state.status = status
+      fixture.state = {...fixture.state, current: track, status}
       fixture.offline = offline
       fixture.session++
       view.rerender(tree(true))

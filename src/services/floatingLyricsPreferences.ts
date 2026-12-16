@@ -51,6 +51,17 @@ export const useFloatingPreferences = create<FloatingPreferences & {update: (val
     set(next)
   }
 }))
+export function applyFloatingPreferencesSnapshot(value: Partial<FloatingPreferences>) {
+  const current = useFloatingPreferences.getState()
+  useFloatingPreferences.setState(
+    readFloatingPreferences(
+      JSON.stringify({
+        ...current,
+        ...value
+      })
+    )
+  )
+}
 window.addEventListener('storage', event => {
   if (event.key === key) useFloatingPreferences.setState(readFloatingPreferences(event.newValue))
 })

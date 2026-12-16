@@ -23,8 +23,9 @@ type Props = {
   readonly error: string
   readonly warning: string
   readonly candidates: LyricCandidate[]
-  readonly sources: readonly {key: string; title: string}[]
+  readonly sources: readonly {key: string; registrationId?: string; title: string}[]
   readonly activeSource: string
+  readonly activeSourceLabel?: string
   readonly onSource: (provider: string) => void
   readonly stored: StoredLyrics | null
   readonly onSearch: () => Promise<void>
@@ -37,6 +38,14 @@ type Props = {
   readonly manualText: string
   readonly onManualText: (value: string) => void
   readonly onImport: () => Promise<void>
+}
+function findSource(sources: Props['sources'], activeSource: string) {
+  return sources.find(item => (item.registrationId ? item.registrationId === activeSource : item.key === activeSource))
+}
+function sourceLabelFor(source: Props['sources'][number] | undefined, activeSource: string, activeSourceLabel: string | undefined, builtInLabel: string) {
+  if (source) return source.title
+  if (activeSource) return `${activeSourceLabel || '歌词插件'}（不可用）`
+  return builtInLabel
 }
 export function LyricsChooser(p: Props) {
   const [platform, setPlatform] = useState<'all' | 'netease' | 'qq' | 'lrclib'>('all')
@@ -62,8 +71,9 @@ export function LyricsChooser(p: Props) {
     </LyricMatchActions>
   )
   const builtInLabels = {all: '全部平台', netease: '网易云', qq: 'QQ 音乐', lrclib: 'LRCLIB'} as const
-  const source = p.sources.find(item => item.key === p.activeSource)
-  const candidates = p.candidates.filter(candidate => Boolean(source) || platform === 'all' || candidate.provider === platform)
+  const source = findSource(p.sources, p.activeSource)
+  const sourceLabel = sourceLabelFor(source, p.activeSource, p.activeSourceLabel, builtInLabels[platform])
+  const candidates = p.candidates.filter(candidate => Boolean(p.activeSource) || platform === 'all' || candidate.provider === platform)
   const tools = (
     <div className="lyrics-lookup-tools">
       <ActionMenu
@@ -71,7 +81,7 @@ export function LyricsChooser(p: Props) {
         icon={
           <>
             <ListFilter size={16} />
-            <span>{source?.title ?? builtInLabels[platform]}</span>
+            <span>{sourceLabel}</span>
           </>
         }
         sheet
@@ -82,15 +92,15 @@ export function LyricsChooser(p: Props) {
               <button
                 key={value}
                 role="menuitemradio"
-                aria-checked={!source && platform === value}
+                aria-checked={!p.activeSource && platform === value}
                 onClick={() => {
-                  if (source) p.onSource('')
+                  if (p.activeSource) p.onSource('')
                   setPlatform(value)
                   close()
                 }}
               >
                 {builtInLabels[value]}
-                {!source && platform === value && <Check size={16} />}
+                {!p.activeSource && platform === value && <Check size={16} />}
               </button>
             ))}
             {p.sources.map(item => (
