@@ -30,6 +30,12 @@ export type FloatingCapability = {supported: boolean; enabled: boolean; permissi
 const plugin = isOHOS ? 'ohos-player' : isIOS ? 'ios-player' : 'android-player'
 export const nativeLyrics = <T>(data: object) => invoke<T>(`plugin:${plugin}|lyrics`, {data: JSON.stringify(data)})
 export const useFloatingLyrics = create<{enabled: boolean; busy: boolean; error: string}>(() => ({enabled: false, busy: false, error: ''}))
+export function syncFloatingLyricsEnabled(enabled: boolean) {
+  useFloatingLyrics.setState({enabled})
+}
+export function clearFloatingLyricsError() {
+  useFloatingLyrics.setState({error: ''})
+}
 export async function floatingCapability(): Promise<FloatingCapability> {
   if (!inDesktopShell) return {supported: false, enabled: false, reason: '请在客户端中开启'}
   return isMobile ? nativeLyrics({action: 'status'}) : {supported: true, enabled: useFloatingLyrics.getState().enabled}

@@ -121,6 +121,10 @@ impl Lookup<'_> {
             true,
             self.target.session.clone(),
             payload,
+            Some(plugin_platform::DispatchCallContext {
+                scope: Some("queueResolution".into()),
+                ..Default::default()
+            }),
         )
         .await
         .map_err(|err| {

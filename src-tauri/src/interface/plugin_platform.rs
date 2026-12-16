@@ -10,7 +10,7 @@ use crate::{
         RuntimePhase,
     },
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -35,9 +35,126 @@ const STOPPED_EVENT: &str = "bilimusic-extension-stopped";
 const RECOVERED_EVENT: &str = "bilimusic-extension-recovered";
 const MAX_PENDING: usize = 32;
 const SDK_CALL_TIMEOUT: Duration = Duration::from_secs(90);
+const PROVIDER_TIMEOUT: Duration = Duration::from_secs(8);
+const DISPATCH_MAX_TIMEOUT: Duration = Duration::from_secs(60);
 const CLOCK_RECHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 type Reply = Result<Value, PluginFailure>;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[cfg_attr(all(test, desktop), derive(specta::Type))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DispatchCallContext {
+    pub request_id: Option<String>,
+    pub remaining_ms: Option<u64>,
+    pub scope: Option<String>,
+    pub trace_id: Option<String>,
+    pub caller_instance: Option<String>,
+    pub auth_version: Option<String>,
+}
+
+fn arbitrate_budget(
+    requested_ms: Option<u64>,
+    max_budget: Duration,
+) -> Result<Duration, PluginFailure> {
+    match requested_ms {
+        Some(0) => Err(PluginFailure::new("timeout", "扩展接口响应超时")),
+        Some(ms) => Ok(Duration::from_millis(ms).min(max_budget)),
+        None => Ok(max_budget),
+    }
+}
+
+fn validate_request_id(request_id: &str) -> Result<(), PluginFailure> {
+    if request_id.is_empty() || request_id.len() > 128 {
+        return Err(PluginFailure::new("invalid_argument", "请求标识无效"));
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct DispatchState {
+    active: HashMap<String, watch::Sender<bool>>,
+    pre_cancelled: std::collections::VecDeque<String>,
+}
+
+#[derive(Default)]
+struct DispatchCancellation {
+    state: Mutex<DispatchState>,
+}
+
+struct DispatchGuard {
+    registry: Arc<DispatchCancellation>,
+    request_id: String,
+    cancelled: watch::Receiver<bool>,
+}
+
+impl DispatchGuard {
+    async fn cancelled(&mut self) {
+        let _ = self.cancelled.wait_for(|value| *value).await;
+    }
+}
+
+impl Drop for DispatchGuard {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.registry.state.lock() {
+            state.active.remove(&self.request_id);
+        }
+    }
+}
+
+impl DispatchCancellation {
+    fn register(self: &Arc<Self>, request_id: String) -> Result<DispatchGuard, PluginFailure> {
+        let mut state = self.state.lock().map_err(|_| internal())?;
+        if let Some(index) = state.pre_cancelled.iter().position(|id| id == &request_id) {
+            state.pre_cancelled.remove(index);
+            return Err(cancelled());
+        }
+        if state.active.contains_key(&request_id) {
+            return Err(PluginFailure::new("invalid_argument", "重复的请求标识"));
+        }
+        let (sender, receiver) = watch::channel(false);
+        state.active.insert(request_id.clone(), sender);
+        Ok(DispatchGuard {
+            registry: Arc::clone(self),
+            request_id,
+            cancelled: receiver,
+        })
+    }
+
+    fn cancel(&self, request_id: &str) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        if let Some(sender) = state.active.get(request_id) {
+            let _ = sender.send(true);
+            return true;
+        }
+        if !state.pre_cancelled.iter().any(|id| id == request_id) {
+            state.pre_cancelled.push_back(request_id.to_owned());
+            while state.pre_cancelled.len() > 64 {
+                state.pre_cancelled.pop_front();
+            }
+        }
+        false
+    }
+
+    fn cancel_all(&self) {
+        if let Ok(state) = self.state.lock() {
+            for sender in state.active.values() {
+                let _ = sender.send(true);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn active_count(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.active.len())
+            .unwrap_or(0)
+    }
+}
 
 struct PendingCall {
     owner: Arc<Owner>,
@@ -76,10 +193,18 @@ impl FrontendBridge {
                     .and_then(|grant| grant.scope.as_ref())
                     .ok_or_else(|| PluginFailure::new("permission_denied", "插件未获得联网授权"))?;
                 let input = call.args.first().ok_or_else(internal)?;
+                let deadline = call.deadline;
                 let result = tokio::select! {
                     biased;
                     _=call.cancelled.changed()=>return Err(cancelled()),
-                    result=super::plugin_io::queue_http(input,scope)=>result
+                    result=async {
+                        match deadline {
+                            Some(limit) => tokio::time::timeout_at(limit, super::plugin_io::queue_http(input,scope))
+                                .await
+                                .map_err(|_| PluginFailure::new("timeout", "插件请求超时"))?,
+                            None => super::plugin_io::queue_http(input,scope).await,
+                        }
+                    }=>result
                 };
                 if *call.cancelled.borrow() || !owner.is_current(app).await? {
                     return Err(cancelled());
@@ -206,10 +331,14 @@ impl FrontendBridge {
             }),
         )
         .map_err(|_| internal())?;
+        let timeout_deadline = match call.deadline {
+            Some(limit) => limit.min(tokio::time::Instant::now() + SDK_CALL_TIMEOUT),
+            None => tokio::time::Instant::now() + SDK_CALL_TIMEOUT,
+        };
         let result = tokio::select! {
             biased;
             _ = call.cancelled.changed() => return Err(cancelled()),
-            result = tokio::time::timeout(SDK_CALL_TIMEOUT, receiver) => {
+            result = tokio::time::timeout_at(timeout_deadline, receiver) => {
                 result
                     .map_err(|_| PluginFailure::new("timeout", "插件请求超时"))?
                     .map_err(|_| cancelled())?
@@ -273,6 +402,7 @@ pub struct PluginHost {
     pub(super) bridge: Arc<FrontendBridge>,
     pub(super) pages: super::plugin_pages::PluginPages,
     tools: Arc<ToolRegistry>,
+    dispatches: Arc<DispatchCancellation>,
 }
 
 impl PluginHost {
@@ -374,6 +504,7 @@ impl PluginHost {
     }
 
     fn invalidate(&self) {
+        self.dispatches.cancel_all();
         self.generation
             .send_modify(|generation| *generation = generation.wrapping_add(1));
     }
@@ -1275,6 +1406,7 @@ fn scheduled_command_allowed(commands: Option<&Value>, grants: &[Grant], command
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn call_provider(
     app: &AppHandle,
     host: &PluginHost,
@@ -1283,9 +1415,34 @@ pub(super) async fn call_provider(
     queue_resolution: bool,
     account: String,
     mut payload: Value,
+    call_context: Option<DispatchCallContext>,
 ) -> Reply {
     const MAX_INPUT: usize = 64 * 1024;
     const MAX_OUTPUT: usize = 256 * 1024;
+    let request_id = call_context
+        .as_ref()
+        .and_then(|context| context.request_id.clone());
+    if let Some(request_id) = &request_id {
+        validate_request_id(request_id)?;
+    }
+    if !queue_resolution
+        && call_context
+            .as_ref()
+            .and_then(|context| context.scope.as_deref())
+            == Some("queueResolution")
+    {
+        return Err(PluginFailure::new(
+            "permission_denied",
+            "前台调用不能使用后台队列解析权限",
+        ));
+    }
+    let budget = arbitrate_budget(
+        call_context
+            .as_ref()
+            .and_then(|context| context.remaining_ms),
+        PROVIDER_TIMEOUT,
+    )?;
+    let deadline = tokio::time::Instant::now() + budget;
     if serde_json::to_vec(&payload).map_or(true, |bytes| bytes.len() > MAX_INPUT) {
         return Err(PluginFailure::new("limit_exceeded", "扩展接口参数过大"));
     }
@@ -1342,6 +1499,10 @@ pub(super) async fn call_provider(
             return Err(PluginFailure::new("not_found", "插件未声明可用的扩展接口"));
         }
     }
+    let mut cancel_guard = match request_id.clone() {
+        Some(request_id) => Some(host.dispatches.register(request_id)?),
+        None => None,
+    };
     // A provider invocation never carries a user gesture or the caller's permissions.
     payload["context"] = match &caller {
         Some(caller) => json!({"fromExtension": caller.id}),
@@ -1354,7 +1515,10 @@ pub(super) async fn call_provider(
     }
     let operation = async {
         let instance = host.start(app, plugin, account.clone(), activation).await?;
-        let result = instance.runtime.invoke("extension", payload).await?;
+        let result = instance
+            .runtime
+            .invoke_with_budget("extension", payload, Some(deadline), request_id.clone())
+            .await?;
         if !instance.owner.is_current(app).await? {
             return Err(cancelled());
         }
@@ -1379,8 +1543,14 @@ pub(super) async fn call_provider(
     };
     tokio::select! {
         biased;
+        _ = async {
+            match &mut cancel_guard {
+                Some(guard) => guard.cancelled().await,
+                None => std::future::pending::<()>().await,
+            }
+        } => Err(cancelled()),
         _ = caller_stopped => Err(cancelled()),
-        outcome = tokio::time::timeout(Duration::from_secs(8), operation) => {
+        outcome = tokio::time::timeout_at(deadline, operation) => {
             let result = outcome.map_err(|_| PluginFailure::new("timeout", "扩展接口响应超时"))??;
             if let Some(request) = caller_request {
                 host.provider_caller(request, provider, &contract, &account)?;
@@ -1470,6 +1640,7 @@ fn blob_instance_events_require_storage_grant() {
 
 #[tauri::command]
 #[cfg_attr(all(test, desktop), specta::specta)]
+#[allow(clippy::too_many_arguments)]
 pub async fn extension_dispatch(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -1478,8 +1649,25 @@ pub async fn extension_dispatch(
     mut payload: Value,
     expected_instance: Option<String>,
     caller_request: Option<String>,
+    call_context: Option<DispatchCallContext>,
 ) -> Reply {
     main_window(&window)?;
+    if call_context
+        .as_ref()
+        .and_then(|context| context.scope.as_deref())
+        == Some("queueResolution")
+    {
+        return Err(PluginFailure::new(
+            "permission_denied",
+            "前台调用不能使用后台队列解析权限",
+        ));
+    }
+    if let Some(request_id) = call_context
+        .as_ref()
+        .and_then(|context| context.request_id.as_deref())
+    {
+        validate_request_id(request_id)?;
+    }
     let registry = window.state::<PluginRegistry>();
     if !matches!(kind.as_str(), "command" | "event" | "extension") {
         return Err(PluginFailure::new("invalid_argument", "插件触发类型无效"));
@@ -1488,16 +1676,55 @@ pub async fn extension_dispatch(
     // A usage snapshot belongs to a live subscriber. Never start a new plugin for it.
     if expected_instance.is_some() || (kind == "event" && payload["event"] == "storage.changed") {
         let expected = expected_instance.ok_or_else(cancelled)?;
-        let instance = host.page_owner(&expected).await?;
-        if instance.owner.id != plugin_id
-            || instance.owner.account() != account
-            || kind != "event"
-            || !instance_event_allowed(&payload["event"], &instance.owner.grants)
-            || !instance.owner.is_current(window.app_handle()).await?
-        {
-            return Err(cancelled());
-        }
-        return instance.runtime.invoke(&kind, payload).await;
+        let request_id = call_context
+            .as_ref()
+            .and_then(|context| context.request_id.clone());
+        let deadline = match call_context.as_ref() {
+            Some(context) => Some(
+                tokio::time::Instant::now()
+                    + arbitrate_budget(context.remaining_ms, DISPATCH_MAX_TIMEOUT)?,
+            ),
+            None => None,
+        };
+        let mut cancel_guard = match request_id.clone() {
+            Some(request_id) => Some(host.dispatches.register(request_id)?),
+            None => None,
+        };
+        let operation = async {
+            let instance = host.page_owner(&expected).await?;
+            if instance.owner.id != plugin_id
+                || instance.owner.account() != account
+                || kind != "event"
+                || !instance_event_allowed(&payload["event"], &instance.owner.grants)
+                || !instance.owner.is_current(window.app_handle()).await?
+            {
+                return Err(cancelled());
+            }
+            match deadline {
+                Some(limit) => {
+                    instance
+                        .runtime
+                        .invoke_with_budget(&kind, payload, Some(limit), request_id.clone())
+                        .await
+                }
+                None => instance.runtime.invoke(&kind, payload).await,
+            }
+        };
+        return match deadline {
+            Some(limit) => tokio::select! {
+                biased;
+                _ = async {
+                    match &mut cancel_guard {
+                        Some(guard) => guard.cancelled().await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => Err(cancelled()),
+                outcome = tokio::time::timeout_at(limit, operation) => {
+                    outcome.map_err(|_| PluginFailure::new("timeout", "插件执行已超时"))?
+                }
+            },
+            None => operation.await,
+        };
     }
     let task_account = payload
         .as_object_mut()
@@ -1533,6 +1760,7 @@ pub async fn extension_dispatch(
             false,
             account,
             payload,
+            call_context,
         )
         .await;
     }
@@ -1541,13 +1769,14 @@ pub async fn extension_dispatch(
     } else {
         payload["id"].as_str()
     }
-    .unwrap_or_default();
+    .unwrap_or_default()
+    .to_owned();
     let scope_error = || PluginFailure::new("permission_denied", "未授权执行这个后台命令");
     if task_invocation
         && !scheduled_command_allowed(
             plugin.manifest.contributes.get("commands"),
             &plugin.grants,
-            command,
+            &command,
         )
     {
         return Err(scope_error());
@@ -1563,23 +1792,75 @@ pub async fn extension_dispatch(
     if let Some(event) = event.filter(|_| kind == "event") {
         activation["event"] = Value::String(event.to_owned());
     }
-    let instance = host
-        .start(window.app_handle(), &plugin, account, activation)
-        .await?;
-    if task_invocation {
-        let owner = &instance.owner;
-        if !scheduled_command_allowed(
-            owner.manifest["contributes"].get("commands"),
-            &owner.grants,
-            command,
-        ) {
-            return Err(scope_error());
+    let request_id = call_context
+        .as_ref()
+        .and_then(|context| context.request_id.clone());
+    let deadline = match call_context.as_ref() {
+        Some(context) => Some(
+            tokio::time::Instant::now()
+                + arbitrate_budget(context.remaining_ms, DISPATCH_MAX_TIMEOUT)?,
+        ),
+        None => None,
+    };
+    let mut cancel_guard = match request_id.clone() {
+        Some(request_id) => Some(host.dispatches.register(request_id)?),
+        None => None,
+    };
+    let operation = async {
+        let instance = host
+            .start(window.app_handle(), &plugin, account, activation)
+            .await?;
+        if task_invocation {
+            let owner = &instance.owner;
+            if !scheduled_command_allowed(
+                owner.manifest["contributes"].get("commands"),
+                &owner.grants,
+                &command,
+            ) {
+                return Err(scope_error());
+            }
+            if !owner.is_current(window.app_handle()).await? {
+                return Err(cancelled());
+            }
         }
-        if !owner.is_current(window.app_handle()).await? {
-            return Err(cancelled());
+        match deadline {
+            Some(limit) => {
+                instance
+                    .runtime
+                    .invoke_with_budget(&kind, payload, Some(limit), request_id.clone())
+                    .await
+            }
+            None => instance.runtime.invoke(&kind, payload).await,
         }
+    };
+    match deadline {
+        Some(limit) => tokio::select! {
+            biased;
+            _ = async {
+                match &mut cancel_guard {
+                    Some(guard) => guard.cancelled().await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => Err(cancelled()),
+            outcome = tokio::time::timeout_at(limit, operation) => {
+                outcome.map_err(|_| PluginFailure::new("timeout", "插件执行已超时"))?
+            }
+        },
+        None => operation.await,
     }
-    instance.runtime.invoke(&kind, payload).await
+}
+
+#[tauri::command]
+#[cfg_attr(all(test, desktop), specta::specta)]
+pub fn extension_cancel(
+    window: WebviewWindow,
+    host: State<'_, PluginHost>,
+    request_id: String,
+) -> Result<(), PluginFailure> {
+    main_window(&window)?;
+    validate_request_id(&request_id)?;
+    host.dispatches.cancel(&request_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1762,5 +2043,99 @@ mod tests {
         assert!(tools.get("sunsy30.know.search").is_some());
         host.release_stale_tools("sunsy30.know");
         assert!(tools.get("sunsy30.know.search").is_none());
+    }
+
+    #[test]
+    fn arbitrate_budget_handles_zero_tight_clamped_and_default() {
+        assert_eq!(
+            arbitrate_budget(Some(0), PROVIDER_TIMEOUT)
+                .err()
+                .unwrap()
+                .code,
+            "timeout"
+        );
+        assert_eq!(
+            arbitrate_budget(Some(80), PROVIDER_TIMEOUT).unwrap(),
+            Duration::from_millis(80)
+        );
+        assert_eq!(
+            arbitrate_budget(Some(u64::MAX), PROVIDER_TIMEOUT).unwrap(),
+            PROVIDER_TIMEOUT
+        );
+        assert_eq!(
+            arbitrate_budget(None, PROVIDER_TIMEOUT).unwrap(),
+            PROVIDER_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn validate_request_id_rejects_empty_and_oversized_values() {
+        assert_eq!(
+            validate_request_id("").err().unwrap().code,
+            "invalid_argument"
+        );
+        assert_eq!(
+            validate_request_id(&"x".repeat(129)).err().unwrap().code,
+            "invalid_argument"
+        );
+        assert!(validate_request_id(&"x".repeat(128)).is_ok());
+        assert!(validate_request_id(&uuid::Uuid::new_v4().to_string()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn dispatch_cancellation_cancels_active_guard_and_cleans_up() {
+        let registry = Arc::new(DispatchCancellation::default());
+        let mut guard = registry.register("req-active".into()).unwrap();
+        assert_eq!(registry.active_count(), 1);
+        assert!(registry.cancel("req-active"));
+        tokio::time::timeout(Duration::from_millis(200), guard.cancelled())
+            .await
+            .unwrap();
+        assert_eq!(registry.active_count(), 1);
+        drop(guard);
+        assert_eq!(registry.active_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn dispatch_cancellation_rejects_pre_cancelled_and_duplicate_requests() {
+        let registry = Arc::new(DispatchCancellation::default());
+        assert!(!registry.cancel("req-pre"));
+        let error = registry.register("req-pre".into()).err().unwrap();
+        assert_eq!(error.code, "cancelled");
+        let guard = registry.register("req-pre".into()).unwrap();
+        let error = registry.register("req-pre".into()).err().unwrap();
+        assert_eq!(error.code, "invalid_argument");
+        drop(guard);
+        assert_eq!(registry.active_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn dispatch_cancellation_cancel_all_wakes_every_active_guard() {
+        let registry = Arc::new(DispatchCancellation::default());
+        let mut first = registry.register("req-one".into()).unwrap();
+        let mut second = registry.register("req-two".into()).unwrap();
+        assert_eq!(registry.active_count(), 2);
+        registry.cancel_all();
+        tokio::time::timeout(Duration::from_millis(200), first.cancelled())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_millis(200), second.cancelled())
+            .await
+            .unwrap();
+        drop(first);
+        drop(second);
+        assert_eq!(registry.active_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn dispatch_cancellation_bounds_pre_cancel_buffer() {
+        let registry = Arc::new(DispatchCancellation::default());
+        for index in 0..80 {
+            assert!(!registry.cancel(&format!("req-{index}")));
+        }
+        let guard = registry.register("req-0".into()).unwrap();
+        drop(guard);
+        let error = registry.register("req-79".into()).err().unwrap();
+        assert_eq!(error.code, "cancelled");
     }
 }

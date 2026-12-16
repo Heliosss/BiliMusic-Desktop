@@ -8,7 +8,7 @@ import {installDom, removeDom} from './helpers/jsdom.mjs'
 const require = createRequire(import.meta.url)
 const {QueryClient, QueryClientProvider} = require('@tanstack/react-query')
 const dom = installDom()
-const {cleanup, fireEvent, render, waitFor, within} = await import('@testing-library/react')
+const {act, cleanup, fireEvent, render, within} = await import('@testing-library/react')
 const {window} = dom
 Object.defineProperty(window.navigator, 'userAgent', {value: 'Android Chrome/130'})
 window.matchMedia = media => ({media, matches: true, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}})
@@ -104,15 +104,20 @@ function selectFromToolbar(view, toolbar = within(view.container.querySelector('
   assertOnlyChecked(view, target.title)
 }
 
-const findDeepRow = (view, selector = `[aria-label="播放 ${target.title}"]`) =>
-  waitFor(
-    () => {
-      const row = view.container.querySelector(selector)
-      assert.ok(row, `Expected to find the deep row ${selector}`)
-      return row
-    },
-    {timeout: 4000}
-  )
+async function findDeepRow(view) {
+  const selector = `[aria-label="播放 ${target.title}"]`
+  // The list reveals 24 rows per two frames. Flush React after each frame
+  // so slow CI renders do not consume a fixed wall-clock timeout.
+  let row = view.container.querySelector(selector)
+  for (let frame = 0; !row && frame < 60; frame++) {
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    row = view.container.querySelector(selector)
+  }
+  assert.ok(row, `Expected to find the deep row ${selector}`)
+  return row
+}
 
 function mount(Component, props) {
   client.setQueryData(accountQueryKey('collections'), {folders: [], items: []})

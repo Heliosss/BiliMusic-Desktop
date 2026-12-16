@@ -189,25 +189,53 @@ test('failed connection retains editable settings and shows the error without a 
   assert.equal(message.props.children, '连接失败，请重试')
 })
 
-test('sync service picker keeps unavailable cloud disabled and choosing a service clears consent', () => {
+test('connection form shows Jianguoyun WebDAV directly without BiliMusic Cloud picker or delete action', async () => {
   const {render} = setup()
   elements(render(), node => node.type === 'button' && node.props['aria-expanded'] === false)[0].props.onClick()
-  const consent = elements(render(), node => node.type === 'input' && node.props.type === 'checkbox').at(-1)
+  const tree = render()
+  const text = JSON.stringify(tree)
+  assert.equal(elements(tree, node => node.props?.panelClassName === 'sync-provider-menu').length, 0)
+  assert.ok(!text.includes('BiliMusic 云'))
+  assert.ok(!text.includes('删除云端资料'))
+  assert.ok(elements(tree, node => node.type === 'input' && node.props.type === 'url').length === 1)
+  const submit = elements(tree, node => node.type === 'button' && node.props.type === 'submit')[0]
+  assert.equal(submit.props.disabled, true)
+  const consent = elements(tree, node => node.type === 'input' && node.props.type === 'checkbox').at(-1)
   consent.props.onChange({target: {checked: true}})
-  const picker = elements(render(), node => node.props?.panelClassName === 'sync-provider-menu')[0]
-  let closed = false
-  const options = elements(
-    picker.props.children(() => {
-      closed = true
-    }),
-    node => node.props?.role === 'menuitemradio'
-  )
-  assert.equal(options.length, 2)
-  assert.equal(options[1].props.disabled, true)
-  assert.equal(options[0].props['aria-checked'], true)
-  options[0].props.onClick()
-  assert.equal(closed, true)
-  assert.equal(elements(render(), node => node.type === 'input' && node.props.type === 'checkbox').at(-1).props.checked, false)
+  assert.equal(elements(render(), node => node.type === 'button' && node.props.type === 'submit')[0].props.disabled, false)
+})
+
+test('legacy saved BiliMusic Cloud config is treated as unconnected and connects as WebDAV only', async () => {
+  for (const legacyState of [
+    {enabled: true, initialized: true},
+    {enabled: false, initialized: true}
+  ]) {
+    const {calls, render} = setup()
+    globalThis.syncSettingsTest.query.data.config = {
+      ...legacyState,
+      provider: 'cloud',
+      uid: '42',
+      url: 'https://bilimusic.cn/api/sync/v1',
+      history: true,
+      deviceId: 'legacy-device'
+    }
+    const tree = render({embedded: true})
+    const text = JSON.stringify(tree)
+    assert.ok(!text.includes('BiliMusic 云'))
+    assert.ok(!text.includes('删除云端资料'))
+    const form = elements(tree, node => node.type === 'form')[0]
+    assert.ok(form, 'legacy cloud config must show the WebDAV connection form directly')
+    const urlInput = elements(form, node => node.type === 'input' && node.props.type === 'url')[0]
+    assert.equal(urlInput.props.value, 'https://dav.jianguoyun.com/dav/')
+    elements(form, node => node.type === 'input' && node.props.type === 'checkbox')
+      .at(-1)
+      .props.onChange({target: {checked: true}})
+    elements(render({embedded: true}), node => node.type === 'form')[0].props.onSubmit({preventDefault() {}})
+    await new Promise(setImmediate)
+    assert.equal(calls[0][0], 'sync_connect_v2')
+    assert.equal(calls[0][1].request.settings.provider, 'webdav')
+    assert.equal(calls[0][1].request.settings.url, 'https://dav.jianguoyun.com/dav/')
+  }
 })
 
 test('inline sync opens its connection fields directly and retains consent before connecting', async () => {

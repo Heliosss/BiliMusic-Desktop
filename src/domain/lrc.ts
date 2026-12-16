@@ -133,7 +133,7 @@ export function attachSupplementalLyrics(lines: LyricLine[], translated?: string
 }
 
 export type LyricSupplement = 'off' | 'romanization' | 'translation'
-export function lyricSupplementModes(lines: LyricLine[]): LyricSupplement[] {
+export function lyricSupplementModes(lines: readonly LyricLine[]): LyricSupplement[] {
   return ['off', ...(lines.some(line => line.romanization) ? ['romanization'] : []), ...(lines.some(line => line.translation) ? ['translation'] : [])] as LyricSupplement[]
 }
 export function nextLyricSupplement(mode: LyricSupplement, modes: LyricSupplement[]): LyricSupplement {

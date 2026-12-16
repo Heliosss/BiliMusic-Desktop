@@ -11,6 +11,8 @@ import {createExtensionIconTheme, ICON_THEME_CHANGED, useExtensionIconTheme} fro
 import {STANDARD_COMPONENTS} from '../../../packages/plugin-sdk/contract.mjs'
 import {entryHandlers} from './entryHandlers'
 import {createContentRegistry} from './contentProviders'
+import {createExtensionInvoker} from './hostDispatch'
+import type {PluginCallContext} from './callContext'
 import {accountEpoch} from '../../services/accountScope'
 import {usePlayerStore} from '../player/playerStore'
 import {musicHandlers, playerSnapshot, trackInfo, type Handler} from './music'
@@ -55,7 +57,7 @@ const REQUEST_CANCELLED_EVENT = 'bilimusic-extension-request-cancelled'
 const STOPPED_EVENT = 'bilimusic-extension-stopped'
 const BLOB_CHANGED_EVENT = 'plugin-blob-changed'
 const RECOVERED_EVENT = 'bilimusic-extension-recovered'
-type IncomingRequest = Omit<Call, 'signal'>
+type IncomingRequest = Omit<Call, 'signal' | 'afterComplete'>
 type RequestIdentity = Pick<Call, 'request' | 'instance'>
 const sessions = new Map<string, PluginSession>()
 const subscriptions = new Map<string, Set<string>>()
@@ -64,7 +66,9 @@ const sequence = new Map<string, number>()
 let refreshDownloadEvents = () => {}
 let epoch = 0
 
-export const contentProviders = createContentRegistry(invokeExtension, accountEpoch)
+export const invokeExtension = createExtensionInvoker((command, args) => invoke(command, args))
+export const dispatchProviderExtension = (plugin: string, kind: 'extension', payload: Data, callContext?: PluginCallContext) => invokeExtension(plugin, kind, payload, undefined, callContext)
+export const contentProviders = createContentRegistry(dispatchProviderExtension, accountEpoch)
 
 export function findPluginSession(instance: string) {
   return sessions.get(instance)
@@ -251,7 +255,7 @@ export function notifyPluginSettingsChanged(plugin: string, snapshot: unknown) {
 }
 
 const applicationHandlers = createApplicationHandlers(ports)
-const handlers: Record<string, Handler> = {...musicHandlers, ...libraryHandlers, ...ioHandlers, ...applicationHandlers, ...notificationHandlers, ...platformHandlers, ...entryHandlers(contentProviders)}
+const handlers: Record<string, Handler> = {...musicHandlers, ...libraryHandlers, ...ioHandlers, ...applicationHandlers, ...notificationHandlers, ...platformHandlers, ...entryHandlers(contentProviders, plugin => [...sessions.values()].find(item => item.manifest.id === plugin && !item.signal.aborted))}
 
 function checkPermissions(session: PluginSession, call: Call) {
   // Commits report a rejection per action. Their grants are checked in
@@ -315,10 +319,6 @@ export function extensionSlotVisibility(plugin: string, slot: string, visible: b
   const instance = bound?.instance ?? plugin
   const value = {id: slot, visible}
   void dispatchExtension(plugin, 'event', {event: name, payload: eventValue(instance, value)})
-}
-
-function invokeExtension(plugin: string, kind: string, payload: Data, callerRequest?: string) {
-  return invoke('extension_dispatch', {pluginId: plugin, kind, payload, callerRequest})
 }
 
 async function dispatchExtension(plugin: string, kind: string, payload: Data) {
@@ -460,13 +460,31 @@ export function installExtensionHost() {
         return
       }
       const controller = new AbortController()
+      const postComplete: (() => void)[] = []
       inFlight.set(payload.request, {instance: payload.instance, controller})
-      void request({...payload, signal: controller.signal})
-        .then(result => {
-          if (!controller.signal.aborted) return invoke('extension_complete', {request: payload.request, result})
+      void request({
+        ...payload,
+        signal: controller.signal,
+        afterComplete: task => {
+          postComplete.push(task)
+        }
+      })
+        .then(async result => {
+          if (controller.signal.aborted) return
+          await invoke('extension_complete', {request: payload.request, result})
+          if (controller.signal.aborted) return
+          for (const task of postComplete) {
+            try {
+              task()
+            } catch {
+              // Post-RPC work must not affect the completed request.
+            }
+          }
         })
         .catch(async (error: unknown) => {
           if (controller.signal.aborted) return
+          // A failed reply will never run the registered post-completion work.
+          if (postComplete.length) controller.abort()
           const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'internal'
           const message = error instanceof PluginCallError ? error.message : code === 'rate_limited' ? '服务暂时限制了请求' : '插件操作失败'
           try {

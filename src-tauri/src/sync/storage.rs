@@ -35,6 +35,7 @@ pub fn target_key(
 }
 
 /// Claim the original BiliMusic Cloud baseline once, before replacing its credentials.
+#[cfg(test)]
 pub(super) fn bind_cloud_baseline(c: &Connection, target: &str) -> Result<(), String> {
     init(c)?;
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
@@ -901,6 +902,41 @@ mod tests {
         c.execute("INSERT INTO linked_bili_folder_order VALUES(?1,9)", [id])
             .unwrap();
     }
+    #[test]
+    fn export_never_includes_downloads_or_playback_cache_entries() {
+        let c = linked_db();
+        c.execute_batch(
+            "INSERT INTO source_items(id,provider,bvid,cid) VALUES('bilibili:BV1:1','bilibili','BV1',1);
+             INSERT INTO tracks(id,source_item_id,title) VALUES('bilibili:BV1:1','bilibili:BV1:1','Song');
+             INSERT INTO favorites(track_id) VALUES('bilibili:BV1:1');
+             INSERT INTO downloads(id,track_id,target_path,status)
+               VALUES('download-1','bilibili:BV1:1','/tmp/user-file.m4a','completed');
+             INSERT INTO play_history(track_id,played_at)
+               VALUES('bilibili:BV1:1','2026-01-01 00:00:00.000');
+             INSERT INTO playback_positions(track_id,seconds,observed_at)
+               VALUES('bilibili:BV1:1',12,100);",
+        )
+        .unwrap();
+        let snapshot = export(&c, "42", true).unwrap();
+        assert!(snapshot.records.contains_key("favorite:bilibili:BV1:1"));
+        assert!(snapshot.records.contains_key("history:bilibili:BV1:1"));
+        assert!(snapshot.records.keys().all(|key| {
+            !key.starts_with("download:")
+                && !key.starts_with("downloads:")
+                && !key.starts_with("playbackCache:")
+                && !key.starts_with("playback_cache:")
+        }));
+        assert!(snapshot.records.values().all(|record| {
+            record.kind != "download"
+                && record.kind != "downloads"
+                && record.kind != "playbackCache"
+                && record.kind != "playback_cache"
+        }));
+        let json = serde_json::to_string(&snapshot).unwrap();
+        assert!(!json.contains("download-1"));
+        assert!(!json.contains("/tmp/user-file.m4a"));
+    }
+
     #[test]
     fn sync_excludes_offline_subtitles_even_for_synced_tracks_and_preserves_local_rows() {
         use crate::infrastructure::{

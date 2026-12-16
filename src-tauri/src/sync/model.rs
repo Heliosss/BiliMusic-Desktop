@@ -69,9 +69,6 @@ impl Snapshot {
             records: BTreeMap::new(),
         }
     }
-    pub fn omit_linked_folders(&mut self) {
-        self.records.retain(|_, r| r.kind != "linkedFolder");
-    }
     pub fn linked_folders(&self) -> Self {
         let mut snapshot = Self::empty(&self.uid);
         snapshot.records = self
@@ -82,30 +79,7 @@ impl Snapshot {
             .collect();
         snapshot
     }
-    pub fn omit_folder_scopes(&mut self) {
-        for r in self
-            .records
-            .values_mut()
-            .filter(|r| r.kind == "collectionFolder")
-        {
-            r.fields.remove("scope");
-        }
-    }
-    pub fn omit_creators(&mut self) {
-        self.records.retain(|_, r| {
-            !((r.kind == "collection" && text(r, "bvid").starts_with("up:"))
-                || (r.kind == "collectionProgress" && text(r, "reference").starts_with("up:")))
-        });
-    }
-    pub fn omit_track_positions(&mut self) {
-        for record in self
-            .records
-            .values_mut()
-            .filter(|record| record.kind == "history")
-        {
-            record.fields.remove("resume");
-        }
-    }
+    #[cfg(test)]
     pub(super) fn omit_followed_season_progress(&mut self) {
         let direct = self.collection_references();
         self.records
@@ -117,21 +91,6 @@ impl Snapshot {
             .filter(|r| r.kind == "collection")
             .map(|r| text(r, "bvid").to_owned())
             .collect()
-    }
-    pub fn use_legacy_cloud_format(&mut self) {
-        self.records
-            .retain(|_, record| record.kind != "collectionProgress");
-        for record in self
-            .records
-            .values_mut()
-            .filter(|record| record.kind == "history")
-        {
-            if let Some(Value::String(time)) = record.fields.get_mut("playedAt")
-                && time.as_bytes().get(19) == Some(&b'.')
-            {
-                time.truncate(19);
-            }
-        }
     }
     pub fn normalize(&mut self) {
         for r in self.records.values_mut() {

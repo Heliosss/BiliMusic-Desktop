@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,6 +28,7 @@ import org.json.JSONObject
 // WebView timer or second audio session is needed when the app is backgrounded.
 object FloatingLyricsOverlay {
     private const val PREFS = "bilimusic-lyrics-style"
+    private const val CENTERED_FLOW_GAP = "  "
     private const val POSITION_X = "positionX"
     private const val POSITION_Y = "positionY"
     private const val LANGUAGE = "language"
@@ -58,6 +60,7 @@ object FloatingLyricsOverlay {
     private val controlVisibility = FloatingLyricsControls()
     private var data = JSONObject()
     private var translations = JSONArray()
+    private val flowLayout = CenteredLyricLayout()
     private val handler = Handler(Looper.getMainLooper())
     private val tick =
         object : Runnable {
@@ -99,6 +102,7 @@ object FloatingLyricsOverlay {
 
     internal fun setTimeline(timeline: JSONObject) {
         data = timeline
+        flowLayout.invalidate()
         translations = JSONArray()
         val lines = timeline.optJSONArray("lines")
         for (index in 0 until (lines?.length() ?: 0)) {
@@ -122,6 +126,7 @@ object FloatingLyricsOverlay {
         val args = JSONObject(raw)
         when (args.optString("action")) {
             "configure" -> {
+                flowLayout.invalidate()
                 fontSize = args.optDouble("fontSize", fontSize.toDouble()).toFloat().coerceIn(18f, 48f)
                 locked = args.optBoolean("locked", locked)
                 showUnlockButton =
@@ -607,9 +612,7 @@ object FloatingLyricsOverlay {
         val service = owner ?: return
         val output = text ?: return
         val position = service.lyricPosition()
-        if (data.optString("id") !=
-            position.first
-        ) {
+        if (data.optString("id") != position.first) {
             output.showLyric(service.lyricTitle(), position.first)
             nextText?.showLyric(" ", position.first)
             return
@@ -619,10 +622,18 @@ object FloatingLyricsOverlay {
         val activeIndex = nativeLyricIndex(lines, time)
         val subtitles = data.optBoolean("subtitles")
         val current = activeIndex.coerceAtLeast(0)
-        val other = if (current + 1 < (lines?.length() ?: 0)) current + 1 else current - 1
         val displayLanguage = if (translations.length() > 0) language else FloatingLyricsLanguage.ORIGINAL
+        val next = nextText
+        if (centerAlignment && displayLanguage == FloatingLyricsLanguage.ORIGINAL && lines != null && lines.length() > 0 && next != null) {
+            renderCenteredFlow(position.first, lines, time, activeIndex, subtitles, output, next)
+            return
+        }
+        output.flowCentered = false
+        next?.flowCentered = false
+        val other = if (current + 1 < (lines?.length() ?: 0)) current + 1 else current - 1
         for (slot in 0..1) {
-            val target = if (slot == 0) output else nextText ?: continue
+            val target = if (slot == 0) output else next ?: continue
+            target.centerSlot = if (centerAlignment) slot else null
             val bilingual = displayLanguage == FloatingLyricsLanguage.BILINGUAL
             val index = if (bilingual || current % 2 == slot) current else other
             val original = lines?.optJSONObject(index)
@@ -656,25 +667,106 @@ object FloatingLyricsOverlay {
                 target.showLyric(lyricDisplayText(line.optString("text")), key, active, scroll)
                 continue
             }
+            val body = flowWords(words, time)
+            target.showLyric(body, key, active, scroll)
+        }
+    }
+
+    private fun flowWords(
+        words: JSONArray,
+        time: Double,
+    ): SpannableStringBuilder {
+        val body = SpannableStringBuilder()
+        for (i in 0 until words.length()) {
+            val word = words.optJSONObject(i) ?: continue
+            val start = body.length
+            body.append(lyricDisplayText(word.optString("text")))
+            val duration = word.optDouble("endTimeMs") - word.optDouble("startTimeMs")
+            val progress = if (duration > 0) ((time - word.optDouble("startTimeMs")) / duration).coerceIn(0.0, 1.0).toFloat() else 0f
+            if (body.length > start) {
+                body.setSpan(
+                    WordProgress(progress, activeColor, inactiveColor),
+                    start,
+                    body.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+        return body
+    }
+
+    private fun renderCenteredFlow(
+        trackId: String,
+        lines: JSONArray,
+        time: Double,
+        activeIndex: Int,
+        subtitles: Boolean,
+        output: ScrollingLyricView,
+        next: ScrollingLyricView,
+    ) {
+        output.flowCentered = true
+        next.flowCentered = true
+        output.centerSlot = null
+        next.centerSlot = null
+        output.setTextColor(inactiveColor)
+        next.setTextColor(inactiveColor)
+        val available = output.lyricWidth().toFloat()
+        val rows =
+            flowLayout.rows(available, output.paint.textSize) {
+                val gapWidth = output.paint.measureText(CENTERED_FLOW_GAP)
+                val widths =
+                    List(lines.length()) { index ->
+                        val line = lines.optJSONObject(index)
+                        output.paint.measureText(if (line == null) "" else lyricDisplayText(line.optString("text")))
+                    }
+                FloatingLyricsFlow.pack(widths, available, gapWidth)
+            }
+        val activeOriginal = if (activeIndex >= 0) lines.optJSONObject(activeIndex) else null
+        val activeLine =
+            if (activeOriginal != null &&
+                (!subtitles || !activeOriginal.has("endTimeMs") || time < activeOriginal.optDouble("endTimeMs"))
+            ) {
+                activeIndex
+            } else {
+                -1
+            }
+        val pair = FloatingLyricsFlow.slots(rows, activeIndex.coerceAtLeast(0))
+        for (slot in 0..1) {
+            val target = if (slot == 0) output else next
+            val row = if (slot == 0) pair.first else pair.second
+            if (row == null || row.indices.isEmpty()) {
+                target.showLyric(" ", "$trackId:flow:$slot:none")
+                continue
+            }
             val body = SpannableStringBuilder()
-            for (i in 0 until words.length()) {
-                val word = words.optJSONObject(i) ?: continue
+            for ((at, lineIndex) in row.indices.withIndex()) {
+                if (at > 0) body.append(CENTERED_FLOW_GAP)
+                val original = lines.optJSONObject(lineIndex) ?: continue
                 val start = body.length
-                body.append(lyricDisplayText(word.optString("text")))
-                val duration = word.optDouble("endTimeMs") - word.optDouble("startTimeMs")
-                val progress = if (duration > 0) ((time - word.optDouble("startTimeMs")) / duration).coerceIn(0.0, 1.0).toFloat() else 0f
-                if (body.length >
-                    start
-                ) {
-                    body.setSpan(
-                        WordProgress(progress, activeColor, inactiveColor),
-                        start,
-                        body.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                    )
+                val state = FloatingLyricsFlow.state(lineIndex, activeLine, activeIndex)
+                val active = state == CenteredLyricState.ACTIVE
+                val words = original.optJSONArray("words")
+                if (active && words != null && words.length() > 0) {
+                    body.append(flowWords(words, time))
+                } else {
+                    body.append(lyricDisplayText(original.optString("text")))
+                    if ((active || state == CenteredLyricState.SUNG) && body.length > start) {
+                        body.setSpan(ForegroundColorSpan(activeColor), start, body.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                 }
             }
-            target.showLyric(body, key, active, scroll)
+            val lineIndex = row.indices[0]
+            val single = row.scrolling && row.indices.size == 1
+            val original = if (single) lines.optJSONObject(lineIndex) else null
+            val nextTime = lines.optJSONObject(lineIndex + 1)?.optDouble("timeMs")
+            val scroll =
+                if (original == null) {
+                    0f
+                } else {
+                    lyricScrollPosition(original, time, nextTime, target)
+                }
+            val key = "$trackId:flow:$slot:${row.indices.joinToString(",")}:$activeLine"
+            target.showLyric(body, key, single && lineIndex == activeLine, scroll)
         }
     }
 

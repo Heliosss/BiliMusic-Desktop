@@ -111,7 +111,31 @@ pub fn list(c: &rusqlite::Connection, target: &str, current: &str) -> Result<Vec
     result.sort_by_key(|d| (!d.current, d.device.retired, d.device.id.clone()));
     Ok(result)
 }
+fn check_session(
+    db: &Database,
+    c: &rusqlite::Connection,
+    cfg: &Config,
+    session: &str,
+) -> Result<(), String> {
+    super::active(db, &cfg.uid)?;
+    if crate::infrastructure::database::account_session(c).map_err(|e| e.to_string())? != session {
+        return Err("同步账号会话已变更".into());
+    }
+    Ok(())
+}
 pub async fn refresh(db: &Database, cfg: &Config, secret: &Secret) -> Result<(), String> {
+    let session = {
+        let c = db.0.lock().map_err(|_| "数据库正忙")?;
+        crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?
+    };
+    refresh_with_session(db, cfg, secret, &session).await
+}
+async fn refresh_with_session(
+    db: &Database,
+    cfg: &Config,
+    secret: &Secret,
+    session: &str,
+) -> Result<(), String> {
     let target = super::storage::target_key(&cfg.provider, &cfg.uid, &cfg.url, &secret.username)?;
     let root = root(cfg)?;
     let net = Client::new(cfg, secret)?;
@@ -137,7 +161,7 @@ pub async fn refresh(db: &Database, cfg: &Config, secret: &Secret) -> Result<(),
             return Err("设备能力身份无效".into());
         }
         let c = db.0.lock().map_err(|_| "数据库正忙")?;
-        super::active(db, &cfg.uid)?;
+        check_session(db, &c, cfg, session)?;
         init(&c)?;
         let mut d = load(&c, &target, id)?;
         d.name = cap.name;
@@ -164,14 +188,14 @@ pub async fn refresh(db: &Database, cfg: &Config, secret: &Secret) -> Result<(),
             return Err("停用设备身份无效".into());
         }
         let c = db.0.lock().map_err(|_| "数据库正忙")?;
-        super::active(db, &cfg.uid)?;
+        check_session(db, &c, cfg, session)?;
         init(&c)?;
         let mut d = load(&c, &target, id)?;
         d.retired = true;
         save(&c, &target, &d)?;
     }
     let c = db.0.lock().map_err(|_| "数据库正忙")?;
-    super::active(db, &cfg.uid)?;
+    check_session(db, &c, cfg, session)?;
     init(&c)?;
     if let Some(now) = server_time {
         put_meta(&c, &target, "server_time", &now.to_string())?;
@@ -191,10 +215,12 @@ pub async fn after_sync(db: &Database, cfg: &Config, secret: &Secret) -> Result<
     }
     let target = super::storage::target_key(&cfg.provider, &cfg.uid, &cfg.url, &secret.username)?;
     let root = root(cfg)?;
-    let (heartbeat, refresh_due, has_data) = {
+    let (heartbeat, refresh_due, has_data, session) = {
         let c = db.0.lock().map_err(|_| "数据库正忙")?;
         init(&c)?;
         super::active(db, &cfg.uid)?;
+        let session =
+            crate::infrastructure::database::account_session(&c).map_err(|e| e.to_string())?;
         let now = super::scheduler::wall();
         let age = |key: &str| {
             meta(&c, &target, key)
@@ -209,6 +235,7 @@ pub async fn after_sync(db: &Database, cfg: &Config, secret: &Secret) -> Result<
             !super::storage::export(&c, &cfg.uid, cfg.history)?
                 .records
                 .is_empty(),
+            session,
         )
     };
     if heartbeat {
@@ -236,7 +263,7 @@ pub async fn after_sync(db: &Database, cfg: &Config, secret: &Secret) -> Result<
         )
         .await?;
         let c = db.0.lock().map_err(|_| "数据库正忙")?;
-        super::active(db, &cfg.uid)?;
+        check_session(db, &c, cfg, &session)?;
         put_meta(
             &c,
             &target,
@@ -245,7 +272,7 @@ pub async fn after_sync(db: &Database, cfg: &Config, secret: &Secret) -> Result<
         )?;
     }
     if refresh_due || heartbeat {
-        refresh(db, cfg, secret).await?;
+        refresh_with_session(db, cfg, secret, &session).await?;
     }
     Ok(())
 }

@@ -85,6 +85,15 @@ pub fn trim_recent(c: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(candidates)
 }
 
+/// Natural recent-history eviction. Removes rows beyond the recent limits and
+/// releases personalization that lost its last reference. This is a local view
+/// bound, never an explicit history deletion or a sync tombstone.
+pub fn evict_recent_history(c: &Connection) -> rusqlite::Result<Vec<String>> {
+    let candidates = trim_recent(c)?;
+    collect_unreferenced(c, &candidates)?;
+    Ok(candidates)
+}
+
 pub fn playlist_candidates(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     track_ids(
         c,
@@ -129,6 +138,7 @@ pub fn track_ids(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::params;
 
     fn database() -> Connection {
         let c = Connection::open_in_memory().unwrap();
@@ -190,6 +200,198 @@ mod tests {
             count("SELECT COUNT(*) FROM metadata_overrides WHERE track_id='new'"),
             1
         );
+    }
+
+    #[test]
+    fn natural_eviction_keeps_personalization_for_referenced_tracks_without_sync_tombstones() {
+        use super::super::library::{LibraryRepository, TrackInput};
+        let mut c = Connection::open_in_memory().unwrap();
+        crate::infrastructure::migrations::migrate(&c).unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("bilimusic-r13-evict-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let download_file = directory.join("song.m4a");
+        std::fs::write(&download_file, b"user audio").unwrap();
+        let download_path = download_file.to_string_lossy().into_owned();
+
+        for cid in 1..=202 {
+            let id = format!("bilibili:BVbig{cid}:{cid}");
+            let bvid = format!("BVbig{cid}");
+            c.execute(
+                "INSERT INTO source_items(id,provider,bvid,cid) VALUES(?1,'bilibili',?2,?3)",
+                params![id, bvid, cid],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO tracks(id,source_item_id,title) VALUES(?1,?1,'Track')",
+                [&id],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO play_history(track_id,played_at) VALUES(?1,?2)",
+                params![id, format!("2000-01-01 00:{:02}:{:02}", cid / 60, cid % 60)],
+            )
+            .unwrap();
+            if cid <= 3 {
+                c.execute(
+                    "INSERT INTO metadata_overrides(track_id,title) VALUES(?1,'Edit')",
+                    [&id],
+                )
+                .unwrap();
+                c.execute(
+                    "INSERT INTO lyrics(track_id,provider,raw_text,parsed_json) VALUES(?1,'netease','Words','[]')",
+                    [&id],
+                )
+                .unwrap();
+                c.execute(
+                    "INSERT INTO playback_positions(track_id,seconds,observed_at) VALUES(?1,30,100)",
+                    [&id],
+                )
+                .unwrap();
+                c.execute(
+                    "INSERT INTO saved_chapters(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                    params![bvid, cid],
+                )
+                .unwrap();
+                c.execute(
+                    "INSERT INTO chapter_songs(bvid,cid,register_json) VALUES(?1,?2,'{}')",
+                    params![bvid, cid],
+                )
+                .unwrap();
+                c.execute("INSERT INTO listening_totals VALUES(?1,12)", [&id])
+                    .unwrap();
+            }
+        }
+        let playlist_id = "bilibili:BVbig1:1";
+        let unreferenced_id = "bilibili:BVbig2:2";
+        let downloaded_id = "bilibili:BVbig3:3";
+        c.execute_batch(&format!(
+            "INSERT INTO playlists(id,name) VALUES('pl','Playlist');
+             INSERT INTO playlist_items(playlist_id,track_id,position) VALUES('pl','{playlist_id}',0);"
+        ))
+        .unwrap();
+        c.execute(
+            "INSERT INTO downloads(id,track_id,target_path,status)
+             VALUES('download',?1,?2,'completed')",
+            params![downloaded_id, download_path],
+        )
+        .unwrap();
+
+        let added = TrackInput {
+            id: "bilibili:BVbig203:203".into(),
+            bvid: "BVbig203".into(),
+            aid: Some(1),
+            cid: 203,
+            page: 1,
+            source_title: "Source".into(),
+            source_title_context: None,
+            title: "Added".into(),
+            artist: None,
+            album: None,
+            cover_url: None,
+            duration_seconds: 120,
+            uploader_id: None,
+            uploader_name: None,
+        };
+        LibraryRepository::record_play(&mut c, &added).unwrap();
+
+        let count = |sql: &str| c.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM play_history"), 200);
+        assert_eq!(
+            count("SELECT COUNT(DISTINCT track_id) FROM play_history"),
+            200
+        );
+        for id in [playlist_id, unreferenced_id, downloaded_id] {
+            assert_eq!(
+                count(&format!(
+                    "SELECT COUNT(*) FROM play_history WHERE track_id='{id}'"
+                )),
+                0
+            );
+        }
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM metadata_overrides WHERE track_id='{playlist_id}'"
+            )),
+            1
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM lyrics WHERE track_id='{playlist_id}'"
+            )),
+            1
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM playback_positions WHERE track_id='{playlist_id}'"
+            )),
+            1
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM saved_chapters WHERE bvid='BVbig1'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM chapter_songs WHERE bvid='BVbig1'"),
+            1
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM metadata_overrides WHERE track_id='{unreferenced_id}'"
+            )),
+            0
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM lyrics WHERE track_id='{unreferenced_id}'"
+            )),
+            0
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM playback_positions WHERE track_id='{unreferenced_id}'"
+            )),
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM saved_chapters WHERE bvid='BVbig2'"),
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM chapter_songs WHERE bvid='BVbig2'"),
+            0
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM metadata_overrides WHERE track_id='{downloaded_id}'"
+            )),
+            1
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM lyrics WHERE track_id='{downloaded_id}'"
+            )),
+            1
+        );
+        assert_eq!(
+            count(&format!(
+                "SELECT COUNT(*) FROM playback_positions WHERE track_id='{downloaded_id}'"
+            )),
+            1
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM downloads"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM tracks"), 203);
+        assert_eq!(count("SELECT COUNT(*) FROM listening_totals"), 3);
+        assert_eq!(
+            count("SELECT COUNT(*) FROM sync_info WHERE key LIKE 'history-delete:%'"),
+            0
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM sync_v2_outbox"), 0);
+        assert_eq!(
+            std::fs::read(&download_file).unwrap(),
+            b"user audio".to_vec()
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

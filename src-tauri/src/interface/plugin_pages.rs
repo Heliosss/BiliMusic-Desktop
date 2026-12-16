@@ -331,6 +331,7 @@ async fn notify_layout(
                 context: Value::Null,
                 programmatic: false,
                 cancelled,
+                deadline: None,
             },
         )
         .await;
@@ -360,6 +361,7 @@ async fn page_artwork(
                     context: json!({"context": {"trigger": "view", "view": scope.handle}}),
                     programmatic: false,
                     cancelled: scope.closed.subscribe(),
+                    deadline: None,
                 },
             )
             .await?;

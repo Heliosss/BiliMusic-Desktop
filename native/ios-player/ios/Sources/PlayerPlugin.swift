@@ -1823,12 +1823,7 @@ class PlayerPlugin: Plugin {
         accountListening()
         // Deliver playback state before scheduling the system media presentation.
         // Transport commands must not await lock-screen / Dynamic Island updates.
-        for channel in listeners.values {
-            try? channel.send(state)
-        }
-        // The SDK may register through its inherited camelCase fallback. Those
-        // channels belong to Plugin, not to this class's compatibility registry.
-        try? trigger("state", data: state)
+        sendSnapshot(state)
         if currentNotificationLyric() != lastNowPlayingLyric || state.id != lastNowPlayingID || state
             .status != lastNowPlayingStatus || abs(state.position - lastNowPlayingPosition) > 5 || ProcessInfo
             .processInfo.systemUptime - lastNowPlayingAt > 5 {
@@ -2384,10 +2379,10 @@ class PlayerPlugin: Plugin {
             }))
         }
         bind(center.playCommand) { [weak self] in self?.resume(userRequested: true) }
-        bind(center.pauseCommand) { [weak self] in self?.pause() }
+        bind(center.pauseCommand) { [weak self] in self?.pauseFromSystem() }
         bind(center.togglePlayPauseCommand) { [weak self] in guard let self = self else { return }
             if self.desiredPlaying || self.resumeSeekPending {
-                self.pause()
+                self.pauseFromSystem()
             } else {
                 self.resume(userRequested: true)
             }
@@ -2427,6 +2422,27 @@ class PlayerPlugin: Plugin {
         if center.previousTrackCommand.isEnabled != enabled {
             center.previousTrackCommand.isEnabled = enabled
         }
+    }
+}
+
+private extension PlayerPlugin {
+    func pauseFromSystem() {
+        // A one-shot command, never retained by snapshot() or interruption handling.
+        publishSequence += 1
+        var command = state
+        command.sequence = publishSequence
+        command.action = "pause"
+        sendSnapshot(command)
+        pause()
+    }
+
+    func sendSnapshot(_ state: PlayerSnapshot) {
+        for channel in listeners.values {
+            try? channel.send(state)
+        }
+        // The SDK may register through its inherited camelCase fallback. Those
+        // channels belong to Plugin, not to this class's compatibility registry.
+        try? trigger("state", data: state)
     }
 }
 

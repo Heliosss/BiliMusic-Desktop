@@ -19,7 +19,7 @@ import {withTrackTitle} from '../../domain/sourceTitle'
 import type {Track} from '../../domain/track'
 import type {LyricLine} from '../../domain/lyrics'
 import type {Season} from '../../domain/bilibili'
-import {type Call, type PluginSession, confirm, failure, integer, list, page, record, requireAction, string} from './context'
+import {type Call, type Grant, type PluginSession, confirm, failure, integer, list, page, record, requireAction, string} from './context'
 
 export type Handler = (session: PluginSession, call: Call) => unknown
 type VideoReference = {bvid: string; cid?: number; page?: number}
@@ -102,27 +102,60 @@ export function queueRevision() {
   return queueToken(playbackIndex.read(usePlayerStore.getState()))
 }
 
-export async function materialize(session: PluginSession, input: import('./sourceQueue').Candidate, signal: AbortSignal) {
-  session.check()
+function allowGrant(grants: readonly Grant[], permission: string, field: string, value: unknown) {
+  const grant = grants.find(item => item.name === permission)
+  if (!grant) failure('permission_denied', '此插件尚未获得所需权限')
+  const scope = grant.scope ? record(grant.scope) : undefined
+  const limit = scope?.[field]
+  if (limit && !list(limit).includes(value)) failure('permission_denied', '此操作超出已授权范围')
+}
+
+async function materializeWith(grants: readonly Grant[], check: () => void, input: import('./sourceQueue').Candidate, signal: AbortSignal, readTrack?: (ref: string) => Track) {
+  check()
   if (signal.aborted) return
-  if (input.kind === 'track') return session.read<Track>('track', input.track)
-  session.allow('catalog.search', 'kinds', 'video')
-  session.allow('catalog.search', 'providers', 'bilibili')
+  if (input.kind === 'track') {
+    if (!readTrack) failure('cancelled', '插件已停止')
+    return readTrack(input.track)
+  }
+  allowGrant(grants, 'catalog.search', 'kinds', 'video')
+  allowGrant(grants, 'catalog.search', 'providers', 'bilibili')
   if (input.kind === 'source') {
     const {bvid, cid, page} = videoReference(input.source)
     const detail = await getVideoParts(bvid)
-    session.check()
+    check()
     if (signal.aborted) return
     const part = detail.parts.find(p => (cid ? p.cid === cid : !page || p.page === page))
     return part ? toTrack(detail, part) : undefined
   }
   const uploaderAffinities = await loadRecognitionUploaderAffinities()
-  session.check()
+  check()
   if (signal.aborted) return
   const {title, artists, album, durationMs} = input
   const choices = await findImportCandidates({sourceId: title, title, artists, album, durationSeconds: durationMs === undefined ? undefined : durationMs / 1000}, signal, undefined, {uploaderAffinities})
-  session.check()
+  check()
   return signal.aborted ? undefined : choices[0]?.track
+}
+
+export function materializeWithGrants(grants: Grant[], sourceSignal: AbortSignal, input: import('./sourceQueue').Candidate, signal: AbortSignal, readTrack?: (ref: string) => Track) {
+  return materializeWith(
+    grants,
+    () => {
+      if (sourceSignal.aborted) failure('cancelled', '插件已停止')
+    },
+    input,
+    signal,
+    readTrack
+  )
+}
+
+export async function materialize(session: PluginSession, input: import('./sourceQueue').Candidate, signal: AbortSignal) {
+  return materializeWith(
+    session.grants,
+    () => session.check(),
+    input,
+    signal,
+    ref => session.read<Track>('track', ref)
+  )
 }
 
 function playbackMode() {

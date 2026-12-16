@@ -41,6 +41,7 @@ struct PlaybackCapabilities: Encodable { var autonomousQueue = false
 }
 
 struct PlayerSnapshot: Encodable {
+    var action: String?
     var capabilities = PlaybackCapabilities()
     var engineInstanceId = ""
     var sessionId = ""

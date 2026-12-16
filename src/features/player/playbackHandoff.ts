@@ -48,7 +48,7 @@ type ConfirmedSession = {
   trackId?: string
 }
 
-const mediaActions = new Set(['next', 'previous', 'ended', 'resume'])
+const mediaActions = new Set(['next', 'previous', 'ended', 'pause', 'resume'])
 const advanceActions = new Set(['next', 'previous', 'ended'])
 
 function revisionOf(state: Pick<NativeAudioState, 'sourceRevision' | 'revision'>) {

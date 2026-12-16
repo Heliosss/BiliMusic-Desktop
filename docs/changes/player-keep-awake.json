@@ -1,0 +1,10 @@
+{
+  "pr": 219,
+  "kind": "added",
+  "platforms": [
+    "ios",
+    "android"
+  ],
+  "summary": "播放页面新增「保持亮屏」选项，播放歌曲看歌词时不再因系统自动锁屏而熄屏。",
+  "detail": "默认开启；仅在歌词/播放页面处于前台且正在播放时保持屏幕常亮，暂停播放、离开页面、应用进入后台或关闭选项后立即恢复系统自动锁屏。iOS 使用原生 idle timer 开关，Android 使用 FLAG_KEEP_SCREEN_ON。"
+}

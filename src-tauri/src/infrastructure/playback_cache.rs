@@ -600,6 +600,73 @@ mod tests {
         (root, cache, variant)
     }
     #[test]
+    fn clearing_playback_cache_preserves_library_history_and_user_downloads() {
+        let (root, cache, variant) = fixture();
+        let database = Connection::open_in_memory().unwrap();
+        crate::infrastructure::migrations::migrate(&database).unwrap();
+        let download_root = std::env::temp_dir().join(format!(
+            "bilimusic-r13-cache-clear-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&download_root).unwrap();
+        let download_file = download_root.join("song.m4a");
+        std::fs::write(&download_file, b"user audio").unwrap();
+        let download_path = download_file.to_string_lossy().into_owned();
+        let track = &variant.track_id;
+        database
+            .execute(
+                "INSERT INTO source_items(id,provider,bvid,cid) VALUES(?1,'bilibili',?2,?3)",
+                params![track, variant.bvid, variant.cid],
+            )
+            .unwrap();
+        database
+            .execute(
+                "INSERT INTO tracks(id,source_item_id,title) VALUES(?1,?1,'Track')",
+                [track],
+            )
+            .unwrap();
+        database
+            .execute("INSERT INTO play_history(track_id) VALUES(?1)", [track])
+            .unwrap();
+        database
+            .execute(
+                "INSERT INTO metadata_overrides(track_id,title) VALUES(?1,'Edit')",
+                [track],
+            )
+            .unwrap();
+        database
+            .execute(
+                "INSERT INTO lyrics(track_id,provider,raw_text,parsed_json) VALUES(?1,'netease','Words','[]')",
+                [track],
+            )
+            .unwrap();
+        database
+            .execute(
+                "INSERT INTO downloads(id,track_id,target_path,status) VALUES('download',?1,?2,'completed')",
+                params![track, download_path],
+            )
+            .unwrap();
+        cache.write(&variant, 8, 0, &[7; 8], 0).unwrap();
+        assert_eq!(cache.clear().unwrap().used_bytes, 0);
+        let count = |sql: &str| {
+            database
+                .query_row(sql, [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        assert_eq!(count("SELECT COUNT(*) FROM play_history"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM metadata_overrides"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM lyrics"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM downloads"), 1);
+        assert_eq!(
+            std::fs::read(&download_file).unwrap(),
+            b"user audio".to_vec()
+        );
+        std::fs::remove_dir_all(&download_root).unwrap();
+        drop(cache);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn automatic_playback_does_not_reuse_legacy_hires_chunks() {
         let (root, cache, aac) = fixture();
         let source = super::super::providers::bilibili::PlaybackSource {

@@ -81,11 +81,15 @@ export function translatedLyricLine(line: LyricLine | undefined): LyricLine | un
 
 export const hasLyricTranslation = (lines: readonly LyricLine[]) => lines.some(line => Boolean(line.translation?.trim()))
 
+export function effectiveFloatingLanguage(lines: readonly LyricLine[], language: FloatingLanguage): FloatingLanguage {
+  return language !== 'original' && hasLyricTranslation(lines) ? language : 'original'
+}
+
 export function floatingDisplaySlots(lines: LyricLine[], timeMs: number, subtitles: boolean, language: FloatingLanguage) {
   const slots = floatingLineSlots(lines, timeMs, subtitles)
-  if (language !== 'original' && !hasLyricTranslation(lines)) return slots
-  if (language === 'original') return slots
-  if (language === 'translation') {
+  const displayLanguage = effectiveFloatingLanguage(lines, language)
+  if (displayLanguage === 'original') return slots
+  if (displayLanguage === 'translation') {
     return slots.map(slot => ({...slot, line: translatedLyricLine(slot.line) ?? slot.line}))
   }
   const current = slots.find(slot => slot.active) ?? (!subtitles && timeMs < (lines[0]?.timeMs ?? 0) ? slots[0] : undefined)
@@ -93,6 +97,70 @@ export function floatingDisplaySlots(lines: LyricLine[], timeMs: number, subtitl
     {line: current?.line, index: current?.index ?? -1, active: current?.active ?? false},
     {line: translatedLyricLine(current?.line), index: current?.index ?? -1, active: false}
   ]
+}
+
+export type FloatingCenteredRow = {indices: number[]; width: number; scrolling: boolean}
+export type FloatingCenteredSegment = {line: LyricLine; index: number; active: boolean; sung: boolean}
+export type FloatingCenteredSlot = {segments: FloatingCenteredSegment[]; scrolling: boolean}
+
+// Centered mode reads like a continuous lyric stream: consecutive short sentences share a
+// physical row until the measured width is full. A sentence wider than the viewport keeps
+// its own row and the existing time-driven marquee scrolling. Edges, translation and
+// bilingual modes continue to use the fixed two-sentence slots above.
+export function packFloatingCenteredRows(widths: readonly number[], availableWidth: number, gapWidth: number): FloatingCenteredRow[] {
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0 || !widths.length) {
+    return widths.map((width, index) => ({indices: [index], width, scrolling: false}))
+  }
+  const rows: FloatingCenteredRow[] = []
+  let current: number[] = []
+  let used = 0
+  const flush = () => {
+    if (!current.length) return
+    rows.push({indices: current, width: used, scrolling: false})
+    current = []
+    used = 0
+  }
+  widths.forEach((measured, index) => {
+    const width = Number.isFinite(measured) ? Math.max(0, measured) : Number.POSITIVE_INFINITY
+    if (width > availableWidth + 0.01) {
+      flush()
+      rows.push({indices: [index], width, scrolling: true})
+      return
+    }
+    const extra = (current.length ? gapWidth : 0) + width
+    if (current.length && used + extra > availableWidth + 0.01) flush()
+    used = (current.length ? used + gapWidth : 0) + width
+    current.push(index)
+  })
+  flush()
+  return rows
+}
+
+export function floatingCenteredSlots(lines: LyricLine[], timeMs: number, subtitles: boolean, rows: readonly FloatingCenteredRow[]): [FloatingCenteredSlot, FloatingCenteredSlot] {
+  const empty = (): FloatingCenteredSlot => ({segments: [], scrolling: false})
+  if (!rows.length) return [empty(), empty()]
+  const index = lyricAt(lines, timeMs)
+  const active = lyricAt(lines, timeMs, !subtitles)
+  const currentLine = Math.max(0, index)
+  let currentRow = rows.findIndex(row => row.indices.includes(currentLine))
+  if (currentRow < 0) currentRow = 0
+  const otherRow = currentRow + 1 < rows.length ? currentRow + 1 : currentRow - 1
+  const slotRow = (slot: number) => (currentRow % 2 === slot ? currentRow : otherRow)
+  const slots = [0, 1].map(slot => {
+    const row = rows[slotRow(slot)]
+    if (!row) return empty()
+    return {
+      segments: row.indices.map(i => ({
+        line: lines[i],
+        index: i,
+        active: i === active,
+        // A finished sentence stays lit while it is still visible beside the active one.
+        sung: active >= 0 ? i < active : index >= 0 && i <= index
+      })),
+      scrolling: row.scrolling
+    }
+  }) as [FloatingCenteredSlot, FloatingCenteredSlot]
+  return slots
 }
 
 // Text position follows the same media clock as highlighting, including pauses,

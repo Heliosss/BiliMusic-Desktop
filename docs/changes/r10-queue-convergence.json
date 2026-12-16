@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "合流普通版、大屏、内置来源与插件 player.playList 的整榜入队、延迟解析及撤权恢复机制。",
+  "detail": "统一 playerStore.admitEntryQueue 与 playFromList 的队列接纳规则；在插件同实例调用 player.playList / editQueue(addList) 时先接纳队列，待 extension_complete 完成后再通过 afterComplete 回调补全目录与解析起播，消除单调用 worker 自等待、重复提交与超时重放；引入页面级 AbortSignal 隔离关页取消与已接纳队列；撤权时立即停止受限解析并将未解析项保持在可恢复 pending 状态，同账号恢复授权后按最新权限自动重挂来源继续解析。#227 同时修复目录加载后重复入队、取消后重试不起播，以及延迟追加列表与用户编辑发生冲突时可能误用队列版本的问题。目录补全时保留旧曲播放，完成后只响应最后一次点选，暂停后不再自动起播。首次播放请求取消后可直接点选队列里的歌曲重试。Android、iOS 和鸿蒙同步系统媒体暂停指令。修复首次加载失败覆盖播放状态、撤权清理被回调中断和追加失败后占用会话资源的问题。"
+}

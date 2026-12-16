@@ -426,6 +426,8 @@ class PlaybackService : MediaSessionService() {
         return handled
     }
 
+    private fun togglePauses() = status == "playing" || status == "buffering" || resumeCheckpointReply != null
+
     private fun controlFromMediaSession(
         action: String,
         notification: Boolean = false,
@@ -435,6 +437,7 @@ class PlaybackService : MediaSessionService() {
             diagnostic("media-key", "started", code)
         }
         mediaButtons.cancel()
+        if (action == "pause" || (action == "toggle" && togglePauses())) emitAction("pause")
         when (action) {
             "previous" -> if (hasOtherTracks()) advance(-1)
             "next" -> if (hasOtherTracks()) advance(1)
@@ -1924,7 +1927,7 @@ class PlaybackService : MediaSessionService() {
             "next", "previous", "toggle", "resume", "resume-user", "pause", "stop" -> mediaButtons.cancel()
         }
         if (action == "toggle") {
-            val pausing = status == "playing" || status == "buffering" || resumeCheckpointReply != null
+            val pausing = togglePauses()
             control(if (pausing) "pause" else "resume-user")
             return
         }

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {setImmediate as tick} from 'node:timers/promises'
-import {loadComponent} from './helpers/component-bundle.mjs'
+import {installTestHost} from './fixtures/plugin-request-host.mjs'
 
 const grant = {name: 'storage.blob'}
 const manifest = {id: 'test.blob', version: '1.0.0', permissions: [grant]}
 const snapshot = usedBytes => ({usedBytes, limitBytes: 100, objectCount: usedBytes ? 1 : 0, physicalBytes: usedBytes})
-const noop = () => {}
 
 // Drive the real host through the same request and completion events as a plugin.
 // Hold quota responses independently of writes to reproduce slow IPC deterministically.
@@ -18,7 +17,6 @@ async function fixture(t) {
   const sent = []
   let serial = 0
   let epoch = 0
-  const store = {getState: () => ({}), subscribe: () => noop}
   async function invoke(name, args) {
     switch (name) {
       case 'extension_active':
@@ -51,44 +49,7 @@ async function fixture(t) {
         throw new Error(name)
     }
   }
-  const host = await loadComponent('src/features/plugins/host.ts', {
-    '@tauri-apps/api/core': {invoke},
-    '@tauri-apps/api/event': {
-      listen: async (name, callback) => {
-        listeners.set(name, callback)
-        return noop
-      }
-    },
-    '@tauri-apps/plugin-dialog': {},
-    '../../services/accountScope': {accountEpoch: () => epoch},
-    '../../services/desktopApi': {inDesktopShell: true},
-    '../../services/pluginPrivateStorage': {},
-    '../../services/recommendations': {},
-    '../../services/platform': {},
-    '../../services/pluginRegistry': {usePluginStore: store, pluginCapability: () => ({available: true})},
-    '../../services/extensionIconTheme': {createExtensionIconTheme: () => ({refresh: noop}), useExtensionIconTheme: store},
-    '../../services/systemNotifications': {},
-    '../player/playerStore': {usePlayerStore: store},
-    './entryHandlers': {entryHandlers: () => ({})},
-    './contentProviders': {createContentRegistry: () => ({clear: noop, reconcile: noop})},
-    './music': {},
-    './library': {},
-    './notifications': {},
-    './theme': {},
-    './selection': {},
-    './appearanceRuntime': {installExtensionAppearance: () => ({stop: noop, refresh: noop})},
-    './downloadEvents': {installDownloadEvents: () => ({stop: noop, refresh: noop})},
-    './embeddedView': {dismissEmbeddedView: noop, forgetEmbeddedView: noop},
-    './workspace': {createApplicationHandlers: () => ({}), suspendScheduledTasks: noop, disposeHostedState: noop, reconcileScheduledTasks: noop}
-  })
-  globalThis.window = new EventTarget()
-  globalThis.document = new EventTarget()
-  const stop = host.installExtensionHost()
-  t.after(() => {
-    stop()
-    delete globalThis.window
-    delete globalThis.document
-  })
+  await installTestHost(t, {invoke, listeners, epoch: () => epoch})
   function call(method, args, instance = 'one', grants = [grant]) {
     const request = String(++serial)
     const reply = Promise.withResolvers()

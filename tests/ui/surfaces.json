@@ -308,6 +308,7 @@
       "window"
     ],
     "files": {
+      "src/features/lyrics/FloatingCenteredLines.tsx": "component",
       "src/features/lyrics/FloatingLyricsWindow.tsx": "component"
     },
     "behavior": "独立透明歌词窗保留拖动、锁定和透传",
@@ -580,6 +581,7 @@
     ],
     "files": {
       "native/android-player/android/src/main/java/FloatingLyricsControls.kt": "native",
+      "native/android-player/android/src/main/java/FloatingLyricsFlow.kt": "native",
       "native/android-player/android/src/main/java/FloatingLyricsLanguage.kt": "native",
       "native/android-player/android/src/main/java/FloatingLyricsOverlay.kt": "native",
       "native/android-player/android/src/main/java/FloatingLyricsToolbar.kt": "native",
@@ -840,6 +842,7 @@
       "src/features/settings/FeedbackImageAttachment.tsx": "component",
       "src/features/settings/FeedbackSettings.tsx": "overlay",
       "src/features/settings/FloatingLyricsSettings.tsx": "component",
+      "src/features/settings/KeepAwakeSettings.tsx": "component",
       "src/features/settings/ListeningArtwork.tsx": "component",
       "src/features/settings/ListeningBars.tsx": "component",
       "src/features/settings/ListeningStatistics.tsx": "overlay",
@@ -997,7 +1000,6 @@
       "touch"
     ],
     "controls": [
-      "ActionMenu",
       "CollectionDialog"
     ],
     "cases": [

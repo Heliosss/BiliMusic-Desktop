@@ -33,6 +33,28 @@ import java.time.Duration
 class FloatingLyricsRendererTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test
+    fun centeredFlowMeasuresOncePerLayoutAndInvalidatesOnTimelineChanges() {
+        val layout = CenteredLyricLayout()
+        var measurements = 0
+
+        fun rows(
+            width: Float,
+            size: Float,
+        ) = layout.rows(width, size) {
+            measurements++
+            FloatingLyricsFlow.pack(listOf(size, size), width, 10f)
+        }
+
+        repeat(30) { assertEquals(1, rows(100f, 40f).size) }
+        assertEquals(1, measurements)
+        assertEquals(2, rows(80f, 40f).size)
+        assertEquals(1, rows(80f, 30f).size)
+        layout.invalidate()
+        rows(80f, 30f)
+        assertEquals(4, measurements)
+    }
+
     private fun label(
         text: String,
         right: Boolean = false,
@@ -263,6 +285,134 @@ class FloatingLyricsRendererTest {
         assertEquals("bilingual", configure("""{"action":"configure","language":"bilingual"}"""))
         assertEquals("bilingual", configure("""{"action":"configure","initialLanguage":"original"}"""))
         assertEquals("bilingual", configure("""{"action":"status"}"""))
+    }
+
+    @Test fun centeredFlowPacksWholeShortSentencesAndKeepsLongRowsScrolling() {
+        val rows = FloatingLyricsFlow.pack(listOf(80f, 40f, 60f, 300f, 50f), 200f, 10f)
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3), listOf(4)), rows.map { it.indices })
+        assertEquals(listOf(false, true, false), rows.map { it.scrolling })
+        assertEquals(listOf(200f, 300f, 50f), rows.map { it.width })
+        assertEquals(listOf(listOf(0, 1), listOf(2)), FloatingLyricsFlow.pack(listOf(80f, 40f, 90f), 200f, 10f).map { it.indices })
+        assertEquals(listOf(listOf(0), listOf(1)), FloatingLyricsFlow.pack(listOf(260f, 30f), 200f, 10f).map { it.indices })
+        assertEquals(listOf(true, false), FloatingLyricsFlow.pack(listOf(260f, 30f), 200f, 10f).map { it.scrolling })
+        assertTrue(FloatingLyricsFlow.pack(emptyList(), 200f, 10f).isEmpty())
+    }
+
+    @Test fun centeredFlowGroupsRemainStableAndAlternatePhysicalRows() {
+        val rows = FloatingLyricsFlow.pack(listOf(80f, 40f, 60f, 300f, 50f), 200f, 10f)
+        val first = FloatingLyricsFlow.slots(rows, 0)
+        assertEquals(listOf(0, 1, 2), first.first?.indices)
+        assertEquals(listOf(3), first.second?.indices)
+        assertEquals(true, first.second?.scrolling)
+        val inside = FloatingLyricsFlow.slots(rows, 1)
+        assertEquals("moving inside a packed row keeps both physical rows", listOf(0, 1, 2), inside.first?.indices)
+        assertEquals(listOf(3), inside.second?.indices)
+        val moved = FloatingLyricsFlow.slots(rows, 3)
+        assertEquals("the next group fills the released upper row", listOf(4), moved.first?.indices)
+        assertEquals("the long group becomes active in the lower row", listOf(3), moved.second?.indices)
+        val last = FloatingLyricsFlow.slots(rows, 4)
+        assertEquals(listOf(4), last.first?.indices)
+        assertEquals("the previous group stays as context at the end", listOf(3), last.second?.indices)
+    }
+
+    @Test fun centeredFlowKeepsFinishedSentencesLitUntilTheirRowLeaves() {
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(0, 0, 0))
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(1, 0, 0))
+        assertEquals(
+            "the finished first sentence stays lit",
+            CenteredLyricState.SUNG,
+            FloatingLyricsFlow.state(0, 1, 1),
+        )
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(1, 1, 1))
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, 1, 1))
+        assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(0, 2, 2))
+        assertEquals(CenteredLyricState.SUNG, FloatingLyricsFlow.state(1, 2, 2))
+        assertEquals(CenteredLyricState.ACTIVE, FloatingLyricsFlow.state(2, 2, 2))
+        assertEquals(
+            "nothing is lit before playback reaches the first line",
+            CenteredLyricState.UPCOMING,
+            FloatingLyricsFlow.state(0, -1, -1),
+        )
+        assertEquals(
+            "a finished subtitle stays lit during a silent gap",
+            CenteredLyricState.SUNG,
+            FloatingLyricsFlow.state(1, -1, 1),
+        )
+        assertEquals(CenteredLyricState.UPCOMING, FloatingLyricsFlow.state(2, -1, 1))
+    }
+
+    @Test fun flowCenteredRowsShareTheSameMidlineForShortAndLongerSentences() {
+        for (text in listOf("短句", "再长一点的短句")) {
+            for (size in listOf(28f, 48f)) {
+                val view = label(text, size = size).apply { flowCentered = true }
+                arrange(view, 720)
+                val bitmap = pixels(view)
+                var left = bitmap.width
+                var right = -1
+                for (y in 0 until bitmap.height) {
+                    for (x in 0 until bitmap.width) {
+                        if (Color.alpha(bitmap.getPixel(x, y)) == 0) continue
+                        if (x < left) left = x
+                        if (x > right) right = x
+                    }
+                }
+                val leftMargin = left
+                val rightMargin = bitmap.width - 1 - right
+                assertTrue("$text at $size painted no pixels", right > left)
+                assertTrue(
+                    "not centered: '$text' size=$size left=$leftMargin right=$rightMargin",
+                    kotlin.math.abs(leftMargin - rightMargin) <= 2,
+                )
+            }
+        }
+    }
+
+    @Test fun flowCenteredWideRowsStayCenteredInsideAnAsymmetricPaddedOverlay() {
+        val leftPadding = 120
+        val rightPadding = 8
+        val overlayWidth = 720
+        val childWidth = overlayWidth - leftPadding - rightPadding
+        val shift = (leftPadding - rightPadding) / 2
+        val probe = label("", size = 28f)
+        val text =
+            (1..400)
+                .asSequence()
+                .map { "i".repeat(it) }
+                .firstOrNull {
+                    val width = probe.paint.measureText(it)
+                    width > childWidth - 2 * shift + 8 && width < childWidth - 8
+                } ?: error("no test phrase fits the near-full row window")
+        val lyric = label(text, size = 28f)
+        val parent =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(leftPadding, 0, rightPadding, 0)
+                addView(lyric, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        arrange(parent, overlayWidth)
+        lyric.flowCentered = true
+        arrange(parent, overlayWidth)
+        assertEquals(-shift.toFloat(), lyric.translationX, 0f)
+        val bitmap = pixels(parent)
+        var left = bitmap.width
+        var right = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (Color.alpha(bitmap.getPixel(x, y)) == 0) continue
+                if (x < left) left = x
+                if (x > right) right = x
+            }
+        }
+        assertTrue("the wide styled sentence painted no pixels", right > left)
+        val leftMargin = left
+        val rightMargin = bitmap.width - 1 - right
+        // Ink bounds include each glyph's side bearings; the old clipped offset shifted this row right by over 10 px.
+        assertTrue(
+            "near-full centered row must use the full overlay midline: left=$leftMargin right=$rightMargin",
+            kotlin.math.abs(leftMargin - rightMargin) <= 6,
+        )
+        lyric.flowCentered = false
+        assertEquals(0f, lyric.translationX, 0f)
     }
 
     @Test fun centeredRowsBorrowWidthBeforeScrolling() {

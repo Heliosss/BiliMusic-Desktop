@@ -1,0 +1,7 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "接入插件内容来源的共享在途查询、快照隔离与真实取消。",
+  "detail": "contentProviders/sourceQueue 接入 PluginCallContext 与 ContentDirectory 共享池，保持 browse/resolve v1 兼容。列表翻页后已接纳的队列可继续解析和续播，目录空闲时释放来源监听器。",
+  "pr": 226
+}

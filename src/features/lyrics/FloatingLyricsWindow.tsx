@@ -4,12 +4,13 @@ import {listen, emitTo} from '@tauri-apps/api/event'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {LockKeyhole, LockKeyholeOpen, Move, Languages, Palette, Pause, Play, SkipBack, SkipForward, X, Minus, Plus} from '../../shared/icons'
 import type {FloatingFrame} from '../../services/floatingLyrics'
-import {floatingLanguages, readFloatingPreferences, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
+import {applyFloatingPreferencesSnapshot, floatingLanguages, useFloatingPreferences, type FloatingPreferences} from '../../services/floatingLyricsPreferences'
 import {FloatingLyricsColors} from './FloatingLyricsColors'
 import {createLyricClock} from './lyricClock'
-import {lyricAt, floatingDisplaySlots, hasLyricTranslation} from '../../domain/lyricTimeline'
+import {lyricAt, effectiveFloatingLanguage, floatingDisplaySlots, hasLyricTranslation} from '../../domain/lyricTimeline'
 import {WordLyric} from './WordLyric'
 import {FloatingLyricMarquee} from './FloatingLyricMarquee'
+import {FloatingCenteredLines} from './FloatingCenteredLines'
 
 export function FloatingLyricsWindow() {
   const [frame, setFrame] = useState<FloatingFrame | null>(null),
@@ -34,19 +35,14 @@ export function FloatingLyricsWindow() {
       setFrame(value)
       document.documentElement.dataset.theme = value.theme
       if (value.fontSize !== undefined && value.locked !== undefined)
-        useFloatingPreferences.setState(
-          readFloatingPreferences(
-            JSON.stringify({
-              ...useFloatingPreferences.getState(),
-              fontSize: value.fontSize,
-              locked: value.locked,
-              activeColor: value.activeColor ?? useFloatingPreferences.getState().activeColor,
-              inactiveColor: value.inactiveColor ?? useFloatingPreferences.getState().inactiveColor,
-              alignment: value.alignment ?? useFloatingPreferences.getState().alignment,
-              language: value.language ?? useFloatingPreferences.getState().language
-            })
-          )
-        )
+        applyFloatingPreferencesSnapshot({
+          fontSize: value.fontSize,
+          locked: value.locked,
+          ...(value.activeColor !== undefined ? {activeColor: value.activeColor} : {}),
+          ...(value.inactiveColor !== undefined ? {inactiveColor: value.inactiveColor} : {}),
+          ...(value.alignment !== undefined ? {alignment: value.alignment} : {}),
+          ...(value.language !== undefined ? {language: value.language} : {})
+        })
     }
     const listener = listen<FloatingFrame>('floating-lyrics-frame', event => {
       seen = true
@@ -129,7 +125,8 @@ export function FloatingLyricsSurface({
 }) {
   const [colorsOpen, setColorsOpen] = useState(false)
   const lines = frame?.lines || [],
-    slots = floatingDisplaySlots(lines, timeMs, Boolean(frame?.subtitles), language)
+    displayLanguage = effectiveFloatingLanguage(lines, language),
+    slots = floatingDisplaySlots(lines, timeMs, Boolean(frame?.subtitles), displayLanguage)
   const hasTranslation = hasLyricTranslation(lines)
   const mode = floatingLanguages.findIndex(item => item.id === language)
   return (
@@ -164,20 +161,37 @@ export function FloatingLyricsSurface({
           <span>解锁</span>
         </button>
       )}
-      <div
-        className="floating-lyric-lines"
-        onPointerDown={event => {
-          if (!locked && event.button === 0) onDrag()
-        }}
-      >
-        {slots.map(({line, index, active}, slot) => (
-          <div key={slot} data-slot={slot} className={`floating-lyric-line ${active ? 'current' : 'upcoming'}`}>
-            <FloatingLyricMarquee identity={`${frame?.id}:${index}:${line?.timeMs}:${line?.text}`} line={line} active={active} timeMs={timeMs} clock={clock} centerSlot={alignment === 'center' ? slot : undefined} nextTimeMs={lines[index + 1]?.timeMs}>
-              {line ? <WordLyric line={line} timeMs={timeMs} active={active} clock={active ? clock : undefined} /> : <span>{lines.length ? '\u00a0' : slot === 0 ? frame?.title || '开始播放，让歌词陪着你' : frame?.artist || '\u00a0'}</span>}
-            </FloatingLyricMarquee>
-          </div>
-        ))}
-      </div>
+      {alignment === 'center' && displayLanguage === 'original' ? (
+        <FloatingCenteredLines
+          lines={lines}
+          timeMs={timeMs}
+          subtitles={Boolean(frame?.subtitles)}
+          clock={clock}
+          fontSize={fontSize}
+          identityPrefix={`${frame?.id ?? 'none'}`}
+          className="floating-lyric-lines"
+          emptyTitle={frame?.title || '开始播放，让歌词陪着你'}
+          emptyArtist={frame?.artist || '\u00a0'}
+          onPointerDown={event => {
+            if (!locked && event.button === 0) onDrag()
+          }}
+        />
+      ) : (
+        <div
+          className="floating-lyric-lines"
+          onPointerDown={event => {
+            if (!locked && event.button === 0) onDrag()
+          }}
+        >
+          {slots.map(({line, index, active}, slot) => (
+            <div key={slot} data-slot={slot} className={`floating-lyric-line ${active ? 'current' : 'upcoming'}`}>
+              <FloatingLyricMarquee identity={`${frame?.id}:${index}:${line?.timeMs}:${line?.text}`} line={line} active={active} timeMs={timeMs} clock={clock} centerSlot={alignment === 'center' ? slot : undefined} nextTimeMs={lines[index + 1]?.timeMs}>
+                {line ? <WordLyric line={line} timeMs={timeMs} active={active} clock={active ? clock : undefined} /> : <span>{lines.length ? '\u00a0' : slot === 0 ? frame?.title || '开始播放，让歌词陪着你' : frame?.artist || '\u00a0'}</span>}
+              </FloatingLyricMarquee>
+            </div>
+          ))}
+        </div>
+      )}
       <footer className="floating-controls">
         <button aria-label="上一首" onClick={() => control('previous')}>
           <SkipBack size={15} />

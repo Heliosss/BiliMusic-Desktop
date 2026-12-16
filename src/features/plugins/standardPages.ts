@@ -55,6 +55,7 @@ export class StandardPage {
   readonly runtime: StandardSession
   readonly status = create<PageState>(() => ({loading: true, error: false, route: 0}))
   memory: ItemState = {input: new Map()}
+  private readonly pageAbort = new AbortController()
   private readonly history: Route[] = []
   private pushing?: {from: Route; applying: boolean}
   private restoring?: number
@@ -86,6 +87,9 @@ export class StandardPage {
     )
   }
   private dispose = () => this.destroy()
+  get signal() {
+    return this.pageAbort.signal
+  }
   get source() {
     return this.registry.forPlugin(this.session.manifest.id)
   }
@@ -293,6 +297,7 @@ export class StandardPage {
   destroy(retain = false) {
     if (!this.alive) return
     this.alive = false
+    this.pageAbort.abort()
     this.session.signal.removeEventListener('abort', this.dispose)
     if (retain && this.opened) {
       const records = saved.get(this.session) ?? new Map<string, Route>()

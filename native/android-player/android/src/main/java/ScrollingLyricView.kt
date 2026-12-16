@@ -25,6 +25,15 @@ internal class ScrollingLyricView(
                 invalidate()
             }
         }
+
+    /** Centered-flow rows center every line independently in the window, including its padding. */
+    var flowCentered = false
+        set(value) {
+            val changed = field != value
+            field = value
+            applyFlowCenterShift()
+            if (changed) invalidate()
+        }
     var typeface: Typeface? = null
         set(value) {
             field = value
@@ -78,6 +87,22 @@ internal class ScrollingLyricView(
         shadowPadding =
             ceil((radius + kotlin.math.abs(dy)).toDouble()).toInt()
         invalidateLayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyFlowCenterShift()
+    }
+
+    /** The overlay row pads its left and right edges differently; shift the whole view so its drawable bounds stay symmetric around the window midline. */
+    private fun applyFlowCenterShift() {
+        val parentPadding = parent as? View
+        translationX =
+            if (flowCentered && parentPadding != null) {
+                (parentPadding.paddingRight - parentPadding.paddingLeft) / 2f
+            } else {
+                0f
+            }
     }
 
     private fun invalidateLayout() {
@@ -141,10 +166,25 @@ internal class ScrollingLyricView(
         val centered = centerSlot
         val offset =
             when {
-                travel > 0 -> -travel * progress
-                centered != null -> centeredLyricOffset(centered, available.toFloat(), widthOfText, 8 * resources.displayMetrics.density)
-                (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT -> available - widthOfText
-                else -> 0f
+                travel > 0 -> {
+                    -travel * progress
+                }
+
+                flowCentered -> {
+                    ((available - widthOfText) / 2f).coerceAtLeast(0f)
+                }
+
+                centered != null -> {
+                    centeredLyricOffset(centered, available.toFloat(), widthOfText, 8 * resources.displayMetrics.density)
+                }
+
+                (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT -> {
+                    available - widthOfText
+                }
+
+                else -> {
+                    0f
+                }
             }
         val x = start + offset
         val save = canvas.save()
