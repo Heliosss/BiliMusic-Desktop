@@ -3,8 +3,8 @@ import type {LyricLine} from '../../domain/lyrics'
 import {lyricAt} from '../../domain/lyricTimeline'
 
 /** Sample the playback clock every visible frame and render only on line changes. */
-export function useLyricClockIndex(lines: LyricLine[], timeMs: number, clock?: () => number) {
-  const [sample, setSample] = useState<{lines: LyricLine[]; clock: () => number; index: number}>()
+export function useLyricClockIndex(lines: readonly LyricLine[], timeMs: number, clock?: () => number) {
+  const [sample, setSample] = useState<{lines: readonly LyricLine[]; clock: () => number; index: number}>()
   useLayoutEffect(() => {
     if (!clock || !lines.length) return
     let frame = 0
