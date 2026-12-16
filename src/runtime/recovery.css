@@ -1,7 +1,12 @@
 .recovery-shell {
-  min-height: 100%;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 24px;
   background: var(--base);
   color: var(--ink);
@@ -10,6 +15,8 @@
 .recovery-card {
   width: 100%;
   max-width: 640px;
+  margin: auto;
+  flex-shrink: 0;
   display: grid;
   gap: 18px;
   padding: 24px;
@@ -27,7 +34,7 @@
   width: fit-content;
   padding: 3px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--text-12);
   font-weight: 600;
   background: var(--panel-raised);
   color: var(--cyan);
@@ -36,14 +43,14 @@
 
 .recovery-header h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-20);
   line-height: 1.3;
 }
 
 .recovery-header p {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-14);
   line-height: 1.5;
 }
 
@@ -63,13 +70,13 @@
 }
 
 .recovery-facts dt {
-  font-size: 12px;
+  font-size: var(--text-12);
   color: var(--muted);
 }
 
 .recovery-facts dd {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-13);
   word-break: break-all;
 }
 
@@ -79,7 +86,7 @@
   border-radius: 12px;
   background: var(--panel-raised);
   border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-13);
   display: grid;
   gap: 6px;
 }
@@ -100,5 +107,5 @@
   border-radius: 10px;
   background: var(--panel-raised);
   border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-13);
 }
