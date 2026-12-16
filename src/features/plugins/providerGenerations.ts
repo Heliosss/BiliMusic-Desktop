@@ -221,14 +221,30 @@ function callbackTokenIdentity(token: string | undefined) {
   return {nonce: match[1], sequence}
 }
 
-export function registerDynamicProvider(state: ProviderScopeState, session: PluginSession, key: string, descriptor: {id?: string; title?: string; contract: string; version: number}, digest: string, grants: readonly Grant[], callbackToken?: string) {
+function computeCallbackRegistration(previous: CallbackState | undefined, callbackToken?: string) {
   const identity = callbackTokenIdentity(callbackToken)
-  let callbacks = state.callbacks.get(session)
-  const previous = callbacks?.get(key)
-  if (identity && previous && previous.nonce === identity.nonce && identity.sequence <= previous.tokenSequence) return undefined
   const sameNonce = Boolean(identity && previous && previous.nonce === identity.nonce)
-  const sequence = identity ? (sameNonce ? (previous?.sequence ?? 0) + 1 : 1) : previous ? previous.sequence + 1 : 1
-  const tokenSequence = identity ? Math.max(identity.sequence, sameNonce ? (previous?.tokenSequence ?? 0) : 0) : (previous?.tokenSequence ?? 0)
+  if (identity && sameNonce && identity.sequence <= previous!.tokenSequence) return undefined
+  const previousSequence = previous?.sequence ?? 0
+  const sequence = !identity || sameNonce ? previousSequence + 1 : 1
+  const priorTokenSequence = sameNonce ? (previous?.tokenSequence ?? 0) : 0
+  const tokenSequence = identity ? Math.max(identity.sequence, priorTokenSequence) : (previous?.tokenSequence ?? 0)
+  return {identity, sequence, tokenSequence}
+}
+
+function ensureSessionMap<T>(map: Map<PluginSession, Map<string, T>>, session: PluginSession) {
+  let entries = map.get(session)
+  if (!entries) {
+    entries = new Map()
+    map.set(session, entries)
+  }
+  return entries
+}
+
+export function registerDynamicProvider(state: ProviderScopeState, session: PluginSession, key: string, descriptor: {id?: string; title?: string; contract: string; version: number}, digest: string, grants: readonly Grant[], callbackToken?: string) {
+  const previous = state.callbacks.get(session)?.get(key)
+  const next = computeCallbackRegistration(previous, callbackToken)
+  if (!next) return undefined
   const generation = nextGeneration(state)
   const record: ProviderRecord = {
     provider: session.manifest.id,
@@ -241,23 +257,20 @@ export function registerDynamicProvider(state: ProviderScopeState, session: Plug
     authVersion: providerAuthVersion(digest, grants, generation),
     providerInstance: session.instance,
     ...(callbackToken !== undefined && {callbackToken}),
-    callbackSequence: sequence,
+    callbackSequence: next.sequence,
     source: 'dynamic',
     session,
     generation,
     key
   }
-  let owned = state.dynamic.get(session)
-  if (!owned) {
-    owned = new Map()
-    state.dynamic.set(session, owned)
-  }
-  owned.set(key, record)
-  if (!callbacks) {
-    callbacks = new Map()
-    state.callbacks.set(session, callbacks)
-  }
-  callbacks.set(key, {...(identity?.nonce !== undefined && {nonce: identity.nonce}), tokenSequence, sequence, ...(callbackToken !== undefined && {token: callbackToken}), unregistered: false})
+  ensureSessionMap(state.dynamic, session).set(key, record)
+  ensureSessionMap(state.callbacks, session).set(key, {
+    ...(next.identity?.nonce !== undefined && {nonce: next.identity.nonce}),
+    tokenSequence: next.tokenSequence,
+    sequence: next.sequence,
+    ...(callbackToken !== undefined && {token: callbackToken}),
+    unregistered: false
+  })
   return record
 }
 
@@ -275,8 +288,9 @@ export function removeDynamicProvider(state: ProviderScopeState, session: Plugin
   }
   const previous = callbacks.get(key)
   const identity = callbackTokenIdentity(removed.callbackToken)
+  const retainedNonce = previous?.nonce ?? identity?.nonce
   callbacks.set(key, {
-    ...(previous?.nonce !== undefined ? {nonce: previous.nonce} : identity?.nonce !== undefined ? {nonce: identity.nonce} : {}),
+    ...(retainedNonce !== undefined && {nonce: retainedNonce}),
     tokenSequence: previous?.tokenSequence ?? identity?.sequence ?? 0,
     sequence: previous?.sequence ?? removed.callbackSequence ?? 1,
     unregistered: true
@@ -297,25 +311,42 @@ export function dynamicProviderRecords(state: ProviderScopeState) {
 
 type DeclaredBinding = {readonly kind: 'bound'; readonly record: ProviderRecord} | {readonly kind: 'initial'} | {readonly kind: 'unregistered'}
 
-function declaredBinding(state: ProviderScopeState, record: ProviderRecord, providerInstance?: string): DeclaredBinding {
+function sessionMatchesProvider(session: PluginSession, provider: string, providerInstance?: string) {
+  if (session.signal.aborted || session.manifest.id !== provider) return false
+  return providerInstance === undefined || session.instance === providerInstance
+}
+
+function candidateMatchesDeclared(candidate: ProviderRecord, record: ProviderRecord) {
+  if (candidate.provider !== record.provider || candidate.contract !== record.contract || candidate.version !== record.version) return false
+  return record.id === undefined || candidate.id === undefined || candidate.id === record.id
+}
+
+function findLiveDeclaredDynamic(state: ProviderScopeState, record: ProviderRecord, providerInstance?: string): ProviderRecord | undefined {
   let fallback: ProviderRecord | undefined
   for (const [session, owned] of state.dynamic) {
-    if (session.signal.aborted || session.manifest.id !== record.provider) continue
+    if (!sessionMatchesProvider(session, record.provider, providerInstance)) continue
     for (const candidate of owned.values()) {
-      if (candidate.provider !== record.provider || candidate.contract !== record.contract || candidate.version !== record.version) continue
-      if (record.id !== undefined && candidate.id !== undefined && candidate.id !== record.id) continue
-      if (providerInstance !== undefined && session.instance !== providerInstance) continue
-      if (providerInstance !== undefined) return {kind: 'bound', record: candidate}
-      if (!fallback) fallback = candidate
+      if (!candidateMatchesDeclared(candidate, record)) continue
+      if (providerInstance !== undefined) return candidate
+      fallback ??= candidate
     }
   }
-  if (fallback) return {kind: 'bound', record: fallback}
+  return fallback
+}
+
+function hasUnregisteredDeclaredCallback(state: ProviderScopeState, record: ProviderRecord, providerInstance?: string) {
   const key = `${record.contract}@${record.version}`
   for (const [session, entries] of state.callbacks) {
-    if (session.signal.aborted || session.manifest.id !== record.provider) continue
-    if (providerInstance !== undefined && session.instance !== providerInstance) continue
-    if (entries.get(key)?.unregistered) return {kind: 'unregistered'}
+    if (!sessionMatchesProvider(session, record.provider, providerInstance)) continue
+    if (entries.get(key)?.unregistered) return true
   }
+  return false
+}
+
+function declaredBinding(state: ProviderScopeState, record: ProviderRecord, providerInstance?: string): DeclaredBinding {
+  const live = findLiveDeclaredDynamic(state, record, providerInstance)
+  if (live) return {kind: 'bound', record: live}
+  if (hasUnregisteredDeclaredCallback(state, record, providerInstance)) return {kind: 'unregistered'}
   return {kind: 'initial'}
 }
 
