@@ -1,19 +1,26 @@
-use super::{Config, Snapshot, text};
+use super::Config;
+#[cfg(test)]
+use super::{Snapshot, text};
 use crate::infrastructure::{
     database::account_session,
     repositories::{library::LibraryRepository, track_cleanup::collect_unreferenced},
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 pub(super) type Deletions = BTreeMap<String, String>;
+#[cfg(not(test))]
+type Deletions = BTreeMap<String, String>;
 
 pub(super) fn can_sync(config: &Config) -> bool {
     config.enabled
         && config.initialized
         && config.history
         && !config.uid.is_empty()
-        && matches!(config.provider.as_str(), "cloud" | "webdav")
+        && super::is_supported_provider(&config.provider)
 }
 
 pub(super) fn check_session(c: &Connection, expected: &str) -> Result<(), String> {
@@ -62,10 +69,12 @@ pub(super) fn unlink_rows(c: &Connection, ids: &[String]) -> Result<(usize, Vec<
     Ok((removed, candidates))
 }
 
+#[cfg(test)]
 fn key(target: &str) -> String {
     format!("history-delete:{target}")
 }
 
+#[cfg(test)]
 pub(super) fn pending(c: &Connection, target: &str) -> Result<Deletions, String> {
     let saved: Option<String> = c
         .query_row(
@@ -81,15 +90,15 @@ pub(super) fn pending(c: &Connection, target: &str) -> Result<Deletions, String>
         .map(Option::unwrap_or_default)
 }
 
+#[cfg(test)]
 pub(super) fn clear(c: &Connection, target: &str) -> Result<(), String> {
     c.execute("DELETE FROM sync_info WHERE key=?1", [key(target)])
         .map_err(err)?;
     Ok(())
 }
 
-/// Cloud's snapshot protocol has no tombstones. Persist the explicit intent until the
-/// server acknowledges the merged snapshot. A replay on another device after the cutoff
-/// enters the same normal merge as any new history.
+/// Cloud's snapshot protocol has no tombstones. Kept under test-only compatibility coverage.
+#[cfg(test)]
 pub(super) fn queue_cloud_delete(
     c: &Connection,
     target: &str,
@@ -120,10 +129,12 @@ pub(super) fn remove_local(
     c: &Connection,
     ids: &[String],
     session: &str,
-    cloud_target: Option<&str>,
+    #[cfg(test)] cloud_target: Option<&str>,
+    #[cfg(not(test))] _cloud_target: Option<&str>,
 ) -> Result<usize, String> {
     let tx = c.unchecked_transaction().map_err(err)?;
     check_session(&tx, session)?;
+    #[cfg(test)]
     if let Some(target) = cloud_target {
         queue_cloud_delete(&tx, target, ids)?;
     }
@@ -134,6 +145,7 @@ pub(super) fn remove_local(
 
 /// The bounded recent list can lose rows for ordinary reasons. Only an explicit cloud
 /// deletion may turn a locally absent history into a deletion of a remote record.
+#[cfg(test)]
 pub(super) fn merge_cloud_history(
     base: &mut Snapshot,
     local: &mut Snapshot,
@@ -232,25 +244,35 @@ mod tests {
     }
 
     #[test]
-    fn history_delete_scope_is_shared_by_both_providers_and_respects_settings() {
-        for provider in ["cloud", "webdav"] {
-            let mut cfg = Config {
-                provider: provider.into(),
+    fn history_delete_scope_only_enables_webdav_and_treats_legacy_cloud_as_local_only() {
+        let mut webdav = Config {
+            provider: "webdav".into(),
+            uid: "42".into(),
+            enabled: true,
+            initialized: true,
+            history: true,
+            ..Config::default()
+        };
+        assert!(can_sync(&webdav));
+        webdav.history = false;
+        assert!(!can_sync(&webdav));
+        webdav.history = true;
+        webdav.enabled = false;
+        assert!(!can_sync(&webdav));
+        webdav.enabled = true;
+        webdav.initialized = false;
+        assert!(!can_sync(&webdav));
+
+        for (enabled, initialized) in [(true, true), (false, true), (true, false)] {
+            let cloud = Config {
+                provider: "cloud".into(),
                 uid: "42".into(),
-                enabled: true,
-                initialized: true,
+                enabled,
+                initialized,
                 history: true,
                 ..Config::default()
             };
-            assert!(can_sync(&cfg));
-            cfg.history = false;
-            assert!(!can_sync(&cfg));
-            cfg.history = true;
-            cfg.enabled = false;
-            assert!(!can_sync(&cfg));
-            cfg.enabled = true;
-            cfg.initialized = false;
-            assert!(!can_sync(&cfg));
+            assert!(!can_sync(&cloud));
         }
     }
 

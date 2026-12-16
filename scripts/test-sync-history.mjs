@@ -1,7 +1,7 @@
 // Replay the checked-out and two historical engines against one disposable WebDAV.
 import {spawn, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {setTimeout as pause} from 'node:timers/promises'
@@ -32,6 +32,8 @@ function build(ref, workspace, keepBinary) {
   mkdirSync(workspace)
   const archive = checked('git', ['archive', commit], {cwd: repository, maxBuffer: 128 * 1024 * 1024})
   checked('tar', ['-xf', '-'], {cwd: workspace, input: archive})
+  const nodeModules = join(repository, 'node_modules')
+  if (existsSync(nodeModules)) symlinkSync(realpathSync(nodeModules), join(workspace, 'node_modules'), 'junction')
   copyFileSync(fixture, join(workspace, 'src-tauri/src/sync/history_replay.rs'))
   appendFileSync(join(workspace, 'src-tauri/src/sync/mod.rs'), '\n#[cfg(test)]\nmod history_replay;\n')
   const env = rustTestEnv({...process.env, CARGO_TARGET_DIR: target})

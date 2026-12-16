@@ -29,6 +29,7 @@ struct State {
     seed: bool,
     observed: Facts,
 }
+#[cfg(test)]
 fn with<T>(
     db: &Database,
     cfg: &Config,
@@ -36,6 +37,19 @@ fn with<T>(
 ) -> Result<T, String> {
     let c = db.0.lock().map_err(|_| "数据库正忙")?;
     super::active(db, &cfg.uid)?;
+    f(&c)
+}
+fn with_session<T>(
+    db: &Database,
+    cfg: &Config,
+    session: &str,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let c = db.0.lock().map_err(|_| "数据库正忙")?;
+    super::active(db, &cfg.uid)?;
+    if crate::infrastructure::database::account_session(&c).map_err(err)? != session {
+        return Err("同步账号会话已变更".into());
+    }
     f(&c)
 }
 fn writer(db: &Database, target: &str, state: &State) -> Result<Lease, String> {
@@ -421,32 +435,45 @@ pub(super) fn ensure_recording_identity(
         }
     }
 }
+#[cfg(test)]
 pub async fn exchange(db: &Database, cfg: &Config, secret: &Secret) -> Result<(), String> {
+    let session = with(db, cfg, |c| {
+        crate::infrastructure::database::account_session(c).map_err(err)
+    })?;
+    exchange_for_session(db, cfg, secret, &session).await
+}
+pub async fn exchange_for_session(
+    db: &Database,
+    cfg: &Config,
+    secret: &Secret,
+    session: &str,
+) -> Result<(), String> {
     let target = super::storage::target_key(&cfg.provider, &cfg.uid, &cfg.url, &secret.username)?;
-    with(db, cfg, |c| engine::bind_target(c, cfg, &target))?;
+    with_session(db, cfg, session, |c| engine::bind_target(c, cfg, &target))?;
     let cache = db.1.join("sync-v2-cache").join(&target);
     let net = Client::cached(cfg, secret, cache.clone())?;
     let g = Genesis::for_config(cfg)?;
-    with(db, cfg, |c| {
+    with_session(db, cfg, session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         statistics::init(c, &db.1, &cfg.uid)?;
         tx.commit().map_err(err)
     })?;
-    let known: BTreeMap<String, Head> = with(db, cfg, |c| {
+    let known: BTreeMap<String, Head> = with_session(db, cfg, session, |c| {
         Ok(engine::get(c, &target, "statistics-heads")?.unwrap_or_default())
     })?;
     let remote_heads = engine::heads(&net, &g, &known).await?;
     let existing = remote_heads
         .values()
         .any(|h| h.domains.contains_key(&Domain::Statistics));
-    let mut state: Option<State> =
-        with(db, cfg, |c| engine::get(c, &target, "statistics-runtime"))?;
+    let mut state: Option<State> = with_session(db, cfg, session, |c| {
+        engine::get(c, &target, "statistics-runtime")
+    })?;
     if state.is_none() {
-        let day = with(db, cfg, cutoff)?;
+        let day = with_session(db, cfg, session, cutoff)?;
         let seed = Document::empty(g.scope(Domain::Statistics));
         let mut seed = engine::receive_domain(&net, seed, &remote_heads, &BTreeMap::new()).await?;
         // Cached copies are imported only once, preserving their original source identity.
-        let local = with(db, cfg, statistics::buckets)?;
+        let local = with_session(db, cfg, session, statistics::buckets)?;
         let imported = document_from_local_buckets(&g, &local, &day)?;
         let before = seed.clone();
         seed.join(&imported)?;
@@ -457,7 +484,7 @@ pub async fn exchange(db: &Database, cfg: &Config, secret: &Secret) -> Result<()
             observed: Facts::new(),
         };
         let lease = writer(db, &target, &runtime)?;
-        with(db, cfg, |c| {
+        with_session(db, cfg, session, |c| {
             let tx = c.unchecked_transaction().map_err(err)?;
             outbox::initialize(c, &target, &lease, &seed)?;
             engine::put(c, &target, "statistics-runtime", &runtime)?;
@@ -469,24 +496,28 @@ pub async fn exchange(db: &Database, cfg: &Config, secret: &Secret) -> Result<()
     if state.genesis != g {
         return Err("统计同步目标身份无效".into());
     }
-    let mut lease = with(db, cfg, |c| {
+    let mut lease = with_session(db, cfg, session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         let lease = ensure(c, &db.1, &target, &mut state)?;
         tx.commit().map_err(err)?;
         Ok(lease)
     })?;
-    with(db, cfg, |c| {
+    with_session(db, cfg, session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         capture(c, cfg, &target, &mut state, &mut lease)?;
         tx.commit().map_err(err)
     })?;
     net.parents().await?;
     // Always replay a lost reply before constructing another generation.
-    if let Some(p) = with(db, cfg, |c| publication::pending(c, &target, lease.actor()))? {
+    if let Some(p) = with_session(db, cfg, session, |c| {
+        publication::pending(c, &target, lease.actor())
+    })? {
         p.publish(&net).await?;
-        with(db, cfg, |c| publication::acknowledge(c, &target, &p))?;
+        with_session(db, cfg, session, |c| {
+            publication::acknowledge(c, &target, &p)
+        })?;
     }
-    let plan = with(db, cfg, |c| {
+    let plan = with_session(db, cfg, session, |c| {
         let head = publication::committed(c, &target, lease.actor())?;
         let generation = head.as_ref().map_or(0, |h| h.generation) + 1;
         let other = head.as_ref().map(|h| h.domains.clone()).unwrap_or_default();
@@ -521,20 +552,22 @@ pub async fn exchange(db: &Database, cfg: &Config, secret: &Secret) -> Result<()
     })?;
     if let Some(p) = plan {
         p.publish(&net).await?;
-        with(db, cfg, |c| publication::acknowledge(c, &target, &p))?;
+        with_session(db, cfg, session, |c| {
+            publication::acknowledge(c, &target, &p)
+        })?;
     }
     state.seed = false;
-    with(db, cfg, |c| {
+    with_session(db, cfg, session, |c| {
         engine::put(c, &target, "statistics-runtime", &state)
     })?;
     // Reuse this exchange's validated discovery snapshot. Concurrent commits are
     // picked up next time; our durable publication is already acknowledged above.
 
-    let confirmed = with(db, cfg, |c| {
+    let confirmed = with_session(db, cfg, session, |c| {
         outbox::confirmed(c, &target, Domain::Statistics)
     })?;
     let remote = engine::receive_domain(&net, confirmed, &remote_heads, &known).await?;
-    with(db, cfg, |c| {
+    with_session(db, cfg, session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         capture(c, cfg, &target, &mut state, &mut lease)?;
         let mut confirmed = outbox::confirmed(c, &target, Domain::Statistics)?;

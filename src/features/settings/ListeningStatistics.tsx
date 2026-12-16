@@ -419,10 +419,10 @@ function StatisticsBody() {
               {enabled && data?.sync.lastSuccess
                 ? `上次同步 ${new Date(data.sync.lastSuccess).toLocaleString(undefined, {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})}`
                 : enabled
-                  ? `${data?.sync.provider === 'webdav' ? '坚果云' : 'BiliMusic 云'} · 汇总所有设备，约每 15 分钟自动同步`
+                  ? '坚果云 · 汇总所有设备，约每 15 分钟自动同步'
                   : data?.sync.paused
                     ? '恢复后自动补传本机记录并合并其他设备统计'
-                    : '在云同步设置中连接服务，同账号各端使用同一服务和目录'}
+                    : '在云同步设置中连接坚果云，同账号各端使用同一账号和目录'}
             </small>
           </div>
           {enabled && (
@@ -442,10 +442,7 @@ function StatisticsBody() {
             <Info size={13} />
             统计说明
           </summary>
-          <p>
-            按实际播放时长统计，日期统一采用 UTC+8。同一 B
-            站账号的各端连接同一同步服务后，共享一份统计；坚果云还需使用同一坚果云账号和目录。汇总所有设备的聆听时长，多端同时播放分别累计。离线记录在联网后补传，未登录时的本机记录不会自动归入账号。有效播放次数从新版开始记录，暂停恢复不重复计次。旧数据计入累计；历史月榜仅包含可还原的明细。
-          </p>
+          <p>按实际播放时长统计，日期统一采用 UTC+8。同一 B 站账号的各端连接同一坚果云账号和目录后，共享一份统计。汇总所有设备的聆听时长，多端同时播放分别累计。离线记录在联网后补传，未登录时的本机记录不会自动归入账号。有效播放次数从新版开始记录，暂停恢复不重复计次。旧数据计入累计；历史月榜仅包含可还原的明细。</p>
           {enabled && (
             <p>
               近 30 天同步估计上传 {bytes(data?.sync.uploadedBytes || 0)}，下载 {bytes(data?.sync.downloadedBytes || 0)}，包含失败尝试，不含网络协议开销。

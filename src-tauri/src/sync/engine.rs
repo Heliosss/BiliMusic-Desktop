@@ -223,6 +223,19 @@ fn with<T>(
     super::active(db, &cfg.uid)?;
     f(&c)
 }
+pub(super) fn with_session<T>(
+    db: &Database,
+    cfg: &Config,
+    session: &str,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let c = db.0.lock().map_err(|_| "数据库正忙")?;
+    super::active(db, &cfg.uid)?;
+    if crate::infrastructure::database::account_session(&c).map_err(err)? != session {
+        return Err("同步账号会话已变更".into());
+    }
+    f(&c)
+}
 pub(super) fn bind_target(c: &Connection, cfg: &Config, target: &str) -> Result<(), String> {
     // Freeze the scheduler namespace before migration replaces the legacy device ID.
     let tx = c.unchecked_transaction().map_err(err)?;
@@ -852,13 +865,14 @@ fn capture_edits(
 async fn publish(
     db: &Database,
     cfg: &Config,
+    session: &str,
     target: &str,
     net: &Client<'_>,
     state: &mut Runtime,
     lease: &mut Lease,
 ) -> Result<(), String> {
     if state.bootstrap {
-        let input: Docs = with(db, cfg, |c| {
+        let input: Docs = with_session(db, cfg, session, |c| {
             get(c, target, "anchor-docs")?.ok_or("迁移原始备份缺失".into())
         })?;
         let bytes = protocol_v2::encode(&input)?;
@@ -876,12 +890,16 @@ async fn publish(
             return Err("迁移原始备份尚未确认".into());
         }
     }
-    if let Some(p) = with(db, cfg, |c| publication::pending(c, target, lease.actor()))? {
+    if let Some(p) = with_session(db, cfg, session, |c| {
+        publication::pending(c, target, lease.actor())
+    })? {
         p.publish(net).await?;
-        with(db, cfg, |c| publication::acknowledge(c, target, &p))?;
+        with_session(db, cfg, session, |c| {
+            publication::acknowledge(c, target, &p)
+        })?;
     }
     for d in LIBRARY_DOMAINS {
-        let plan = with(db, cfg, |c| {
+        let plan = with_session(db, cfg, session, |c| {
             let head = publication::committed(c, target, lease.actor())?;
             let generation = head
                 .as_ref()
@@ -922,15 +940,17 @@ async fn publish(
         })?;
         if let Some(p) = plan {
             p.publish(net).await?;
-            with(db, cfg, |c| publication::acknowledge(c, target, &p))?;
+            with_session(db, cfg, session, |c| {
+                publication::acknowledge(c, target, &p)
+            })?;
         }
         state.needs_seed.remove(&d);
-        with(db, cfg, |c| put(c, target, "runtime", state))?;
+        with_session(db, cfg, session, |c| put(c, target, "runtime", state))?;
     }
     if state.bootstrap {
         state.genesis.publish(net).await?;
         state.bootstrap = false;
-        with(db, cfg, |c| put(c, target, "runtime", state))?;
+        with_session(db, cfg, session, |c| put(c, target, "runtime", state))?;
     }
     Ok(())
 }
@@ -944,11 +964,12 @@ pub(super) fn remove_history_cloud(
     ids: &[String],
     session: &str,
 ) -> Result<usize, String> {
-    let mut runtime: Runtime = with(db, cfg, |c| get::<Runtime>(c, target, "runtime"))?
-        .filter(|runtime| runtime.joined)
-        .ok_or("本机尚未加入同步库，请先完成一次同步")?;
+    let mut runtime: Runtime =
+        with_session(db, cfg, session, |c| get::<Runtime>(c, target, "runtime"))?
+            .filter(|runtime| runtime.joined)
+            .ok_or("本机尚未加入同步库，请先完成一次同步")?;
     let mut lease = lease(db, target, &runtime)?;
-    with(db, cfg, |c| {
+    with_session(db, cfg, session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         super::history_delete::check_session(&tx, session)?;
         let entities = super::history_delete::syncable_rows(&tx, ids)?;
@@ -1061,16 +1082,20 @@ pub async fn sync(
     preview: bool,
 ) -> Result<Outcome, String> {
     let target = storage::target_key(&cfg.provider, &cfg.uid, &cfg.url, &secret.username)?;
-    with(db, cfg, |c| bind_target(c, cfg, &target))?;
+    let session = with(db, cfg, |c| {
+        bind_target(c, cfg, &target)?;
+        crate::infrastructure::database::account_session(c).map_err(err)
+    })?;
     let net = Client::cached(cfg, secret, db.1.join("sync-v2-cache").join(&target));
     let net = net?;
-    let mut state: Option<Runtime> = with(db, cfg, |c| get(c, &target, "runtime"))?;
-    let known: BTreeMap<String, Head> = with(db, cfg, |c| {
+    let mut state: Option<Runtime> =
+        with_session(db, cfg, &session, |c| get(c, &target, "runtime"))?;
+    let known: BTreeMap<String, Head> = with_session(db, cfg, &session, |c| {
         Ok(get(c, &target, "heads")?.unwrap_or_default())
     })?;
     let g = Genesis::for_config(cfg)?;
     let mut lease_existing = if let Some(runtime) = state.as_mut() {
-        Some(with(db, cfg, |c| {
+        Some(with_session(db, cfg, &session, |c| {
             let tx = c.unchecked_transaction().map_err(err)?;
             let (lease, recovered) = super::recovery::ensure(
                 c,
@@ -1097,12 +1122,12 @@ pub async fn sync(
             return Err("本机同步库身份不一致".into());
         }
         if !preview && runtime.joined {
-            with(db, cfg, |c| {
+            with_session(db, cfg, &session, |c| {
                 let tx = c.unchecked_transaction().map_err(err)?;
                 capture_edits(c, cfg, &target, runtime, lease)?;
                 tx.commit().map_err(err)
             })?;
-            publish(db, cfg, &target, &net, runtime, lease).await?;
+            publish(db, cfg, &session, &target, &net, runtime, lease).await?;
         }
     }
     let remote_heads = heads(&net, &g, &known).await?;
@@ -1113,7 +1138,7 @@ pub async fn sync(
         return Err("新版云端提交暂不可见，已保留本机数据".into());
     }
     let mut remote = if state.is_some() {
-        with(db, cfg, |c| docs(c, &target))?
+        with_session(db, cfg, &session, |c| docs(c, &target))?
     } else {
         LIBRARY_DOMAINS
             .into_iter()
@@ -1137,7 +1162,9 @@ pub async fn sync(
     }
     // The first local target record is a durable migration receipt/backup, not a cloud write.
     if state.is_none() {
-        let current = with(db, cfg, |c| projection::capture(c, &cfg.uid, cfg.history))?;
+        let current = with_session(db, cfg, &session, |c| {
+            projection::capture(c, &cfg.uid, cfg.history)
+        })?;
         let anchor = if !has_library {
             projection::snapshot(&remote[&Domain::Library], &remote[&Domain::Progress], true)?
         } else {
@@ -1160,7 +1187,7 @@ pub async fn sync(
             retained_history_resumes: BTreeMap::new(),
         };
         let lease = lease(db, &target, &runtime)?;
-        with(db, cfg, |c| {
+        with_session(db, cfg, &session, |c| {
             let tx = c.unchecked_transaction().map_err(err)?;
             for doc in remote.values() {
                 outbox::initialize(c, &target, &lease, doc)?;
@@ -1177,7 +1204,7 @@ pub async fn sync(
     }
     let mut state = state.unwrap();
     let mut lease = lease_existing.unwrap();
-    with(db, cfg, |c| {
+    with_session(db, cfg, &session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         // Capture edits made during network IO against the last actually displayed field contexts.
         if !preview {
@@ -1199,20 +1226,18 @@ pub async fn sync(
         put(c, &target, "heads", &remote_heads)?;
         tx.commit().map_err(err)
     })?;
-    let (current, session) = with(db, cfg, |c| {
-        Ok((
-            projection::capture(c, &cfg.uid, cfg.history)?,
-            crate::infrastructure::database::account_session(c).map_err(err)?,
-        ))
+    let current = with_session(db, cfg, &session, |c| {
+        projection::capture(c, &cfg.uid, cfg.history)
     })?;
-    let mut all = with(db, cfg, |c| overlays(c, &target))?;
+    let mut all = with_session(db, cfg, &session, |c| overlays(c, &target))?;
     let mut proof = fingerprint(&state, &current, &all, &session)?;
     let envelope = resolution
         .filter(|s| !matches!(*s, "local" | "remote"))
         .map(serde_json::from_str::<Selected>)
         .transpose()
         .map_err(|_| "冲突选择格式无效")?;
-    let previous_proof: Option<String> = with(db, cfg, |c| get(c, &target, "conflict-proof"))?;
+    let previous_proof: Option<String> =
+        with_session(db, cfg, &session, |c| get(c, &target, "conflict-proof"))?;
     let choice = resolution.filter(|side| {
         matches!(*side, "local" | "remote") && previous_proof.as_deref() == Some(&proof)
     });
@@ -1220,10 +1245,10 @@ pub async fn sync(
     conflicts.extend(relation_conflicts(&all[&Domain::Library])?);
     let had_causal_conflicts = !conflicts.is_empty();
     if !conflicts.is_empty() {
-        let selections = with(db, cfg, |c| {
+        let selections = with_session(db, cfg, &session, |c| {
             selected(c, &target, &proof, envelope.as_ref(), &conflicts)
         })?;
-        with(db, cfg, |c| {
+        with_session(db, cfg, &session, |c| {
             save_menu(c, &target, &proof, &current, &all, &conflicts, true)
         })?;
         if preview || (choice.is_none() && selections.is_none()) {
@@ -1235,7 +1260,7 @@ pub async fn sync(
             choice.unwrap_or("remote"),
             selections.as_ref(),
         )?;
-        with(db, cfg, |c| {
+        with_session(db, cfg, &session, |c| {
             let tx = c.unchecked_transaction().map_err(err)?;
             check_current(c, cfg, &current, &session)?;
             enqueue(c, &target, Domain::Library, &mut lease, changes, None)?;
@@ -1250,7 +1275,7 @@ pub async fn sync(
             )?;
             tx.commit().map_err(err)
         })?;
-        all = with(db, cfg, |c| overlays(c, &target))?;
+        all = with_session(db, cfg, &session, |c| overlays(c, &target))?;
         proof = fingerprint(&state, &current, &all, &session)?;
     }
     if !state.joined {
@@ -1301,11 +1326,11 @@ pub async fn sync(
         let selections = if had_causal_conflicts {
             None
         } else {
-            with(db, cfg, |c| {
+            with_session(db, cfg, &session, |c| {
                 selected(c, &target, &proof, envelope.as_ref(), &conflicts)
             })?
         };
-        with(db, cfg, |c| {
+        with_session(db, cfg, &session, |c| {
             save_menu(c, &target, &proof, &current, &all, &conflicts, false)
         })?;
         if preview || (!conflicts.is_empty() && join_choice.is_none() && selections.is_none()) {
@@ -1372,7 +1397,7 @@ pub async fn sync(
             }
         }
         let changes = plan.changes()?;
-        with(db, cfg, |c| {
+        with_session(db, cfg, &session, |c| {
             let tx = c.unchecked_transaction().map_err(err)?;
             check_current(c, cfg, &current, &session)?;
             for d in LIBRARY_DOMAINS {
@@ -1390,13 +1415,13 @@ pub async fn sync(
             put(c, &target, "runtime", &state)?;
             tx.commit().map_err(err)
         })?;
-        all = with(db, cfg, |c| overlays(c, &target))?;
+        all = with_session(db, cfg, &session, |c| overlays(c, &target))?;
     } else if preview {
         return Ok(outcome(&current, vec![], false));
     }
     #[cfg(test)]
     let _ = BEFORE_PROJECT.try_with(|hook| hook(db));
-    let after = with(db, cfg, |c| {
+    let after = with_session(db, cfg, &session, |c| {
         let tx = c.unchecked_transaction().map_err(err)?;
         check_current(c, cfg, &current, &session)?;
         let after = projection::apply(
@@ -1457,7 +1482,7 @@ pub async fn sync(
         Ok(after)
     })?;
     net.parents().await?;
-    publish(db, cfg, &target, &net, &mut state, &mut lease).await?;
+    publish(db, cfg, &session, &target, &net, &mut state, &mut lease).await?;
     let check_area_session = |c: &Connection| {
         let active = super::config_from_connection(c)?.ok_or("同步连接已改变")?;
         if crate::infrastructure::database::account_session(c).map_err(err)? != session {
@@ -1468,10 +1493,10 @@ pub async fn sync(
         }
         Ok(())
     };
-    with(db, cfg, check_area_session)?;
+    with_session(db, cfg, &session, check_area_session)?;
     let visibility_result = super::visibility::exchange(db, cfg, secret, lease.actor()).await;
     let visibility_error = visibility_result.as_ref().err().cloned();
-    with(db, cfg, |c| {
+    with_session(db, cfg, &session, |c| {
         check_area_session(c)?;
         put(c, &target, "visibility-error", &visibility_error)
     })?;
@@ -1528,7 +1553,7 @@ pub async fn sync(
     })
     .collect();
     let favorite_order_error = (!order_errors.is_empty()).then(|| order_errors.join("。"));
-    with(db, cfg, |c| {
+    with_session(db, cfg, &session, |c| {
         check_area_session(c)?;
         let tx = c.unchecked_transaction().map_err(err)?;
         put(c, &target, "import-error", &import_error)?;
