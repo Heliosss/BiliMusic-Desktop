@@ -4,6 +4,7 @@ import type {InstalledExtension} from './host'
 import {createCallContext, linkAbortSignals, type PluginCallContext} from './callContext'
 import {InflightQueryPool} from './inflightQueries'
 import {ContentBindings, ContentDirectory, type DirectoryQuery, type DirectorySource} from './content'
+import type {Grant} from './context'
 
 const browse = 'bilimusic.content.browse'
 const resolve = 'bilimusic.content.resolve'
@@ -28,8 +29,8 @@ function declaration(extension: InstalledExtension, contract: string) {
 function denied(): never {
   throw new PluginError('permission_denied', '此来源未授权')
 }
-type Source = {key: string; plugin: string; digest: string; signal: AbortSignal; directories: Map<string, ContentDirectory>; bindings: ContentBindings; open: (query: DirectoryQuery) => ContentDirectory; close: () => void}
-function makeSource(extension: InstalledExtension, provider: ProviderDeclaration, key: string, send: Dispatch, valid: () => boolean, account: number, digest: string): Source {
+export type ContentSource = {key: string; plugin: string; digest: string; readonly accountSession: string; readonly grants: Grant[]; signal: AbortSignal; directories: Map<string, ContentDirectory>; bindings: ContentBindings; open: (query: DirectoryQuery) => ContentDirectory; close: () => void}
+function makeSource(extension: InstalledExtension, provider: ProviderDeclaration, key: string, send: Dispatch, valid: () => boolean, account: number, digest: string): ContentSource {
   const controller = new AbortController()
   const {signal} = controller
   const plugin = extension.manifest.id
@@ -95,11 +96,18 @@ function makeSource(extension: InstalledExtension, provider: ProviderDeclaration
     directories.clear()
     bindings.clear()
   }
-  return {key, plugin, digest, signal, directories, bindings, open, close}
+  return {key, plugin, digest, accountSession, grants: extension.grants, signal, directories, bindings, open, close}
 }
 
 export function createContentRegistry(send: Dispatch, epoch: () => number) {
-  const installed = new Map<string, {fingerprint: string; source: Source}>()
+  const installed = new Map<string, {fingerprint: string; source: ContentSource}>()
+  type Session = import('./context').PluginSession
+  type Snapshot = import('./content').Snapshot
+  const actions: {
+    play?: (session: Session, snapshot: Snapshot, id: string, title: string) => Promise<void>
+    select?: (session: Session, snapshot: Snapshot, id: string, track: import('../../domain/track').Track) => void
+    onSourceReady?: (source: ContentSource) => void
+  } = {}
   let generation = 0
   function reconcile(extensions: InstalledExtension[]) {
     const remaining = new Set(installed.keys())
@@ -117,6 +125,7 @@ export function createContentRegistry(send: Dispatch, epoch: () => number) {
       const key = JSON.stringify([plugin, provider.id, digest, account, ++generation])
       const source = makeSource(extension, provider, key, send, () => epoch() === account, account, digest)
       installed.set(plugin, {fingerprint, source})
+      actions.onSourceReady?.(source)
     }
     for (const id of remaining) {
       installed.get(id)?.source.close()
@@ -126,11 +135,5 @@ export function createContentRegistry(send: Dispatch, epoch: () => number) {
   function forPlugin(owner: string) {
     return installed.get(owner)?.source ?? denied()
   }
-  type Session = import('./context').PluginSession
-  type Snapshot = import('./content').Snapshot
-  const actions: {
-    play?: (session: Session, snapshot: Snapshot, id: string, title: string) => Promise<void>
-    select?: (session: Session, snapshot: Snapshot, id: string, track: import('../../domain/track').Track) => void
-  } = {}
   return {reconcile, forPlugin, actions, clear: () => reconcile([])}
 }

@@ -9,7 +9,7 @@ import type {PluginPlatform} from '../../services/pluginRegistry'
 import type {IconReference, IconDeclaration, ViewDeclaration, PluginConfiguration, PluginManifest as SdkManifest, ProviderDeclaration} from '../../../packages/plugin-sdk/sdk.mjs'
 
 export type Data = Record<string, unknown>
-export type Call = {request: string; plugin: string; version: string; instance: string; method: string; args: unknown[]; context: Data; manifest: PluginManifest; grants: Grant[]; signal: AbortSignal}
+export type Call = {request: string; plugin: string; version: string; instance: string; method: string; args: unknown[]; context: Data; manifest: PluginManifest; grants: Grant[]; signal: AbortSignal; afterComplete?: (task: () => void) => void}
 export type PluginManifest = Pick<SdkManifest, 'minWebView'> & {
   id: string
   version: string

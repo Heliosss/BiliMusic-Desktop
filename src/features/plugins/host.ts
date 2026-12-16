@@ -57,7 +57,7 @@ const REQUEST_CANCELLED_EVENT = 'bilimusic-extension-request-cancelled'
 const STOPPED_EVENT = 'bilimusic-extension-stopped'
 const BLOB_CHANGED_EVENT = 'plugin-blob-changed'
 const RECOVERED_EVENT = 'bilimusic-extension-recovered'
-type IncomingRequest = Omit<Call, 'signal'>
+type IncomingRequest = Omit<Call, 'signal' | 'afterComplete'>
 type RequestIdentity = Pick<Call, 'request' | 'instance'>
 const sessions = new Map<string, PluginSession>()
 const subscriptions = new Map<string, Set<string>>()
@@ -255,7 +255,7 @@ export function notifyPluginSettingsChanged(plugin: string, snapshot: unknown) {
 }
 
 const applicationHandlers = createApplicationHandlers(ports)
-const handlers: Record<string, Handler> = {...musicHandlers, ...libraryHandlers, ...ioHandlers, ...applicationHandlers, ...notificationHandlers, ...platformHandlers, ...entryHandlers(contentProviders)}
+const handlers: Record<string, Handler> = {...musicHandlers, ...libraryHandlers, ...ioHandlers, ...applicationHandlers, ...notificationHandlers, ...platformHandlers, ...entryHandlers(contentProviders, plugin => [...sessions.values()].find(item => item.manifest.id === plugin && !item.signal.aborted))}
 
 function checkPermissions(session: PluginSession, call: Call) {
   // Commits report a rejection per action. Their grants are checked in
@@ -460,10 +460,26 @@ export function installExtensionHost() {
         return
       }
       const controller = new AbortController()
+      const postComplete: (() => void)[] = []
       inFlight.set(payload.request, {instance: payload.instance, controller})
-      void request({...payload, signal: controller.signal})
-        .then(result => {
-          if (!controller.signal.aborted) return invoke('extension_complete', {request: payload.request, result})
+      void request({
+        ...payload,
+        signal: controller.signal,
+        afterComplete: task => {
+          postComplete.push(task)
+        }
+      })
+        .then(async result => {
+          if (controller.signal.aborted) return
+          await invoke('extension_complete', {request: payload.request, result})
+          if (controller.signal.aborted) return
+          for (const task of postComplete) {
+            try {
+              task()
+            } catch {
+              // Post-RPC work must not affect the completed request.
+            }
+          }
         })
         .catch(async (error: unknown) => {
           if (controller.signal.aborted) return
