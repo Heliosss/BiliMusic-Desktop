@@ -180,6 +180,24 @@ test('Cargo platform-only dependencies stay inside their target cfg blocks', () 
   assert.throws(() => evaluateCfgExpression('any(target_os = "linux"', 'linux'))
 })
 
+function prepareTempCargoTargets(directory) {
+  const placeholderFiles = ['src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/build.rs', 'native/android-player/src/lib.rs', 'native/android-player/build.rs', 'native/ios-player/src/lib.rs']
+  for (const file of placeholderFiles) {
+    const target = join(directory, file)
+    mkdirSync(dirname(target), {recursive: true})
+    writeFileSync(target, '')
+  }
+  for (const crate of ['android-player', 'ios-player']) {
+    cpSync(join(root, 'native', crate, 'Cargo.toml'), join(directory, 'native', crate, 'Cargo.toml'))
+  }
+}
+
+function setCargoManifest(directory, transform) {
+  const cargoPath = join(directory, 'src-tauri/Cargo.toml')
+  writeFileSync(cargoPath, transform(readFileSync(cargoPath, 'utf8')))
+  return cargoPath
+}
+
 function makeTempRepo(t) {
   const directory = mkdtempSync(join(tmpdir(), 'r17-compat-repo-'))
   t.after(() => rmSync(directory, {recursive: true, force: true}))
@@ -188,6 +206,7 @@ function makeTempRepo(t) {
     mkdirSync(dirname(target), {recursive: true})
     cpSync(join(root, file), target)
   }
+  prepareTempCargoTargets(directory)
   const matrix = collectCompatMatrix(directory, {baselineSha})
   const lock = createCompatLock(matrix)
   const lockPath = join(directory, 'compat-lock.json')
@@ -275,6 +294,70 @@ test('Cargo cfg expressions are fully evaluated and reject non-target dependency
   cases.push(brokenValidation)
 
   assert.equal(cases.length, 5)
+})
+
+test('cargo metadata parsing blocks split and renamed Windows dependencies while accepting target subtables', t => {
+  const positiveRepo = makeTempRepo(t)
+  setCargoManifest(positiveRepo.directory, source => {
+    const withoutInline = source.replace('winreg = "0.55"\n', '')
+    assert.notEqual(withoutInline, source)
+    return `${withoutInline}\n[target.'cfg(target_os = "windows")'.dependencies.winreg]\nversion = "0.55"\n`
+  })
+  const positiveMatrix = collectCompatMatrix(positiveRepo.directory, {baselineSha})
+  assert.deepEqual(validateCompatMatrix(positiveMatrix), {ok: true, problems: []})
+  assert.equal(positiveMatrix.platformDependencies.isolated, true)
+  assert.deepEqual(positiveMatrix.platformDependencies.violations, [])
+  assert.ok(positiveMatrix.platformDependencies.effectiveDependenciesByTarget.windows.includes('winreg'))
+  assert.ok(!positiveMatrix.platformDependencies.effectiveDependenciesByTarget.linux.includes('winreg'))
+  const positiveCli = runCompatCli(['--check', '--root', positiveRepo.directory, '--lock', positiveRepo.lockPath, '--baseline', baselineSha])
+  assert.equal(positiveCli.status, 0, positiveCli.stderr)
+
+  const globalRepo = makeTempRepo(t)
+  const originalGlobalLock = readFileSync(globalRepo.lockPath, 'utf8')
+  setCargoManifest(globalRepo.directory, source => {
+    const withoutInline = source.replace('winreg = "0.55"\n', '')
+    assert.notEqual(withoutInline, source)
+    return `${withoutInline}\n[dependencies.winreg]\nversion = "0.55"\n`
+  })
+  const globalMatrix = collectCompatMatrix(globalRepo.directory, {baselineSha})
+  const globalValidation = validateCompatMatrix(globalMatrix)
+  assert.equal(globalMatrix.platformDependencies.isolated, false)
+  assert.ok(globalMatrix.platformDependencies.globalDependencies.includes('winreg'))
+  assert.ok(globalMatrix.platformDependencies.effectiveDependenciesByTarget.linux.includes('winreg'))
+  assert.ok(globalValidation.problems.some(problem => problem.includes('winreg') && problem.includes('global [dependencies]') && problem.includes('linux')))
+  const globalCli = runCompatCli(['--check', '--root', globalRepo.directory, '--lock', globalRepo.lockPath, '--baseline', baselineSha])
+  assert.notEqual(globalCli.status, 0)
+  assert.match(globalCli.stderr, /winreg/)
+  assert.match(globalCli.stderr, /global \[dependencies\]/)
+  assert.match(globalCli.stderr, /leaks/)
+  assert.equal(readFileSync(globalRepo.lockPath, 'utf8'), originalGlobalLock)
+
+  const renamedRepo = makeTempRepo(t)
+  const originalRenamedLock = readFileSync(renamedRepo.lockPath, 'utf8')
+  setCargoManifest(renamedRepo.directory, source => `${source}\n[dependencies.win_alias]\npackage = "winreg"\nversion = "0.55"\n`)
+  const renamedMatrix = collectCompatMatrix(renamedRepo.directory, {baselineSha})
+  const renamedValidation = validateCompatMatrix(renamedMatrix)
+  assert.equal(renamedMatrix.platformDependencies.isolated, false)
+  assert.ok(renamedMatrix.platformDependencies.globalDependencies.includes('winreg'))
+  assert.ok(!renamedMatrix.platformDependencies.globalDependencies.includes('win_alias'))
+  assert.ok(renamedMatrix.platformDependencies.effectiveDependenciesByTarget.macos.includes('winreg'))
+  assert.ok(renamedValidation.problems.some(problem => problem.includes('winreg') && problem.includes('global [dependencies]')))
+  const renamedCli = runCompatCli(['--check', '--root', renamedRepo.directory, '--lock', renamedRepo.lockPath, '--baseline', baselineSha])
+  assert.notEqual(renamedCli.status, 0)
+  assert.match(renamedCli.stderr, /winreg/)
+  assert.match(renamedCli.stderr, /global \[dependencies\]/)
+  assert.equal(readFileSync(renamedRepo.lockPath, 'utf8'), originalRenamedLock)
+})
+
+test('invalid Cargo manifests fail explicitly instead of being treated as isolated', t => {
+  const repo = makeTempRepo(t)
+  const originalLock = readFileSync(repo.lockPath, 'utf8')
+  setCargoManifest(repo.directory, source => `${source}\n[dependencies\n`)
+  assert.throws(() => collectCompatMatrix(repo.directory, {baselineSha}), /cargo metadata --offline --no-deps failed/)
+  const cli = runCompatCli(['--check', '--root', repo.directory, '--lock', repo.lockPath, '--baseline', baselineSha])
+  assert.notEqual(cli.status, 0)
+  assert.match(cli.stderr, /cargo metadata --offline --no-deps failed/)
+  assert.equal(readFileSync(repo.lockPath, 'utf8'), originalLock)
 })
 
 function rewriteTargetHeader(directory, fromHeader, toHeader) {
