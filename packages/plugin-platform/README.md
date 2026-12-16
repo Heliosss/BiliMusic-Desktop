@@ -64,7 +64,7 @@ node packages/plugin-platform/scripts/generate.mjs --check
 npm test -w @bilimusic/plugin-platform
 ```
 
-生成脚本在隔离 vm 中执行生成的 `platform.js` 得到实际新增 global 键集合，并与 tsc 声明名、宿主 bootstrap 定时器名、夹具中的平台 API 名自动互检；`--check` 临时重新生成后逐字节比较，CI 可据此保证提交产物与源码一致。
+生成脚本会保留源码中的 JSDoc 文档注释（`@internal` 除外）到生成的 `.d.mts` 声明，并在生成时校验公开声明均带 JSDoc、源码 JSDoc 未在生成链路中丢失；`src/generated/rust-globals.ts` 的注释同样会带入 `globals.d.mts`。生成脚本在隔离 vm 中执行生成的 `platform.js` 得到实际新增 global 键集合，并与 tsc 声明名、宿主 bootstrap 定时器名、夹具中的平台 API 名自动互检；`--check` 临时重新生成后逐字节比较，CI 可据此保证提交产物与源码一致。
 
 ## 一致性与兼容
 

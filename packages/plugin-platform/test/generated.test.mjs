@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import test from 'node:test'
 import ts from 'typescript'
-import {bootstrapPath, generateOutputs, outputPaths, packageDir, platformSourcePath, rustGlobalsPath, timersSourcePath} from '../scripts/generate.mjs'
+import {bootstrapPath, collectJsDocComments, generateOutputs, outputPaths, packageDir, platformSourcePath, rustGlobalsPath, timersSourcePath, validateGeneratedDocumentation} from '../scripts/generate.mjs'
 
 function declareGlobalStatements(filePath, text) {
   const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
@@ -66,6 +66,34 @@ test('generated plugin-platform artifacts are deterministic and match checked-in
   assert.match(await readFile(outputPaths.platform, 'utf8'), /^\/\/ @generated from /)
   const result = spawnSync(process.execPath, [join(packageDir, 'scripts/generate.mjs'), '--check'], {cwd: packageDir, encoding: 'utf8'})
   assert.equal(result.status, 0, result.stderr || result.stdout)
+})
+
+test('generated declarations preserve source JSDoc and document every public declaration', async () => {
+  const {outputs} = generateOutputs()
+  assert.match(outputs[outputPaths.globals], /Minimal `AbortSignal` implementation exposed to the plugin sandbox/)
+  assert.match(outputs[outputPaths.globals], /Standard Base64 failures/)
+  assert.match(outputs[outputPaths.logic], /Schedules a timer callback through the host bootstrap/)
+  assert.ok(collectJsDocComments(outputs[outputPaths.globals]).length > 10)
+  assert.throws(
+    () =>
+      validateGeneratedDocumentation({
+        sources: [{label: 'synthetic-source.ts', text: '/** Public API documentation. */\nexport function read(): void {}\n'}],
+        outputs: {
+          [outputPaths.globals]: 'declare global {\n  /** Different documentation. */\n  function read(): void\n}\n\nexport {}\n'
+        }
+      }),
+    /synthetic-source.ts: source JSDoc comment is missing from generated declarations/
+  )
+  assert.throws(
+    () =>
+      validateGeneratedDocumentation({
+        sources: [{label: 'synthetic-source.ts', text: 'export function read(): void {}\n'}],
+        outputs: {
+          [outputPaths.globals]: 'declare global {\n  function read(): void\n}\n\nexport {}\n'
+        }
+      }),
+    /generated public function read must preserve its source JSDoc comment/
+  )
 })
 
 test('runtime globals, bootstrap timers, declarations and fixture APIs cross-check without a second list', async () => {
