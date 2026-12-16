@@ -936,6 +936,7 @@ test('two consecutive cold addList edits advance pending revisions and preserve 
 
 // Real playerStore bundle for unified admission and list-playback race semantics.
 const realStoreMocks = {
+  transport: `export const invoke = (...args) => globalThis.transport(...args)`,
   visibility: `import {create} from 'zustand'; export const useContentVisibility=create(()=>({session:'test-session',rules:[]})); export const ensureVisibility=()=>globalThis.r10Store.visibilityGate ?? Promise.resolve();`,
   positions: `export const playbackPositionScope=async()=>undefined; export const readPlaybackPosition=async()=>globalThis.r10Store.checkpoint ?? 0; export const readPlaybackCheckpoint=async()=>null; export const writePlaybackPosition=async()=>{}; export const usablePlaybackPosition=p=>p;`,
   media: `export const videoDetailFromTrack=()=>({parts:[]});`,
@@ -961,6 +962,7 @@ const realStoreOutput = await build({
     {
       name: 'r10-real-store-boundary',
       setup(builder) {
+        builder.onResolve({filter: /^@tauri-apps\/api\/core$/}, args => (args.importer.endsWith('queueJournal.ts') ? {path: 'transport', namespace: 'r10mock'} : undefined))
         builder.onResolve({filter: /services\/contentVisibility$/}, () => ({path: 'visibility', namespace: 'r10mock'}))
         builder.onResolve({filter: /services\/platform$/}, () => ({path: 'platform', namespace: 'r10mock'}))
         builder.onResolve({filter: /services\/desktopApi$/}, () => ({path: 'api', namespace: 'r10mock'}))
@@ -999,7 +1001,8 @@ function makeWindow(listeners) {
     setInterval: () => 0,
     clearInterval() {},
     setTimeout,
-    clearTimeout
+    clearTimeout,
+    location: {search: ''}
   }
 }
 
@@ -1224,4 +1227,320 @@ test('v1 content provider and resolver work for arbitrary plugin ids through pla
   assert.equal(harness.engine.queue.current, adoptedRow.queueEntryId)
   assert.equal(harness.playedIds.length, playedBeforeRestore)
   assertClean(harness)
+})
+
+const playFromHarness = (harness, row, snapshot = 'rank') => harness.invoke('player.playList', [{snapshot, sourceEntryId: row.sourceEntryId}])
+const warmDirectory = (harness, directory = 'rank') => harness.registry.forPlugin(harness.extension.manifest.id).open({directory}).ensure()
+const queueIds = (harness, count) => harness.engine.queue.entries.slice(0, count).map(row => row.sourceEntryId)
+
+function createRealHarness(options = {}) {
+  globalThis.isTauri = Boolean(options.journal)
+  const harness = createHarness(options)
+  const {module, audio} = createRealStore()
+  const store = module.usePlayerStore
+  const engine = module.entryPlayer
+  const fixture = globalThis.extensionPlayerFixture
+  fixture.engine = engine
+  Object.defineProperty(fixture, 'player', {get: () => store.getState()})
+  return {...harness, store, engine, audio}
+}
+
+test('real store toggle pause during cold first browse keeps paused after hydration', async () => {
+  const rows = makeRows('song', 5)
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const harness = createRealHarness({
+    rows,
+    providerOptions: {
+      hooks: {
+        onBrowse: async () => {
+          started.resolve()
+          await gate.promise
+        }
+      }
+    }
+  })
+  const {store, engine, audio} = harness
+  const old = storeTrack('old', 1)
+  await store.getState().playFromList([old], old.id, {kind: 'playlist', title: 'Old'})
+  await playFromHarness(harness, rows[0])
+  await started.promise
+  await store.getState().toggle()
+  assert.equal(store.getState().status, 'paused')
+  gate.resolve()
+  await until(() => engine.queue.entries.length === rows.length, 'hydration after toggle pause', 2000)
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(store.getState().status, 'paused')
+  assert.equal(engine.pausedIntent, true)
+  assert.equal(engine.pauseCount > 0, true)
+  assert.equal(audio.at(-1)?.paused, true)
+})
+
+test('late first browse timeout after switching to manual track keeps playing', async () => {
+  const rows = makeRows('song', 5)
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const harness = createRealHarness({
+    rows,
+    providerOptions: {
+      hooks: {
+        onBrowse: async () => {
+          started.resolve()
+          await gate.promise
+          throw Object.assign(new Error('failed'), {code: 'timeout'})
+        }
+      }
+    }
+  })
+  const {store, engine} = harness
+  await playFromHarness(harness, rows[0])
+  await started.promise
+  engine.append([manualTrack], 'last')
+  assert.equal(await engine.select(engine.queue.entries.at(-1).queueEntryId), true)
+  assert.equal(store.getState().current?.id, manualTrack.id)
+  assert.equal(store.getState().status, 'playing')
+  gate.resolve()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(store.getState().status, 'playing')
+  assert.equal(store.getState().current?.id, manualTrack.id)
+})
+
+test('background addList timeout keeps playback and rejects the failed revision', async () => {
+  const songs = makeRows('song', 5)
+  const extra = makeRows('extra', 3, 100)
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const harness = createRealHarness({
+    directories: {rank: songs, extra},
+    providerOptions: {
+      hooks: {
+        onBrowse: async input => {
+          if (input.directory === 'rank') return
+          started.resolve()
+          await gate.promise
+          throw Object.assign(new Error('failed'), {code: 'timeout'})
+        }
+      }
+    }
+  })
+  const {store, engine} = harness
+  await warmDirectory(harness)
+  await playFromHarness(harness, songs[0])
+  await until(() => store.getState().status === 'playing', 'initial edit-error playback', 1500)
+  const {revision} = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  const failed = await harness.invoke('player.editQueue', [{revision, edit: {kind: 'addList', snapshot: 'extra', where: 'last'}}])
+  await started.promise
+  gate.resolve()
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(store.getState().status, 'playing')
+  assert.equal(store.getState().current?.id, expectedTrackId(songs[0]))
+  await assert.rejects(harness.invoke('player.editQueue', [{revision: failed, edit: {kind: 'addList', snapshot: 'extra', where: 'last'}}]), {code: 'conflict'})
+  assert.equal(engine.queue.entries.length, songs.length)
+})
+
+async function startIndexedHydration() {
+  const rows = makeRows('s', 210)
+  const gate = Promise.withResolvers()
+  const seen = Promise.withResolvers()
+  const harness = createHarness({
+    rows,
+    providerOptions: {
+      indexed: true,
+      pageSize: 5,
+      hooks: {
+        onBrowse: async input => {
+          if (input.orderOffset === undefined) return
+          seen.resolve()
+          await gate.promise
+        }
+      }
+    }
+  })
+  await warmDirectory(harness)
+  await playFromHarness(harness, rows[0])
+  await seen.promise
+  return {harness, rows, gate}
+}
+
+test('remove during indexed incremental hydration keeps the deleted row removed', async () => {
+  const {harness, rows, gate} = await startIndexedHydration()
+  assert.deepEqual(queueIds(harness, 5), ['s-1', 's-2', 's-3', 's-4', 's-5'])
+  const target = harness.engine.queue.entries[1]
+  assert.equal(target.sourceEntryId, 's-2')
+  harness.engine.change({kind: 'remove', ids: [target.queueEntryId]})
+  gate.resolve()
+  await until(() => harness.played.length > 0, 'hydration after remove', 2000)
+  const ids = harness.engine.queue.entries.map(row => row.sourceEntryId)
+  assert.equal(ids.includes('s-2'), false)
+  assert.equal(ids.length, rows.length - 1)
+  assert.deepEqual(ids.slice(0, 5), ['s-1', 's-3', 's-4', 's-5', 's-6'])
+  assertClean(harness)
+})
+
+test('reverse during indexed incremental hydration preserves reversed order', async () => {
+  const {harness, rows, gate} = await startIndexedHydration()
+  harness.engine.change({kind: 'reverse'})
+  gate.resolve()
+  await until(() => harness.played.length > 0, 'hydration after reverse', 2000)
+  const ids = harness.engine.queue.entries.map(row => row.sourceEntryId)
+  assert.equal(ids.length, rows.length)
+  assert.ok(ids.indexOf('s-5') < ids.indexOf('s-1'))
+  assert.deepEqual(ids.slice(0, 3), ['s-210', 's-209', 's-208'])
+  assert.deepEqual(ids.slice(-3), ['s-3', 's-2', 's-1'])
+  assertClean(harness)
+})
+
+test('play-next during indexed incremental hydration keeps the manual track after current', async () => {
+  const {harness, gate} = await startIndexedHydration()
+  harness.engine.append([manualTrack], 'next')
+  assert.equal(queueIds(harness, 2)[1], manualTrack.id)
+  gate.resolve()
+  await until(() => harness.played.length > 0, 'hydration after play-next', 2000)
+  const ids = harness.engine.queue.entries.map(row => row.sourceEntryId)
+  assert.equal(ids[0], 's-1')
+  assert.equal(ids[1], manualTrack.id)
+  assert.equal(ids[2], 's-2')
+  assert.equal(ids.length, 211)
+  assertClean(harness)
+})
+
+async function runChainedAddList() {
+  const songs = makeRows('song', 4)
+  const extra = makeRows('extra', 3, 100)
+  const other = makeRows('more', 2, 200)
+  const harness = createHarness({directories: {songs, extra, other}})
+  await warmDirectory(harness, 'songs')
+  await playFromHarness(harness, songs[0], 'songs')
+  await until(() => harness.played.length === 1, 'initial chained songs playback')
+  const current = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  const add = (revision, snapshot) => harness.invoke('player.editQueue', [{revision, edit: {kind: 'addList', snapshot, where: 'last'}}])
+  const a = await add(current.revision, 'extra')
+  const b = await add(a, 'other')
+  await until(() => harness.engine.queue.entries.length === songs.length + extra.length + other.length, 'chained addList edits', 2000)
+  await tick()
+  const settled = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  return {harness, a, b, current, settled, songs, extra, other}
+}
+
+async function runPostSettleAddList() {
+  const songs = makeRows('song', 4)
+  const extra = makeRows('extra', 3, 100)
+  const other = makeRows('more', 2, 200)
+  const harness = createHarness({directories: {songs, extra, other}})
+  await warmDirectory(harness, 'songs')
+  await playFromHarness(harness, songs[0], 'songs')
+  await until(() => harness.played.length === 1, 'initial post-settle songs playback')
+  const current = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  const add = (revision, snapshot) => harness.invoke('player.editQueue', [{revision, edit: {kind: 'addList', snapshot, where: 'last'}}])
+  const first = await add(current.revision, 'extra')
+  await until(() => harness.engine.queue.entries.length === songs.length + extra.length, 'first post-settle addList', 2000)
+  await tick()
+  const now = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  const second = await add(first, 'other')
+  await until(() => harness.engine.queue.entries.length === songs.length + extra.length + other.length, 'follow-up post-settle addList', 2000)
+  await tick()
+  const settled = validateProtocolPayload('QueueEntries', await harness.invoke('player.getQueueEntries', []))
+  return {harness, first, now, second, settled, songs, extra, other}
+}
+
+test('addList revision is usable for follow-up edits before and after the queue settles', async () => {
+  const chained = await runChainedAddList()
+  assert.notEqual(chained.a, chained.current.revision)
+  assert.notEqual(chained.b, chained.a)
+  assert.equal(chained.b, chained.settled.revision)
+  assert.deepEqual(
+    chained.harness.engine.queue.entries.map(row => row.sourceEntryId),
+    [...chained.songs, ...chained.extra, ...chained.other].map(row => row.sourceEntryId)
+  )
+  const settled = await runPostSettleAddList()
+  assert.equal(settled.first, settled.now.revision)
+  assert.notEqual(settled.second, settled.first)
+  assert.equal(settled.second, settled.settled.revision)
+  assert.deepEqual(
+    settled.harness.engine.queue.entries.map(row => row.sourceEntryId),
+    [...settled.songs, ...settled.extra, ...settled.other].map(row => row.sourceEntryId)
+  )
+  assertClean(chained.harness)
+  assertClean(settled.harness)
+})
+
+function journalTransport(state) {
+  return async (command, args) => {
+    if (command === 'playback_queue_read') return {session: 'A'}
+    if (command === 'playback_queue_commit') {
+      state.doc = args.change.document ?? state.doc
+      state.docs.push(state.doc)
+      return 'stamp'
+    }
+    if (command === 'playback_queue_resolve') {
+      const row = state.doc.entries.find(item => item.queueEntryId === args.target.entryId)
+      const revision = state.doc.sources[row.sourceId].listRevision
+      state.resolutions.push({revision, hasContent: Boolean(row.content), count: state.doc.entries.length})
+      if (!row.content && revision !== 'r1') throw Object.assign(new Error('listRevision mismatch'), {code: 'stale_context'})
+      return {track: manualTrack}
+    }
+    return undefined
+  }
+}
+
+async function runJournalRecovery(op) {
+  globalThis.isTauri = true
+  const state = {doc: undefined, docs: [], resolutions: []}
+  globalThis.transport = journalTransport(state)
+  const rows = makeRows('s', 6)
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  let browseCalls = 0
+  const harness = createRealHarness({
+    journal: true,
+    rows,
+    providerOptions: {
+      hooks: {
+        onBrowse: async () => {
+          browseCalls++
+          started.resolve()
+          await gate.promise
+          if (browseCalls === 1 && op === 'timeout') throw Object.assign(new Error('slow'), {code: 'timeout'})
+        }
+      }
+    }
+  })
+  await tick()
+  const position = await playFromHarness(harness, rows[0])
+  await started.promise
+  if (op === 'regrant') {
+    harness.registry.reconcile([])
+    harness.session.stop()
+  }
+  gate.resolve()
+  await until(() => harness.store.getState().status === 'error', 'initial journal failure', 1500)
+  if (op === 'regrant') harness.registry.reconcile([harness.extension])
+  const ok = await harness.engine.select(position.current)
+  return {harness, ok, browseCalls, state, position, rows}
+}
+
+function assertJournalRecovery(run) {
+  assert.equal(run.ok, true)
+  assert.equal(run.harness.engine.queue.entries.length, 6)
+  assert.equal(run.browseCalls, 2)
+  assert.equal(run.state.resolutions.length > 0, true)
+  assert.equal(run.state.resolutions[0].revision, 'r1')
+  assert.equal(run.state.resolutions[0].hasContent, true)
+  assert.equal(run.state.resolutions[0].count, 6)
+  const hydrated = run.state.docs.find(doc => doc?.entries?.length === 6)
+  assert.ok(hydrated)
+  assert.equal(hydrated.sources[hydrated.entries[0].sourceId].listRevision, 'r1')
+  assert.equal(run.harness.store.getState().current?.id, manualTrack.id)
+  assert.equal(run.harness.store.getState().status, 'playing')
+  assertClean(run.harness)
+}
+
+test('native journal timeout recovers on re-select through pending hydration adapter', async () => {
+  const run = await runJournalRecovery('timeout')
+  assertJournalRecovery(run)
+})
+
+test('native journal regrant recovers on re-select through pending hydration adapter', async () => {
+  const run = await runJournalRecovery('regrant')
+  assertJournalRecovery(run)
 })

@@ -299,7 +299,10 @@ async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension
     use bilimusic_lib::plugin_runtime::{HostCallback, PluginCall, PluginFailure, PluginRuntime};
     use std::{
         path::Path,
-        sync::{Arc, Mutex, OnceLock},
+        sync::{
+            Arc, Mutex, OnceLock,
+            atomic::{AtomicUsize, Ordering},
+        },
         time::Duration,
     };
 
@@ -335,29 +338,24 @@ async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension
         }
     "#;
 
-    #[derive(Default)]
-    struct PlayState {
-        admitted: Option<Value>,
-        admitted_count: usize,
-        received: usize,
-    }
-
-    let state = Arc::new(Mutex::new(PlayState::default()));
+    let play_calls = Arc::new(AtomicUsize::new(0));
     let runtime_slot: Arc<OnceLock<Arc<PluginRuntime>>> = Arc::new(OnceLock::new());
-    let (play_seen_tx, _play_seen_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (command_done_tx, command_done_rx) = tokio::sync::oneshot::channel::<()>();
+    let command_done_rx = Arc::new(Mutex::new(Some(command_done_rx)));
     let (post_done_tx, mut post_done_rx) = tokio::sync::mpsc::unbounded_channel::<(
         Result<Value, PluginFailure>,
         Result<Value, PluginFailure>,
     )>();
     let host: HostCallback = {
-        let state = Arc::clone(&state);
+        let play_calls = Arc::clone(&play_calls);
         let runtime_slot = Arc::clone(&runtime_slot);
+        let command_done_rx = Arc::clone(&command_done_rx);
         let post_done_tx = post_done_tx.clone();
         Arc::new(move |call: PluginCall| {
-            let state = Arc::clone(&state);
+            let play_calls = Arc::clone(&play_calls);
             let runtime_slot = Arc::clone(&runtime_slot);
+            let command_done_rx = Arc::clone(&command_done_rx);
             let post_done_tx = post_done_tx.clone();
-            let play_seen_tx = play_seen_tx.clone();
             Box::pin(async move {
                 match call.method.as_str() {
                     "player.playList" => {
@@ -374,56 +372,51 @@ async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension
                                 "unexpected playList request",
                             ));
                         }
-                        let (result, spawn_post) = {
-                            let mut state = state.lock().expect("play state");
-                            state.received += 1;
-                            if let Some(existing) = &state.admitted {
-                                (existing.clone(), false)
-                            } else {
-                                state.admitted_count += 1;
-                                let admitted = json!({
-                                    "queueId": "q-self",
-                                    "revision": "q-self/1",
-                                    "current": "entry-37"
-                                });
-                                state.admitted = Some(admitted.clone());
-                                (admitted, true)
-                            }
-                        };
-                        let _ = play_seen_tx.send(());
-                        if spawn_post {
-                            tokio::spawn(async move {
-                                tokio::time::sleep(Duration::from_millis(10)).await;
-                                let Some(runtime) = runtime_slot.get().cloned() else {
-                                    let missing = || {
-                                        PluginFailure::new("internal", "plugin runtime unavailable")
+                        let received = play_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                        if received == 1 {
+                            let receiver =
+                                command_done_rx.lock().expect("completion receiver").take();
+                            if let Some(receiver) = receiver {
+                                tokio::spawn(async move {
+                                    let _ = receiver.await;
+                                    let Some(runtime) = runtime_slot.get().cloned() else {
+                                        let missing = || {
+                                            PluginFailure::new(
+                                                "internal",
+                                                "plugin runtime unavailable",
+                                            )
+                                        };
+                                        let _ = post_done_tx.send((Err(missing()), Err(missing())));
+                                        return;
                                     };
-                                    let _ = post_done_tx.send((Err(missing()), Err(missing())));
-                                    return;
-                                };
-                                let browse = runtime.invoke(
-                                    "extension",
-                                    json!({
-                                        "contract": "bilimusic.content.browse",
-                                        "version": 1,
-                                        "method": "browse",
-                                        "input": {"directory": "rank"}
-                                    }),
-                                );
-                                let resolve = runtime.invoke(
-                                    "extension",
-                                    json!({
-                                        "contract": "bilimusic.content.resolve",
-                                        "version": 1,
-                                        "method": "resolve",
-                                        "input": {"sourceEntryId": "entry-37"}
-                                    }),
-                                );
-                                let (browse, resolve) = tokio::join!(browse, resolve);
-                                let _ = post_done_tx.send((browse, resolve));
-                            });
+                                    let browse = runtime.invoke(
+                                        "extension",
+                                        json!({
+                                            "contract": "bilimusic.content.browse",
+                                            "version": 1,
+                                            "method": "browse",
+                                            "input": {"directory": "rank"}
+                                        }),
+                                    );
+                                    let resolve = runtime.invoke(
+                                        "extension",
+                                        json!({
+                                            "contract": "bilimusic.content.resolve",
+                                            "version": 1,
+                                            "method": "resolve",
+                                            "input": {"sourceEntryId": "entry-37"}
+                                        }),
+                                    );
+                                    let (browse, resolve) = tokio::join!(browse, resolve);
+                                    let _ = post_done_tx.send((browse, resolve));
+                                });
+                            }
                         }
-                        Ok(result)
+                        Ok(json!({
+                            "queueId": "q-self",
+                            "revision": "q-self/1",
+                            "current": "entry-37"
+                        }))
                     }
                     "$register" | "$unregister" | "$subscribe" | "$unsubscribe" => Ok(Value::Null),
                     _ => Err(PluginFailure::new("unsupported", "unexpected host call")),
@@ -460,6 +453,9 @@ async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension
     assert_eq!(command["first"]["current"], json!("entry-37"));
     assert_eq!(command["second"]["revision"], json!("q-self/1"));
     assert_eq!(command["second"]["current"], json!("entry-37"));
+    command_done_tx
+        .send(())
+        .expect("command completion receiver must be alive");
 
     let (browse, resolve) = tokio::time::timeout(Duration::from_secs(2), post_done_rx.recv())
         .await
@@ -483,11 +479,7 @@ async fn real_desktop_worker_self_play_list_completes_before_reentrant_extension
     .expect("counts command must not self-deadlock")
     .expect("counts command failed");
     assert_eq!(counts, json!({"browseCalls": 1, "resolveCalls": 1}));
-    {
-        let state = state.lock().expect("play state");
-        assert_eq!(state.received, 2);
-        assert_eq!(state.admitted_count, 1);
-    }
+    assert_eq!(play_calls.load(Ordering::SeqCst), 2);
     assert!(runtime.is_running());
 
     runtime.stop();
