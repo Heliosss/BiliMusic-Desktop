@@ -8,7 +8,7 @@ import {getMediaOptions} from '../services/mediaSources'
 import {isAndroid} from '../services/platform'
 import {androidDownloadDestination, androidDownloadDestinationKey} from '../services/androidDownloads'
 import {AndroidDownloadDestinationField} from '../features/downloads/AndroidDownloadDestination'
-import {useDownloadRequest} from '../features/downloads/downloadRequest'
+import {clearDownloadRequest, useDownloadRequest} from '../features/downloads/downloadRequest'
 import {batchDownloadChoices, downloadOptionsStorageKey, rememberedDownloadOptions} from '../features/downloads/downloadOptions'
 import {startDownloadBatch, useDownloadBatch} from '../features/downloads/downloadBatch'
 import {LargeDialog} from './LargeDialog'
@@ -43,7 +43,7 @@ function LargeDownloadDialog({request}: {readonly request: NonNullable<ReturnTyp
   const missing = options.audioId !== 0 && !choices.some(c => c.id === options.audioId)
   const lossless = !single || !!choices.some(c => c.id === 30251)
   const close = () => {
-    if (!starting) useDownloadRequest.setState({request: null})
+    if (!starting) clearDownloadRequest()
   }
   const submit = async () => {
     setStarting(true)
@@ -52,7 +52,7 @@ function LargeDownloadDialog({request}: {readonly request: NonNullable<ReturnTyp
       if (await startDownloadBatch(request.tracks, client, {...options, directory: request.directory, skipExisting: true})) {
         if (epoch !== accountEpoch()) return
         localStorage.setItem(downloadOptionsStorageKey, JSON.stringify(options))
-        useDownloadRequest.setState({request: null})
+        clearDownloadRequest()
       }
     } catch (cause) {
       setError(commandErrorMessage(cause))

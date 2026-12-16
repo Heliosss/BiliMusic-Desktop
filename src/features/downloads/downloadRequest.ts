@@ -7,4 +7,7 @@ export function chooseDownload(tracks: Track[], directory?: string, retryDirecto
   const items = [...new Map(tracks.filter(track => track.source.provider === 'bilibili').map(track => [track.id, track])).values()]
   if (items.length) useDownloadRequest.setState({request: {tracks: items, directory, retryDirectories}})
 }
-window.addEventListener('bilimusic-account-changing', () => useDownloadRequest.setState({request: null}))
+export function clearDownloadRequest() {
+  useDownloadRequest.setState({request: null})
+}
+window.addEventListener('bilimusic-account-changing', () => clearDownloadRequest())
