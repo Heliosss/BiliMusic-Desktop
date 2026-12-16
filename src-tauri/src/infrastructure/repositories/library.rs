@@ -168,8 +168,7 @@ impl LibraryRepository {
             "INSERT INTO play_history (track_id,played_at) VALUES (?1,strftime('%Y-%m-%d %H:%M:%f','now'))",
             params![track.id],
         )?;
-        let candidates = super::track_cleanup::trim_recent(&tx)?;
-        super::track_cleanup::collect_unreferenced(&tx, &candidates)?;
+        super::track_cleanup::evict_recent_history(&tx)?;
         tx.commit()?;
         Self::get(connection, &track.id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }

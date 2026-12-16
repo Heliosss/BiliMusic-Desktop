@@ -57,22 +57,6 @@
       "reason": "插件宿主与设置页直接写入插件状态，待迁移到插件用例接口。",
       "targetMilestone": "M5",
       "targetTask": "R16"
-    },
-    {
-      "store": "useDownloadRequest",
-      "file": "src/large-screen/DownloadDialog.tsx",
-      "expression": "useDownloadRequest.setState({request: null})",
-      "reason": "大屏下载对话框直接写入下载请求状态，待迁移到下载用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R13"
-    },
-    {
-      "store": "useDownloadRequest",
-      "file": "src/large-screen/DownloadDialog.tsx",
-      "expression": "useDownloadRequest.setState({request: null})",
-      "reason": "大屏下载对话框直接写入下载请求状态，待迁移到下载用例接口。",
-      "targetMilestone": "M4",
-      "targetTask": "R13"
     }
   ]
 }

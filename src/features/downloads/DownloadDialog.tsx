@@ -7,7 +7,7 @@ import {accountEpoch} from '../../services/accountScope'
 import {getMediaOptions} from '../../services/mediaSources'
 import {commandErrorMessage, getVideoParts} from '../../services/desktopApi'
 import {startDownloadBatch, useDownloadBatch} from './downloadBatch'
-import {useDownloadRequest} from './downloadRequest'
+import {clearDownloadRequest, useDownloadRequest} from './downloadRequest'
 import {isAndroid, isOHOS} from '../../services/platform'
 import {androidDownloadDestination, androidDownloadDestinationKey} from '../../services/androidDownloads'
 import {AndroidDownloadDestinationField} from './AndroidDownloadDestination'
@@ -44,7 +44,7 @@ function DownloadDialog({request}: {readonly request: NonNullable<ReturnType<typ
   const formatMissing = options.exportFormat === 'flac' && single && !!quality.data && !choices.some(choice => choice.id === 30251)
   const busy = starting
   const close = () => {
-    if (!starting) useDownloadRequest.setState({request: null})
+    if (!starting) clearDownloadRequest()
   }
   const submit = async () => {
     const scope = accountEpoch()
@@ -58,7 +58,7 @@ function DownloadDialog({request}: {readonly request: NonNullable<ReturnType<typ
         } catch {
           /* storage may be unavailable */
         }
-        useDownloadRequest.setState({request: null})
+        clearDownloadRequest()
       } else if (useDownloadBatch.getState().busy) setError('所选歌曲已在下载队列中')
     } catch (cause) {
       setError(commandErrorMessage(cause))

@@ -435,6 +435,95 @@ pub struct ConsumerSpec {
     pub reclaimable: bool,
 }
 
+/// How a local data domain participates in library sync.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataSyncScope {
+    /// Follows the user's per-domain sync setting (for example `config.history`).
+    OptionalSync,
+    /// Syncs through the matching library or progress domain.
+    Synced,
+    /// Never leaves this device or profile.
+    LocalOnly,
+}
+
+/// Read-only ownership metadata for one local data domain. `storage_consumer_id`
+/// reuses the consumer IDs reported by the storage overview (#199).
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataOwnershipRecord {
+    pub id: &'static str,
+    pub storage_consumer_id: &'static str,
+    pub writer: &'static str,
+    pub retention: &'static str,
+    pub sync_scope: DataSyncScope,
+    pub release_condition: &'static str,
+}
+
+/// Single source of truth for where local data lives, who writes it, how long
+/// it is retained, whether it syncs, and what may release it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const LOCAL_DATA_OWNERSHIP: &[DataOwnershipRecord] = &[
+    DataOwnershipRecord {
+        id: "play_history",
+        storage_consumer_id: "main_database",
+        writer: "LibraryRepository::record_play / sync::history_delete",
+        retention: "最多保留最近 200 首不同歌曲、共 1000 行（trim_recent）",
+        sync_scope: DataSyncScope::OptionalSync,
+        release_condition: "主动删除时记录 cutoff/tombstone 并传播；自然淘汰仅在本机回收，不产生同步删除",
+    },
+    DataOwnershipRecord {
+        id: "personalization",
+        storage_consumer_id: "main_database",
+        writer: "library / lyrics / chapters repositories",
+        retention: "只要仍被收藏、歌单、历史、下载或本地音频引用就保留",
+        sync_scope: DataSyncScope::Synced,
+        release_condition: "失去最后一处有效引用后由 collect_unreferenced 回收",
+    },
+    DataOwnershipRecord {
+        id: "downloads",
+        storage_consumer_id: "downloads",
+        writer: "DownloadRepository",
+        retention: "用户拥有的下载记录与目标文件，不自动淘汰",
+        sync_scope: DataSyncScope::LocalOnly,
+        release_condition: "仅在用户主动移除下载时释放；清理缓存或历史淘汰不会删除用户文件",
+    },
+    DataOwnershipRecord {
+        id: "playback_cache",
+        storage_consumer_id: "playback_cache",
+        writer: "PlaybackCache::write",
+        retention: "LRU 大小有界，可回收（reclaimable）",
+        sync_scope: DataSyncScope::LocalOnly,
+        release_condition: "按 LRU 淘汰或用户清理播放缓存释放，与历史删除和下载解耦",
+    },
+    DataOwnershipRecord {
+        id: "covers",
+        storage_consumer_id: "plugin_artwork",
+        writer: "plugin artwork cache / source_titles（source_title_cache 位于 main_database）",
+        retention: "插件封面按字节与 TTL 有界缓存，来源标题按需缓存（reclaimable）",
+        sync_scope: DataSyncScope::LocalOnly,
+        release_condition: "LRU/过期回收或清理缓存释放，不修改用户覆盖信息",
+    },
+    DataOwnershipRecord {
+        id: "plugin_blobs",
+        storage_consumer_id: "plugin_blobs",
+        writer: "plugin Blob store",
+        retention: "按插件配额管理，仅缓存可回收",
+        sync_scope: DataSyncScope::LocalOnly,
+        release_condition: "卸载插件、显式删除或配额内缓存淘汰时释放",
+    },
+    DataOwnershipRecord {
+        id: "settings",
+        storage_consumer_id: "main_database",
+        writer: "settings / sync_info / 窗口本地偏好",
+        retention: "按设备或资料持久保存",
+        sync_scope: DataSyncScope::LocalOnly,
+        release_condition: "用户重置设置或移除资料时释放",
+    },
+];
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(all(test, desktop), derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -858,6 +947,83 @@ mod tests {
         assert!(files.contains(&directory.0.join("profile-42.sqlite3")));
         assert!(files.contains(&directory.0.join("profile-42.sqlite3-shm")));
         assert!(!files.contains(&directory.0.join("recommendations.sqlite3")));
+    }
+
+    #[test]
+    fn local_data_ownership_covers_required_domains_and_local_only_boundaries() {
+        let ids: Vec<_> = LOCAL_DATA_OWNERSHIP
+            .iter()
+            .map(|record| record.id)
+            .collect();
+        for required in [
+            "play_history",
+            "personalization",
+            "downloads",
+            "playback_cache",
+            "covers",
+            "plugin_blobs",
+            "settings",
+        ] {
+            assert!(
+                ids.contains(&required),
+                "missing local data ownership domain: {required}"
+            );
+        }
+        assert_eq!(LOCAL_DATA_OWNERSHIP.len(), 7);
+
+        for local_only in [
+            "downloads",
+            "playback_cache",
+            "covers",
+            "plugin_blobs",
+            "settings",
+        ] {
+            let record = LOCAL_DATA_OWNERSHIP
+                .iter()
+                .find(|record| record.id == local_only)
+                .unwrap();
+            assert_eq!(
+                record.sync_scope,
+                DataSyncScope::LocalOnly,
+                "{local_only} must stay LocalOnly"
+            );
+        }
+        let history = LOCAL_DATA_OWNERSHIP
+            .iter()
+            .find(|record| record.id == "play_history")
+            .unwrap();
+        assert_eq!(history.sync_scope, DataSyncScope::OptionalSync);
+        let personalization = LOCAL_DATA_OWNERSHIP
+            .iter()
+            .find(|record| record.id == "personalization")
+            .unwrap();
+        assert_eq!(personalization.sync_scope, DataSyncScope::Synced);
+
+        let consumers = [
+            "playback_cache",
+            "plugin_artwork",
+            "hot_search",
+            "sync_cache",
+            "updates",
+            "music_lexicon",
+            "diagnostics",
+            "plugin_data",
+            "plugin_blobs",
+            "main_database",
+            "recommendations",
+            "downloads",
+        ];
+        for record in LOCAL_DATA_OWNERSHIP {
+            assert!(
+                consumers.contains(&record.storage_consumer_id),
+                "{} references unknown storage consumer {}",
+                record.id,
+                record.storage_consumer_id
+            );
+            assert!(!record.writer.is_empty());
+            assert!(!record.retention.is_empty());
+            assert!(!record.release_condition.is_empty());
+        }
     }
 
     #[cfg(windows)]
