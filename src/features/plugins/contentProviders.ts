@@ -78,15 +78,16 @@ function makeSource(extension: InstalledExtension, provider: ProviderDeclaration
   }
   function open(query: DirectoryQuery) {
     check()
-    const directory = new ContentDirectory(source, query, {pool})
-    const cached = directories.get(directory.key)
-    if (cached) directories.delete(directory.key)
-    directories.set(directory.key, cached ?? directory)
+    const {key: cacheKey} = ContentDirectory.identify(source, query)
+    const cached = directories.get(cacheKey)
+    const directory = cached ?? new ContentDirectory(source, query, {pool})
+    if (cached) directories.delete(cacheKey)
+    directories.set(cacheKey, directory)
     if (directories.size > 24) {
       const oldest = directories.keys().next().value
       if (oldest !== undefined) directories.delete(oldest)
     }
-    return cached ?? directory
+    return directory
   }
   function close() {
     controller.abort()

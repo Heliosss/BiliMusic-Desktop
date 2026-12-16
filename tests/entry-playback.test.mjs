@@ -219,3 +219,45 @@ test('an indexed custom page can start beyond the visible page without reading i
   await assert.rejects(invoke('playList', [{snapshot: 'rank', sourceEntryId: 'not-an-occurrence'}]), {code: 'stale_context'})
   assert.equal(engine.queue.queueId, active.queueId)
 })
+
+test('a continuous queue catches up with pages loaded by the view without skipping or fetching them twice', async () => {
+  const cursors = []
+  const {play, engine, registry, errors, played} = setup({continuous: true, intercept: input => cursors.push(input.cursor)})
+  await play(1)
+  await setImmediate()
+  const directory = registry.forPlugin('test.music').open({directory: 'rank'})
+  await directory.more(directory.current)
+  await directory.more(directory.current)
+  await engine.advance(1, true)
+  assert.deepEqual(errors, [])
+  assert.equal(played.length, 2)
+  assert.deepEqual(
+    engine.queue.entries.map(row => row.sourceEntryId),
+    ids.slice(0, 6)
+  )
+  assert.equal(engine.queue.current, engine.queue.entries[2].queueEntryId)
+  assert.deepEqual(cursors, [undefined, '2', '4'])
+  assert.equal(Object.values(engine.queue.sources)[0].orderDigest, await orderDigest(ids.slice(0, 6)))
+  await engine.select(engine.queue.entries[5].queueEntryId)
+  await engine.advance(1, true)
+  assert.deepEqual(cursors, [undefined, '2', '4', '6'])
+  assert.deepEqual(
+    engine.queue.entries.map(row => row.sourceEntryId),
+    ids.slice(0, 8)
+  )
+})
+
+test('scrolling an indexed view preserves queue detail reads and resolution on the frozen order', async () => {
+  const {play, engine, registry, requests, errors} = setup()
+  await play(0)
+  await setImmediate()
+  const directory = registry.forPlugin('test.music').open({directory: 'rank'})
+  await directory.more(directory.current)
+  const target = engine.queue.entries[201]
+  await engine.details([target])
+  assert.equal(engine.queue.entries[201].content.sourceEntryId, ids[201])
+  await engine.select(target.queueEntryId)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(requests, [ids[0], ids[201]])
+  assert.equal(engine.queue.entries[201].status, 'ready')
+})

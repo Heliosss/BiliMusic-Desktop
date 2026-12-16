@@ -29,6 +29,12 @@ function checkOwner(owner: Owner, signal: AbortSignal) {
   if (owner.signal.aborted) stale('内容来源已失效')
 }
 
+function latestPage(directory: ContentDirectory, snapshot: Snapshot): Snapshot {
+  const latest = directory.current
+  if (!latest || latest.pageSeries !== snapshot.pageSeries) stale('列表已更新')
+  return latest
+}
+
 async function fixed(directory: ContentDirectory, shown: Snapshot, id: string, signal: AbortSignal): Promise<FixedOrder> {
   checkConsumer(signal)
   if (!shown.continuous) return directory.freeze(shown, id, signal)
@@ -44,7 +50,7 @@ export async function prepareSource(owner: Owner, directory: ContentDirectory, s
   const order = await fixed(directory, shown, selected, signal)
   let current = order.snapshot
   checkOwner(owner, signal)
-  if (directory.current !== current) stale('列表已更新')
+  latestPage(directory, current)
   const id = nextId()
   const indices = new Map(order.ids.map((key, i) => [key, i]))
   const loaded = new Map(current.items)
@@ -54,7 +60,7 @@ export async function prepareSource(owner: Owner, directory: ContentDirectory, s
     if (!indices.has(selected)) stale('列表已更新')
     const [item] = await directory.entries(order, [selected], signal)
     checkOwner(owner, signal)
-    if (directory.current !== current) stale('列表已更新')
+    latestPage(directory, current)
     loaded.set(selected, item)
   }
   const choices = new Map(order.ids.map(key => [key, owner.bindings.get(current, key)]))
@@ -78,7 +84,7 @@ export async function prepareSource(owner: Owner, directory: ContentDirectory, s
         if (missing.some(key => !indices.has(key))) stale('条目不在所选列表')
         const fetched = await directory.entries(order, missing, cancel)
         checkOwner(owner, cancel)
-        if (directory.current !== current) stale('列表已更新')
+        latestPage(directory, current)
         for (const item of fetched) loaded.set(item.sourceEntryId, item)
       }
       return ids.map(key => loaded.get(key) ?? stale('列表已更新'))
@@ -91,18 +97,18 @@ export async function prepareSource(owner: Owner, directory: ContentDirectory, s
       if (target.kind !== 'resolve') {
         const track = await materialize(target, cancel)
         if (cancel.aborted || owner.signal.aborted) return
-        if (directory.current !== current) stale('列表已更新')
+        latestPage(directory, current)
         return track
       }
       const result = await directory.resolve(current, target.resolver, entry, 'play', cancel)
       if (cancel.aborted || owner.signal.aborted) return
-      if (directory.current !== current) stale('列表已更新')
+      latestPage(directory, current)
       if (result.kind === 'unavailable') return
       const choice = result.kind === 'candidates' ? result.items[0] : result
       if (!choice) return
       const track = await materialize(choice, cancel)
       if (cancel.aborted || owner.signal.aborted) return
-      if (directory.current !== current) stale('列表已更新')
+      latestPage(directory, current)
       return track
     },
     more: current.continuous
@@ -110,15 +116,16 @@ export async function prepareSource(owner: Owner, directory: ContentDirectory, s
           checkOwner(owner, cancel)
           if (!current.next) return []
           const previous = current
-          if (directory.current !== previous) stale('列表已更新')
-          const next = await directory.more(previous, {signal: cancel})
+          // The view can already have loaded one or more pages ahead of the queue.
+          const visible = latestPage(directory, previous)
+          const next = visible === previous ? await directory.more(previous, {signal: cancel}) : visible
           checkOwner(owner, cancel)
-          if (!next || next.revision !== previous.revision || !next.continuous || previous.ids.some((key, index) => next.ids[index] !== key)) stale('连续列表已更新')
+          if (next.pageSeries !== previous.pageSeries || next.revision !== previous.revision || !next.continuous || previous.ids.some((key, index) => next.ids[index] !== key)) stale('连续列表已更新')
           const added = next.ids.slice(previous.ids.length)
           if (added.some(key => !next.items.has(key))) stale('连续列表已更新')
           const digest = await orderDigest(next.ids)
           checkOwner(owner, cancel)
-          if (directory.current !== next) stale('列表已更新')
+          latestPage(directory, previous)
           if (current !== previous || current === next) return []
           current = next
           adapter.origin = {...adapter.origin, orderDigest: digest}

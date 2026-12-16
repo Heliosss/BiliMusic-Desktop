@@ -27,6 +27,8 @@ export type Snapshot = {
   readonly owner: string
   readonly query: string
   readonly auth: SnapshotAuth
+  // Only appending a page preserves this identity. A refresh can reuse the same listRevision.
+  readonly pageSeries: symbol
   readonly revision: string
   readonly ids: readonly string[]
   readonly items: ReadonlyMap<string, ContentEntry>
@@ -91,7 +93,8 @@ function appendPage(owner: string, query: string, auth: SnapshotAuth, page: Brow
   const order = previous?.order ?? page.order
   if (order && (!page.reread || total === undefined || continuous || order.offset !== 0)) invalid('顺序清单需要可重读的固定目录')
   const frozenAuth = previous?.auth ?? Object.freeze({...auth})
-  return Object.freeze({owner, query, auth: frozenAuth, revision: page.listRevision, items, ids: Object.freeze([...items.keys()]), next: page.next, total, reread: page.reread, continuous, order})
+  const pageSeries = previous?.pageSeries ?? Symbol('pageSeries')
+  return Object.freeze({owner, query, auth: frozenAuth, pageSeries, revision: page.listRevision, items, ids: Object.freeze([...items.keys()]), next: page.next, total, reread: page.reread, continuous, order})
 }
 function checkChunk(part: BrowseResult, offset: number, first: Snapshot) {
   const chunk = part.order
@@ -116,7 +119,6 @@ export class ContentDirectory {
   private readonly lifecycle = new AbortController()
   private readonly directoryTag: string
   private readonly pageTag: string
-  private readonly detachSource?: () => void
   private readonly boundAuthScope: PluginCallScope
   private boundAccountSession?: string
   private boundAuthVersion?: string
@@ -128,13 +130,18 @@ export class ContentDirectory {
       this.listeners.delete(callback)
     }
   }
+  static identify(source: DirectorySource, input: DirectoryQuery) {
+    const query = queryFor(input)
+    return {query, key: JSON.stringify([source.key, query])}
+  }
   constructor(
     private readonly source: DirectorySource,
     input: DirectoryQuery,
     options?: ContentDirectoryOptions
   ) {
-    this.query = queryFor(input)
-    this.key = JSON.stringify([source.key, this.query])
+    const {query, key} = ContentDirectory.identify(source, input)
+    this.query = query
+    this.key = key
     this.pool = options?.pool ?? new InflightQueryPool()
     this.now = options?.now ?? Date.now
     this.boundAuthScope = source.authScope ?? 'foreground'
@@ -142,21 +149,8 @@ export class ContentDirectory {
     this.boundAuthVersion = source.authVersion
     this.directoryTag = `dir:${this.key}:${++nextDirectoryInstanceId}`
     this.pageTag = `${this.directoryTag}:page`
-    if (source.signal) {
-      const onAbort = () => {
-        this.activeRefresh?.controller.abort()
-        let error: unknown = new PluginError('stale_context', '内容来源已失效')
-        try {
-          this.source.check()
-        } catch (thrown) {
-          error = thrown
-        }
-        this.pool.invalidateTag(this.directoryTag, () => error)
-      }
-      source.signal.addEventListener('abort', onAbort, {once: true})
-      this.detachSource = () => source.signal?.removeEventListener('abort', onAbort)
-      if (source.signal.aborted) onAbort()
-    }
+    // Only active pool reads and refreshes subscribe to the source. Evicted
+    // directories can then be collected as soon as the last queue drops them.
   }
   get current() {
     this.assertOpen()
@@ -167,7 +161,7 @@ export class ContentDirectory {
   }
   private assertOpen() {
     this.source.check()
-    if (this.closed) stale()
+    if (this.closed || this.source.signal?.aborted) stale()
   }
   private epochTag(epoch: number) {
     return `${this.directoryTag}:epoch:${epoch}`
@@ -239,7 +233,6 @@ export class ContentDirectory {
     this.refreshEpoch++
     this.activeRefresh?.controller.abort()
     this.activeRefresh = undefined
-    this.detachSource?.()
     this.lifecycle.abort()
     this.pool.invalidateTag(this.pageTag, () => new PluginError('stale_context', '目录已关闭'))
     this.state = undefined
@@ -400,7 +393,6 @@ export class ContentDirectory {
       try {
         const page = await this.fetchPage(undefined, task.signal, refreshContext)
         this.assertOpen()
-        if (this.closed) stale()
         if (this.refreshEpoch !== myEpoch || task.signal.aborted) throw abortedError()
         if (isCallContextExpired(refreshContext, this.now())) throw new PluginError('timeout', '目录读取已超时')
         const cursors = new Set<string>()
@@ -558,7 +550,7 @@ export class ContentDirectory {
       checkSignal(context.signal)
       this.assertOpen()
       if (isCallContextExpired(context, this.now())) throw new PluginError('timeout', '请求已超时')
-      if (current !== this.state || (snapshot.order && digest !== snapshot.order.digest)) stale()
+      if (!this.snapshotIds.has(current) || current.pageSeries !== this.state?.pageSeries || (snapshot.order && digest !== snapshot.order.digest)) stale()
       const index = ids.indexOf(selected)
       if (index < 0) stale()
       return {snapshot: current, ids: Object.freeze(ids), digest, index}

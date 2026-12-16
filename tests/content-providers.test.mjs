@@ -1,3 +1,4 @@
+import {getEventListeners} from 'node:events'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -730,7 +731,9 @@ test('account clearing aborts in-flight shared reads immediately and isolates ol
 test('concurrent continuous tail reads advance the adapter once and stale refreshes never commit', async () => {
   const ownerController = new AbortController()
   const owner = {plugin: 'demo.music', digest: 'a'.repeat(64), signal: ownerController.signal, bindings: {get: () => undefined}}
+  const pageSeries = Symbol('original')
   const snapshot = (ordered, next) => ({
+    pageSeries,
     owner: 'source',
     query: 'query',
     revision: 'v1',
@@ -771,7 +774,7 @@ test('concurrent continuous tail reads advance the adapter once and stale refres
   // waiting; the old tail must not mutate the adapter or append to the new page.
   const staleGate = deferred()
   const olderNext = snapshot([ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]], '6')
-  const refreshed = snapshot([ids[0], ids[1], ids[4], ids[5]], '6')
+  const refreshed = {...snapshot([ids[0], ids[1], ids[4], ids[5]], '6'), pageSeries: Symbol('refreshed')}
   directory.more = async () => {
     await staleGate.promise
     return olderNext
@@ -995,4 +998,45 @@ test('registry dispatch through the host invoker cancels the backend after the l
   assert.equal(cancels.length, 1)
   assert.deepEqual(cancels[0].args, {requestId: dispatch.args.callContext.requestId})
   assert.equal(gates.has(dispatch.args.callContext.requestId), true)
+})
+
+test('cache hits and eviction retain no idle source listeners and an evicted queue still observes revocation', async () => {
+  const gate = deferred()
+  const {mount, host, calls} = setup(call => (call.payload.method === 'resolve' ? gate.promise : defaultResponse(call)))
+  mount(extension())
+  const source = host('demo.music')
+  const {list, first} = await openList(source)
+  const signal = new AbortController().signal
+  const {adapter} = await prepareSource(source, list, first, ids[0], signal, async () => undefined)
+  for (let i = 0; i < 100; i++) assert.equal(source.open({directory: 'music'}), list)
+  assert.equal(getEventListeners(source.signal, 'abort').length, 0)
+  for (let i = 0; i < 50; i++) source.open({directory: 'other-' + i})
+  assert.equal(source.directories.size, 24)
+  assert.equal(source.directories.has(list.key), false)
+  assert.equal(getEventListeners(source.signal, 'abort').length, 0)
+  assert.deepEqual(await adapter.details([ids[3]], signal), [rows[3]])
+  const pending = adapter.resolve(rows[0], signal)
+  const dispatch = calls.at(-1)
+  assert.equal(dispatch.payload.method, 'resolve')
+  mount()
+  await assert.rejects(pending, {code: 'stale_context'})
+  assert.equal(dispatch.context.signal.aborted, true)
+  assert.equal(getEventListeners(source.signal, 'abort').length, 0)
+  gate.resolve({kind: 'unavailable'})
+})
+
+test('refreshing an identical list still rejects a late queue read', async () => {
+  const gate = deferred()
+  const {mount, host} = setup(call => (call.payload.input.entries ? gate.promise.then(() => defaultResponse(call)) : defaultResponse(call)))
+  mount(extension())
+  const source = host('demo.music')
+  const {list, first} = await openList(source)
+  const signal = new AbortController().signal
+  const {adapter} = await prepareSource(source, list, first, ids[0], signal, async () => undefined)
+  const pending = adapter.details([ids[3]], signal)
+  const fresh = await list.refresh()
+  assert.equal(first.revision, fresh.revision)
+  assert.deepEqual(first.ids, fresh.ids)
+  gate.resolve()
+  await assert.rejects(pending, {code: 'stale_context'})
 })
