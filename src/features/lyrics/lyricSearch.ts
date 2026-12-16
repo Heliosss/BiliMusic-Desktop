@@ -175,9 +175,19 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     return true
   }
 
-  const unsubscribeProviders = options.subscribeProviderChanges?.(() => {
-    invalidateIfUnavailable(false)
-  })
+  let unsubscribeProviders: (() => void) | undefined
+
+  const detachProviders = () => {
+    unsubscribeProviders?.()
+    unsubscribeProviders = undefined
+  }
+
+  const attachProviders = () => {
+    if (!alive || unsubscribeProviders || !options.subscribeProviderChanges) return
+    unsubscribeProviders = options.subscribeProviderChanges(() => {
+      invalidateIfUnavailable(false)
+    })
+  }
 
   const resolveProvider = (selection: LyricSourceSelection, applies: () => boolean): LyricSearchProvider | undefined => {
     if (selection.kind === 'builtin') return builtInProvider
@@ -228,7 +238,6 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
 
   const canUseCandidate = (candidate: LyricCandidate): boolean => {
     if (!alive || getAccountEpoch() !== options.epoch) return false
-    if (candidate.provider === 'local') return true
     if (invalidateIfUnavailable(true)) return false
     if (!resultSelection || !sameSelection(state.selection, resultSelection)) return false
     return state.candidates.includes(candidate)
@@ -252,18 +261,25 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
 
   const dispose = () => {
     alive = false
-    unsubscribeProviders?.()
+    detachProviders()
     activeController?.abort()
     activeController = undefined
     operation++
+    resultSelection = undefined
     listeners.clear()
   }
 
   const subscribe = (listener: (state: LyricSearchState) => void) => {
     if (!alive) return () => {}
+    const first = listeners.size === 0
     listeners.add(listener)
+    if (first) {
+      attachProviders()
+      invalidateIfUnavailable(false)
+    }
     return () => {
       listeners.delete(listener)
+      if (listeners.size === 0) detachProviders()
     }
   }
 

@@ -229,6 +229,10 @@ export function subscribeLyricProviders(listener: () => void): () => void {
   }
 }
 
+export function lyricProviderListenerCount(): number {
+  return providerListeners.size
+}
+
 export function useLyricProviders(): readonly LyricProvider[] {
   const extensions = useDesktopExtensions(state => state.extensions)
   return useMemo(() => lyricProviderRegistry.sync(extensions), [extensions])

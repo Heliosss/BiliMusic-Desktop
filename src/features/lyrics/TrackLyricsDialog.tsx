@@ -119,9 +119,9 @@ export function TrackLyricsDialog({
       if (valid()) setSaving(false)
     }
   }
-  const choose = async (candidate: LyricCandidate, updateMetadata: boolean) => {
-    if (!valid() || !session.canUseCandidate(candidate)) return
-    if (!onPick) return save(() => saveTrackLyrics(track, candidate, updateMetadata, client, valid), candidate.provider === 'local' ? undefined : query)
+  const commitCandidate = async (candidate: LyricCandidate, updateMetadata: boolean, selectedQuery?: SongQuery) => {
+    if (!valid()) return
+    if (!onPick) return save(() => saveTrackLyrics(track, candidate, updateMetadata, client, valid), selectedQuery)
     session.cancel()
     try {
       onPick(candidate, updateMetadata)
@@ -130,10 +130,15 @@ export function TrackLyricsDialog({
       setError(commandErrorMessage(cause))
     }
   }
+  const choose = async (candidate: LyricCandidate, updateMetadata: boolean) => {
+    if (!valid() || !session.canUseCandidate(candidate)) return
+    return commitCandidate(candidate, updateMetadata, candidate.provider === 'local' ? undefined : query)
+  }
   const importLyrics = () => {
+    if (!valid()) return Promise.resolve()
     const text = manualText.trim()
     if (!text) return Promise.resolve()
-    return choose(
+    return commitCandidate(
       {
         provider: 'local',
         id: 0,

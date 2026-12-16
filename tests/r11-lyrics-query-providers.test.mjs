@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
-import {createElement} from 'react'
+import {createElement, StrictMode} from 'react'
 import {installDom, removeDom} from './helpers/jsdom.mjs'
 
 const {QueryClient, QueryClientProvider} = createRequire(import.meta.url)('@tanstack/react-query')
@@ -930,6 +930,7 @@ function loadUiModule() {
       contents: `
         export {TrackLyricsDialog} from './src/features/lyrics/TrackLyricsDialog'
         export {__setHostExtensions} from './src/features/plugins/host'
+        export {lyricProviderListenerCount} from './src/features/plugins/lyricProviders'
       `,
       resolveDir: process.cwd()
     },
@@ -1022,9 +1023,10 @@ async function createUiFixture(t) {
     testing,
     r11Ui: globalThis.r11Ui,
     setExtensions: extensions => ui.__setHostExtensions(extensions),
-    renderDialog(props = {}) {
+    renderDialog(props = {}, {strictMode = false} = {}) {
       const baseProps = {track: dialogTrack, stored: null, onClose: () => {}, ...props}
-      const view = testing.render(createElement(QueryClientProvider, {client}, createElement(ui.TrackLyricsDialog, baseProps)))
+      const tree = createElement(QueryClientProvider, {client}, createElement(ui.TrackLyricsDialog, baseProps))
+      const view = testing.render(strictMode ? createElement(StrictMode, null, tree) : tree)
       views.push(view)
       return view
     }
@@ -1361,13 +1363,14 @@ test('dialog account switch and unmount send extension_cancel and ignore late re
   await flush()
 })
 
-test('dialog invalidates returned plugin candidates immediately when provider disappears, revokes or re-registers on save and chapter onPick paths', async t => {
+test('dialog blocks stale plugin candidates on same-tick click after uninstall, revoke or re-register on both save and chapter onPick paths while keeping manual paste working', async t => {
   const fixture = await createUiFixture(t)
   const {act, fireEvent, waitFor} = fixture.testing
   let builtInCalls = 0
   let saveCalls = 0
   let pickCalls = 0
   let lastSavedCandidate = null
+  let lastPickedCandidate = null
   fixture.r11Ui.searchLyrics = async () => {
     builtInCalls++
     return {candidates: []}
@@ -1379,35 +1382,90 @@ test('dialog invalidates returned plugin candidates immediately when provider di
   }
   fixture.r11Ui.dispatch = async () => [pluginResultItem]
 
-  // Path 1: chapter selection (onPick) — search succeeds -> uninstall / revoke / same-key re-register
+  const invalidate = (mode, prefix) => {
+    if (mode === 'uninstall') fixture.setExtensions([])
+    else if (mode === 'revoke') fixture.setExtensions([makeExtension({digest: `${prefix}-${mode}-1`, revoked: true})])
+    else fixture.setExtensions([makeExtension({digest: `${prefix}-${mode}-2`})])
+  }
+
+  // Path 1: chapter selection (onPick) — hold old button, invalidate + click oldButton in same act
   for (const mode of ['uninstall', 'revoke', 'reregister']) {
-    fixture.setExtensions([makeExtension({digest: `digest-${mode}-1`})])
+    fixture.setExtensions([makeExtension({digest: `pick-${mode}-1`})])
     const view = fixture.renderDialog({
-      onPick: () => {
+      onPick: candidate => {
         pickCalls++
+        lastPickedCandidate = candidate
       }
     })
     fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
     fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
     await waitFor(() => assert.ok(view.queryByText('红豆')))
+    const oldButton = view.getByText('红豆').closest('button')
 
     await act(async () => {
-      if (mode === 'uninstall') fixture.setExtensions([])
-      else if (mode === 'revoke') fixture.setExtensions([makeExtension({digest: `digest-${mode}-1`, revoked: true})])
-      else fixture.setExtensions([makeExtension({digest: `digest-${mode}-2`})])
+      invalidate(mode, 'pick')
+      fireEvent.click(oldButton)
     })
 
-    // Old candidate must disappear immediately; unavailable label stays visible; never falls back to built-in.
+    assert.equal(pickCalls, 0, `stale plugin candidate must not invoke onPick after ${mode}`)
     assert.equal(view.queryByText('红豆'), null, `stale candidate remained visible after ${mode}`)
     assert.match(document.querySelector('[data-source-label]')?.textContent ?? '', /Demo Lyrics（不可用）/)
     assert.ok(view.getByRole('alert').textContent.length > 0)
-    assert.equal(pickCalls, 0)
     assert.equal(builtInCalls, 0)
     view.unmount()
   }
 
-  // Path 2: normal save path — search succeeds -> uninstall -> old candidates gone, manual paste still works!
-  fixture.setExtensions([makeExtension({digest: 'digest-save-1'})])
+  // Manual paste still works on chapter onPick path even while plugin source is unavailable
+  fixture.setExtensions([makeExtension({digest: 'pick-manual-1'})])
+  let pickClosed = 0
+  const pickView = fixture.renderDialog({
+    onPick: candidate => {
+      pickCalls++
+      lastPickedCandidate = candidate
+    },
+    onClose: () => {
+      pickClosed++
+    }
+  })
+  fireEvent.click(pickView.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
+  await act(async () => {
+    fixture.setExtensions([])
+  })
+  fireEvent.click(pickView.getByRole('button', {name: /粘贴歌词/}))
+  const pickTextarea = pickView.getByLabelText('粘贴歌词内容')
+  fireEvent.change(pickTextarea, {target: {value: '[00:02.00]章节手动粘贴'}})
+  await act(async () => {
+    fireEvent.submit(pickTextarea.closest('form'))
+  })
+  assert.equal(pickCalls, 1)
+  assert.equal(pickClosed, 1)
+  assert.equal(lastPickedCandidate.provider, 'local')
+  assert.equal(lastPickedCandidate.syncedLyrics, '[00:02.00]章节手动粘贴')
+  pickView.unmount()
+
+  // Path 2: normal save path — hold old button, invalidate + click oldButton in same act for all 3 modes
+  for (const mode of ['uninstall', 'revoke', 'reregister']) {
+    fixture.setExtensions([makeExtension({digest: `save-${mode}-1`})])
+    const view = fixture.renderDialog()
+    fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
+    fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
+    await waitFor(() => assert.ok(view.queryByText('红豆')))
+    const oldButton = view.getByText('红豆').closest('button')
+
+    await act(async () => {
+      invalidate(mode, 'save')
+      fireEvent.click(oldButton)
+    })
+
+    assert.equal(saveCalls, 0, `stale plugin candidate must not invoke saveTrackLyrics after ${mode}`)
+    assert.equal(view.queryByText('红豆'), null)
+    assert.match(document.querySelector('[data-source-label]')?.textContent ?? '', /Demo Lyrics（不可用）/)
+    assert.equal(builtInCalls, 0)
+    view.unmount()
+  }
+
+  // Manual paste/import remains available on normal save path while selected plugin is unavailable
+  fixture.setExtensions([makeExtension({digest: 'save-manual-1'})])
   let savedCount = 0
   let closedCount = 0
   const view = fixture.renderDialog({
@@ -1419,18 +1477,9 @@ test('dialog invalidates returned plugin candidates immediately when provider di
     }
   })
   fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
-  fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
-  await waitFor(() => assert.ok(view.queryByText('红豆')))
-
   await act(async () => {
     fixture.setExtensions([])
   })
-  assert.equal(view.queryByText('红豆'), null)
-  assert.match(document.querySelector('[data-source-label]')?.textContent ?? '', /Demo Lyrics（不可用）/)
-  assert.equal(saveCalls, 0)
-  assert.equal(builtInCalls, 0)
-
-  // Manual paste/import remains available while selected plugin is unavailable.
   fireEvent.click(view.getByRole('button', {name: /粘贴歌词/}))
   const textarea = view.getByLabelText('粘贴歌词内容')
   fireEvent.change(textarea, {target: {value: '[00:01.00]手动粘贴歌词'}})
@@ -1445,23 +1494,16 @@ test('dialog invalidates returned plugin candidates immediately when provider di
   view.unmount()
 })
 
-test('lyricSearch session canUseCandidate rejects stale registration results even if invoked directly', async () => {
+test('lyricSearch session canUseCandidate validates real mapped plugin candidates and keeps constructor side-effect-free', async () => {
   let available = true
   let registrationId = 'reg-1'
   const listeners = new Set()
   const notify = () => {
     for (const listener of [...listeners]) listener()
   }
-  const candidate = {
-    provider: 'lrclib',
-    id: 1,
-    trackName: '红豆',
-    artistName: '王菲',
-    albumName: '唱游',
-    duration: 256,
-    instrumental: false,
-    syncedLyrics: '[00:01.00]还没好好的感受'
-  }
+  const [pluginCandidate] = core.mapPluginLyricCandidates([pluginResultItem], 'Demo Lyrics')
+  assert.equal(pluginCandidate.provider, 'local')
+
   const session = core.createLyricSearchSession({
     epoch: 1,
     getAccountEpoch: () => 1,
@@ -1478,7 +1520,7 @@ test('lyricSearch session canUseCandidate rejects stale registration results eve
           plugin: selection.plugin,
           providerId: selection.providerId,
           registrationId,
-          search: async () => ({candidates: [candidate]})
+          search: async () => ({candidates: [pluginCandidate]})
         }
       }
     },
@@ -1487,6 +1529,9 @@ test('lyricSearch session canUseCandidate rejects stale registration results eve
       return () => listeners.delete(listener)
     }
   })
+  // Constructor must not attach global provider listeners until subscribed.
+  assert.equal(listeners.size, 0)
+
   session.selectSource({
     kind: 'plugin',
     key: 'demo.lyrics:search',
@@ -1497,16 +1542,18 @@ test('lyricSearch session canUseCandidate rejects stale registration results eve
   })
   await session.search({title: '红豆', artist: '王菲'})
   assert.equal(session.getState().candidates.length, 1)
-  assert.equal(session.canUseCandidate(candidate), true)
+  assert.equal(session.canUseCandidate(pluginCandidate), true)
+  // Unreturned local candidate must never bypass search-result ownership check.
+  assert.equal(session.canUseCandidate({...pluginCandidate}), false)
 
-  // Even BEFORE subscription fires, direct re-check rejects stale candidate on re-registration!
+  // Even without active subscription, direct re-check rejects real mapped plugin candidate after re-registration!
   registrationId = 'reg-2'
-  assert.equal(session.canUseCandidate(candidate), false)
+  assert.equal(session.canUseCandidate(pluginCandidate), false)
   assert.equal(session.getState().candidates.length, 0)
-  assert.equal(session.canUseCandidate({...candidate, provider: 'local'}), true)
 
-  // Subscription notification also immediately clears returned candidates.
-  registrationId = 'reg-2'
+  // Subscribing attaches exactly one provider listener; unsubscribing detaches it back to zero.
+  const unsubscribe = session.subscribe(() => {})
+  assert.equal(listeners.size, 1)
   session.selectSource({
     kind: 'plugin',
     key: 'demo.lyrics:search',
@@ -1520,7 +1567,32 @@ test('lyricSearch session canUseCandidate rejects stale registration results eve
   available = false
   notify()
   assert.equal(session.getState().candidates.length, 0)
-  assert.equal(session.canUseCandidate(candidate), false)
+  assert.equal(session.canUseCandidate(pluginCandidate), false)
   assert.match(session.getState().error, /已失效/)
+
+  unsubscribe()
+  assert.equal(listeners.size, 0)
   session.dispose()
+  assert.equal(listeners.size, 0)
+})
+
+test('dialog in StrictMode returns providerListeners.size to baseline across repeated mount and unmount', async t => {
+  const fixture = await createUiFixture(t)
+  const {fireEvent, waitFor} = fixture.testing
+  fixture.r11Ui.dispatch = async () => [pluginResultItem]
+  fixture.setExtensions([makeExtension()])
+  const baseline = fixture.ui.lyricProviderListenerCount()
+  assert.equal(baseline, 0)
+
+  for (let round = 0; round < 3; round++) {
+    const view = fixture.renderDialog({}, {strictMode: true})
+    assert.equal(fixture.ui.lyricProviderListenerCount(), baseline + 1, `round ${round} mounted`)
+    if (round === 1) {
+      fireEvent.click(view.getByRole('menuitemradio', {name: 'Demo Lyrics'}))
+      fireEvent.click(view.getByRole('button', {name: '搜索歌词'}))
+      await waitFor(() => assert.ok(view.queryByText('红豆')))
+    }
+    view.unmount()
+    assert.equal(fixture.ui.lyricProviderListenerCount(), baseline, `round ${round} unmounted leaked provider listener`)
+  }
 })
