@@ -1,10 +1,11 @@
 import type {Track} from '../../domain/track'
 import {accountEpoch} from '../../services/accountScope'
-import {getStoredLyrics, inDesktopShell, saveStoredLyrics, searchLyrics} from '../../services/desktopApi'
+import {getStoredLyrics, inDesktopShell, saveStoredLyrics} from '../../services/desktopApi'
 import type {LyricCandidate} from '../../domain/lyrics'
 import {usePlayerStore} from '../player/playerStore'
 import {useOfflinePlayback} from '../player/offlinePlayback'
 import {candidateLines} from '../../domain/lrc'
+import {searchBuiltInLyrics} from './lyricSearch'
 
 import {resolveSongQueries} from '../../services/songRecognition'
 
@@ -31,7 +32,7 @@ export function startAutomaticLyrics() {
       for (const query of queries) {
         if (!query.title || !valid()) return
         try {
-          const result = await searchLyrics(query.title, query.artist || undefined, false, undefined, {durationSeconds: track.durationSeconds, signal, resolvedQuery: true})
+          const result = await searchBuiltInLyrics({title: query.title, artist: query.artist || undefined, forceRefresh: false, durationSeconds: track.durationSeconds, signal, resolvedQuery: true})
           if (!valid()) return
           candidate = chooseAutomaticLyrics(track, result.candidates, query)
           if (candidate) break

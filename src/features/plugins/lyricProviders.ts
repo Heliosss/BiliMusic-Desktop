@@ -1,51 +1,254 @@
-import {invoke} from '@tauri-apps/api/core'
 import {useMemo} from 'react'
-import type {ProviderDeclaration} from '../../../packages/plugin-sdk/sdk.mjs'
-import {validateLyricsSearchResult} from '../../../packages/plugin-sdk/contract.mjs'
-import type {LyricCandidate} from '../../domain/lyrics'
-import {useDesktopExtensions} from './host'
+import type {LyricsSearchMatch, ProviderDeclaration} from '../../../packages/plugin-sdk/sdk.mjs'
+import {PluginError, validateLyricsSearchResult} from '../../../packages/plugin-sdk/contract.mjs'
+import type {LyricCandidate, LyricSearchResult} from '../../domain/lyrics'
+import {accountEpoch} from '../../services/accountScope'
+import {rankLyricCandidates} from '../../services/musicMatchRanking'
+import {canonicalKey, createCallContext, linkAbortSignals, type PluginCallContext} from './callContext'
+import {dispatchProviderExtension, useDesktopExtensions, type InstalledExtension} from './host'
+import type {ProviderDispatchFn} from './hostDispatch'
 import {providesContract} from './workspace'
+import {durationMsToSeconds, normalizeLyricSearchInput, secondsToDurationMs, type LyricProviderLookupResult, type LyricSearchProvider, type LyricSearchRequest, type LyricSourceSelection} from '../lyrics/lyricSearch'
 
 const contract = 'catalog.lyrics-search'
 const version = 1
-export type LyricProvider = ProviderDeclaration & {plugin: string; key: string}
 
-export function useLyricProviders() {
-  const extensions = useDesktopExtensions(state => state.extensions)
-  return useMemo(
-    () =>
-      extensions.flatMap(({manifest, grants}) => {
-        if (!providesContract(grants, contract)) return []
-        return (manifest.contributes?.providers ?? []).filter(item => item.contract === contract && item.version === version).map(item => ({...item, plugin: manifest.id, key: `${manifest.id}:${item.id}`}))
-      }),
-    [extensions]
-  )
+export type LyricProvider = ProviderDeclaration & {
+  plugin: string
+  key: string
+  digest?: string
+  registrationId: string
 }
 
-export async function searchPluginLyrics(provider: LyricProvider, title: string, artist: string, durationSeconds?: number): Promise<LyricCandidate[]> {
-  const result = await invoke('extension_dispatch', {
-    pluginId: provider.plugin,
-    kind: 'extension',
-    payload: {
-      id: provider.id,
-      contract,
-      version,
-      method: 'search',
-      input: {title, artist, ...(durationSeconds && {durationMs: Math.max(0, Math.round(durationSeconds * 1000))})}
-    }
+type ActiveRegistration = {
+  provider: LyricProvider
+  fingerprint: string
+  controller: AbortController
+}
+
+type PluginSelection = Extract<LyricSourceSelection, {kind: 'plugin'}>
+
+type DesiredProvider = {
+  key: string
+  extension: InstalledExtension
+  provider: ProviderDeclaration
+  fingerprint: string
+}
+
+function grantContracts(scope: unknown): unknown[] {
+  if (!scope || typeof scope !== 'object') return []
+  const contracts = (scope as {contracts?: unknown}).contracts
+  return Array.isArray(contracts) ? contracts : []
+}
+
+function contractGrants(grants: InstalledExtension['grants']) {
+  return grants.filter(grant => grant.name === 'extensions.provide' && (!grant.scope || grantContracts(grant.scope).includes(contract)))
+}
+
+function providerFingerprint(extension: InstalledExtension, provider: ProviderDeclaration) {
+  return canonicalKey({
+    plugin: extension.manifest.id,
+    id: provider.id,
+    version: provider.version,
+    title: provider.title,
+    digest: extension.digest ?? '',
+    grants: contractGrants(extension.grants)
   })
-  return validateLyricsSearchResult(result).map(item => ({
+}
+
+function desiredProviders(extensions: readonly InstalledExtension[]): DesiredProvider[] {
+  const desired = new Map<string, DesiredProvider>()
+  for (const extension of extensions) {
+    if (!providesContract(extension.grants, contract)) continue
+    const {manifest} = extension
+    for (const provider of manifest.contributes?.providers ?? []) {
+      if (provider.contract !== contract || provider.version !== version) continue
+      const key = `${manifest.id}:${provider.id}`
+      desired.set(key, {key, extension, provider, fingerprint: providerFingerprint(extension, provider)})
+    }
+  }
+  return [...desired.values()]
+}
+
+function selectionFor(provider: LyricProvider): PluginSelection {
+  return {kind: 'plugin', key: provider.key, plugin: provider.plugin, providerId: provider.id, title: provider.title, registrationId: provider.registrationId}
+}
+
+export function mapPluginLyricCandidates(items: LyricsSearchMatch[], sourceLabel: string): LyricCandidate[] {
+  return items.map(item => ({
     provider: 'local',
-    sourceLabel: provider.title,
+    sourceLabel,
     id: item.id,
     trackName: item.title,
     artistName: item.artist,
     albumName: item.album ?? '',
-    duration: (item.durationMs ?? 0) / 1000,
+    duration: durationMsToSeconds(item.durationMs),
     instrumental: false,
     syncedLyrics: item.synced,
     plainLyrics: item.plain,
     translatedLyrics: item.translation,
     romanizedLyrics: item.romanization
   }))
+}
+
+export function createLyricProviderRegistry(dispatch: ProviderDispatchFn = dispatchProviderExtension, getAccountEpoch: () => number = accountEpoch) {
+  const active = new Map<string, ActiveRegistration>()
+  let latestExtensions: readonly InstalledExtension[] = []
+  let providersSnapshot: readonly LyricProvider[] = []
+  let sequence = 0
+
+  const availabilityError = (selection: PluginSelection): Error => {
+    const current = active.get(selection.key)
+    if (current && current.provider.registrationId !== selection.registrationId) return new PluginError('stale_context', '所选歌词插件已重新注册或更新，请重新选择')
+    if (latestExtensions.some(item => item.manifest.id === selection.plugin)) return new PluginError('permission_denied', '所选歌词插件授权已撤销或未启用歌词提供能力')
+    return new PluginError('not_found', '所选歌词插件已不可用')
+  }
+
+  const checkRequest = (entry: ActiveRegistration, request: LyricSearchRequest, selection: PluginSelection) => {
+    if (request.signal.aborted) throw new PluginError('cancelled', '插件操作已取消')
+    if (request.accountEpoch !== getAccountEpoch()) throw new PluginError('stale_context', '账号会话已切换')
+    if (active.get(entry.provider.key) !== entry) throw availabilityError(selection)
+  }
+
+  const searchRegistered = async (entry: ActiveRegistration, request: LyricSearchRequest): Promise<LyricSearchResult> => {
+    const selection = selectionFor(entry.provider)
+    checkRequest(entry, request, selection)
+    if (!request.title) return {candidates: []}
+    const linked = linkAbortSignals(request.signal, entry.controller.signal)
+    try {
+      const callContext = createCallContext({
+        signal: linked.signal,
+        authScope: 'foreground',
+        owner: 'page',
+        accountSession: String(request.accountEpoch),
+        authVersion: entry.provider.digest ?? entry.provider.registrationId
+      })
+      const raw = await dispatch(
+        entry.provider.plugin,
+        'extension',
+        {
+          id: entry.provider.id,
+          contract,
+          version,
+          method: 'search',
+          input: {
+            title: request.title,
+            artist: request.artist,
+            ...(request.durationMs !== undefined && {durationMs: request.durationMs})
+          }
+        },
+        callContext
+      )
+      checkRequest(entry, request, selection)
+      const mapped = mapPluginLyricCandidates(validateLyricsSearchResult(raw), entry.provider.title)
+      return {candidates: rankLyricCandidates(mapped, request.title, request.artist, request.durationSeconds)}
+    } catch (error) {
+      if (request.signal.aborted) throw error
+      if (request.accountEpoch !== getAccountEpoch()) throw new PluginError('stale_context', '账号会话已切换')
+      if (active.get(entry.provider.key) !== entry) throw availabilityError(selection)
+      throw error
+    } finally {
+      linked.dispose()
+    }
+  }
+
+  const adapterFor = (entry: ActiveRegistration): LyricSearchProvider => {
+    const {provider} = entry
+    return {
+      kind: 'plugin',
+      key: provider.key,
+      title: provider.title,
+      plugin: provider.plugin,
+      providerId: provider.id,
+      registrationId: provider.registrationId,
+      search: request => searchRegistered(entry, request)
+    }
+  }
+
+  const sync = (extensions: readonly InstalledExtension[]): readonly LyricProvider[] => {
+    latestExtensions = extensions
+    const desired = desiredProviders(extensions)
+    const desiredByKey = new Map(desired.map(item => [item.key, item]))
+    let changed = false
+    for (const [key, entry] of [...active]) {
+      const next = desiredByKey.get(key)
+      if (next && next.fingerprint === entry.fingerprint) continue
+      entry.controller.abort()
+      active.delete(key)
+      changed = true
+    }
+    const nextProviders: LyricProvider[] = []
+    for (const item of desired) {
+      const existing = active.get(item.key)
+      if (existing) {
+        nextProviders.push(existing.provider)
+        continue
+      }
+      const provider: LyricProvider = {
+        ...item.provider,
+        plugin: item.extension.manifest.id,
+        key: item.key,
+        ...(item.extension.digest !== undefined && {digest: item.extension.digest}),
+        registrationId: `${item.key}#${++sequence}`
+      }
+      active.set(item.key, {provider, fingerprint: item.fingerprint, controller: new AbortController()})
+      nextProviders.push(provider)
+      changed = true
+    }
+    const stable = !changed && providersSnapshot.length === nextProviders.length && providersSnapshot.every((provider, index) => provider === nextProviders[index])
+    if (stable) return providersSnapshot
+    providersSnapshot = nextProviders
+    return providersSnapshot
+  }
+
+  const resolve = (selection: PluginSelection): LyricProviderLookupResult => {
+    const entry = active.get(selection.key)
+    if (entry && entry.provider.registrationId === selection.registrationId) return {status: 'ready', provider: adapterFor(entry)}
+    return {status: 'unavailable', error: availabilityError(selection)}
+  }
+
+  return {sync, resolve}
+}
+
+export const lyricProviderRegistry = createLyricProviderRegistry()
+lyricProviderRegistry.sync(useDesktopExtensions.getState().extensions)
+useDesktopExtensions.subscribe(state => {
+  lyricProviderRegistry.sync(state.extensions)
+})
+
+export function resolveLyricPluginProvider(selection: PluginSelection): LyricProviderLookupResult {
+  return lyricProviderRegistry.resolve(selection)
+}
+
+export function useLyricProviders(): readonly LyricProvider[] {
+  const extensions = useDesktopExtensions(state => state.extensions)
+  return useMemo(() => lyricProviderRegistry.sync(extensions), [extensions])
+}
+
+export async function searchPluginLyrics(provider: LyricProvider, title: string, artist: string, durationSeconds?: number, options: {signal?: AbortSignal; callContext?: PluginCallContext} = {}): Promise<LyricCandidate[]> {
+  const callContext =
+    options.callContext ??
+    createCallContext({
+      signal: options.signal,
+      authScope: 'foreground',
+      owner: 'page',
+      authVersion: provider.digest ?? provider.registrationId
+    })
+  if (options.signal?.aborted || callContext.signal?.aborted) throw new PluginError('cancelled', '插件操作已取消')
+  const normalized = normalizeLyricSearchInput({title, artist, durationSeconds})
+  if (!normalized.title) return []
+  const durationMs = normalized.durationMs ?? secondsToDurationMs(durationSeconds)
+  const result = await dispatchProviderExtension(
+    provider.plugin,
+    'extension',
+    {
+      id: provider.id,
+      contract,
+      version,
+      method: 'search',
+      input: {title: normalized.title, artist: normalized.artist, ...(durationMs !== undefined && {durationMs})}
+    },
+    callContext
+  )
+  return mapPluginLyricCandidates(validateLyricsSearchResult(result), provider.title)
 }
