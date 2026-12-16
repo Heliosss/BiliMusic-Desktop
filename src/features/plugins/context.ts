@@ -162,6 +162,22 @@ export class PluginSession {
     return this.store(kind, value, key, undefined, release)
   }
 
+  // The opaque handle is returned before the edit can call back into the
+  // plugin. Only a successful commit makes it a readable queue version.
+  reserveQueueRevision() {
+    const handle = this.handle('queueRevision', null)
+    return {
+      handle,
+      commit: (token: string) => {
+        const resource = this.values.get(handle)
+        if (!resource || resource.value !== null) return
+        resource.value = token
+        resource.name = 'queueRevision:' + token
+        this.handles.set(resource.name, handle)
+      }
+    }
+  }
+
   private store(kind: string, value: unknown, key?: string, view?: string, release?: () => void) {
     this.check()
     const name = key ? `${kind}:${key}` : undefined

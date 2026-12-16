@@ -483,6 +483,8 @@ export function installExtensionHost() {
         })
         .catch(async (error: unknown) => {
           if (controller.signal.aborted) return
+          // A failed reply will never run the registered post-completion work.
+          if (postComplete.length) controller.abort()
           const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'internal'
           const message = error instanceof PluginCallError ? error.message : code === 'rate_limited' ? '服务暂时限制了请求' : '插件操作失败'
           try {

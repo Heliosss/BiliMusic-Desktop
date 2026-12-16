@@ -288,12 +288,12 @@ function createHarness({rows, directories, provider, providerOptions = {}, exten
       context: {userInitiated: options.gesture ?? true},
       manifest: activeSession.manifest,
       grants: activeSession.grants,
-      signal: activeSession.signal
+      signal: options.signal ?? activeSession.signal
     }
     return simulator.host(task => {
       const handler = handlers[method]
       if (!handler) throw new Error(`missing handler ${method}`)
-      return handler(activeSession, {...call, ...(options.afterComplete === false ? {} : {afterComplete: task})})
+      return handler(activeSession, {...call, ...(options.afterComplete === false ? {} : {afterComplete: options.afterComplete ?? task})})
     })
   }
   return {
@@ -1544,3 +1544,132 @@ test('native journal regrant recovers on re-select through pending hydration ada
   const run = await runJournalRecovery('regrant')
   assertJournalRecovery(run)
 })
+
+// Hold extension_complete so each request can be acknowledged or cancelled independently.
+function stagedRpc(harness, method, input) {
+  const controller = new AbortController()
+  const tasks = []
+  const result = harness.invoke(method, [input], {signal: controller.signal, afterComplete: task => tasks.push(task)})
+  return {
+    result,
+    cancel: () => controller.abort(),
+    complete: () => tasks.forEach(task => task())
+  }
+}
+
+test('warm concurrent playList calls share admission and only the first acknowledgement starts playback', async () => {
+  const rows = makeRows('song', 4)
+  const h = createHarness({rows})
+  await warmDirectory(h)
+  const play = () => stagedRpc(h, 'player.playList', {snapshot: 'rank', sourceEntryId: rows[0].sourceEntryId})
+  const a = play()
+  const b = play()
+  const [first, second] = await Promise.all([a.result, b.result])
+  assert.deepEqual(first, second)
+  const retry = play()
+  assert.deepEqual(await retry.result, first)
+  assert.equal(h.played.length, 0)
+  b.complete()
+  a.complete()
+  retry.complete()
+  await until(() => h.played.length > 0)
+  await tick()
+  assert.equal(h.played.length, 1)
+  assert.equal(h.simulator.calls.filter(call => call.method === 'resolve').length, 1)
+  assertClean(h)
+})
+
+test('cancelling one caller during warm preparation preserves another caller’s playback', async () => {
+  const rows = makeRows('song', 4)
+  const h = createHarness({rows})
+  await warmDirectory(h)
+  const input = {snapshot: 'rank', sourceEntryId: rows[0].sourceEntryId}
+  const a = stagedRpc(h, 'player.playList', input)
+  const b = stagedRpc(h, 'player.playList', input)
+  a.cancel()
+  await assert.rejects(a.result, {code: 'cancelled'})
+  await b.result
+  b.complete()
+  await until(() => h.played.length === 1)
+  assertClean(h)
+})
+
+test('cancelling the last reply releases a cold admission immediately and a late callback cannot steal the retry', async () => {
+  const rows = makeRows('song', 4)
+  const h = createHarness({rows})
+  const input = {snapshot: 'rank', sourceEntryId: rows[0].sourceEntryId}
+  const a = stagedRpc(h, 'player.playList', input)
+  await a.result
+  a.cancel()
+  const retry = stagedRpc(h, 'player.playList', input)
+  await retry.result
+  a.complete()
+  assert.equal(h.simulator.calls.length, 0)
+  retry.complete()
+  await until(() => h.played.length === 1)
+  assert.deepEqual(
+    h.simulator.calls.map(call => call.method),
+    ['browse', 'resolve']
+  )
+  assertClean(h)
+})
+
+async function stagedEdits() {
+  const songs = makeRows('song', 4)
+  const extra = makeRows('extra', 3, 100)
+  const other = makeRows('other', 2, 200)
+  const h = createHarness({directories: {songs, extra, other}})
+  await warmDirectory(h, 'songs')
+  await playFromHarness(h, songs[0], 'songs')
+  await until(() => h.played.length === 1)
+  const read = () => h.invoke('player.getQueueEntries', [])
+  const current = await read()
+  const add = (revision, snapshot) => stagedRpc(h, 'player.editQueue', {revision, edit: {kind: 'addList', snapshot, where: 'last'}})
+  const a = add(current.revision, 'extra')
+  const b = add(await a.result, 'other')
+  await b.result
+  return {h, songs, extra, other, a, b, current, read, add}
+}
+
+test('out-of-order addList acknowledgements still append in accepted order', async () => {
+  const {h, songs, extra, other, a, b, read} = await stagedEdits()
+  b.complete()
+  await tick()
+  assert.equal(h.engine.queue.entries.length, songs.length)
+  a.complete()
+  const expected = [...songs, ...extra, ...other].map(row => row.sourceEntryId)
+  await until(() => h.engine.queue.entries.length === expected.length)
+  assert.deepEqual(
+    h.engine.queue.entries.map(row => row.sourceEntryId),
+    expected
+  )
+  assert.equal((await read()).revision, await b.result)
+  assertClean(h)
+})
+
+for (const cause of ['reverse', 'cancel']) {
+  test(`failed addList after ${cause} invalidates dependent edits even after a fresh read`, async () => {
+    const {h, songs, other, a, b, current, read, add} = await stagedEdits()
+    if (cause === 'reverse') h.engine.change({kind: 'reverse'})
+    else a.cancel()
+    a.complete()
+    b.complete()
+    await tick()
+    const latest = await read()
+    for (const revision of [await a.result, await b.result]) {
+      assert.notEqual(latest.revision, revision)
+      await assert.rejects(h.invoke('player.editQueue', [{revision, edit: {kind: 'removeEntries', entryIds: [current.items[1].queueEntryId]}}]), {code: 'conflict'})
+    }
+    const retry = add(latest.revision, 'other')
+    await retry.result
+    retry.complete()
+    await until(() => h.engine.queue.entries.length === songs.length + other.length)
+    const original = cause === 'reverse' ? [...songs].reverse() : songs
+    assert.deepEqual(
+      h.engine.queue.entries.map(row => row.sourceEntryId),
+      [...original, ...other].map(row => row.sourceEntryId)
+    )
+    assert.equal((await read()).revision, await retry.result)
+    assertClean(h)
+  })
+}

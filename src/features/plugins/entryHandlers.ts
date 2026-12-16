@@ -1,3 +1,4 @@
+import {PlaylistRequest, QueueEdits} from './queueRequests'
 import {type PluginSession, type Call, requireAction, failure, integer, record, string, list} from './context'
 import {prepareSource} from './sourceQueue'
 import type {createContentRegistry, ContentSource} from './contentProviders'
@@ -32,7 +33,6 @@ type RecoveryRecord = {
   inflight?: Promise<QueueSourceAdapter | undefined>
   adapter?: QueueSourceAdapter
 }
-type PendingEdit = {queueId: string; predictedRevision: number; latestToken: string; tail: Promise<void>; count: number}
 function position(session: PluginSession, q: EntryQueue) {
   const token = queueToken(q)
   return {queueId: q.queueId, revision: session.handle('queueRevision', token, token), ...(q.current && {current: q.current})}
@@ -461,23 +461,12 @@ function freshAdapter(record: RecoveryRecord, source: ContentSource, sessionFor?
 
 export function entryHandlers(registry: Registry, sessionFor?: SessionResolver): Record<string, Handler> {
   let operation = 0
-  let activeDeferred: {key: string; queueId: string; action: number} | undefined
+  let activePlay: PlaylistRequest | undefined
   const recovery = new Map<string, RecoveryRecord>()
-  const failedRevisions = new Map<string, string>()
-  let pendingEdits: PendingEdit | undefined
-  function recordFailedRevision(queueId: string, token: string) {
-    for (const [key, id] of failedRevisions) if (id !== queueId) failedRevisions.delete(key)
-    while (failedRevisions.size >= 64) {
-      const oldest = failedRevisions.keys().next().value
-      if (oldest === undefined) break
-      failedRevisions.delete(oldest)
-    }
-    failedRevisions.set(token, queueId)
-  }
+  const edits = new QueueEdits()
   function read(session: PluginSession, call: Call) {
     session.grant('player.read')
     const q = model()
-    failedRevisions.delete(queueToken(q))
     const rows = visibleRows(q)
     const cursor = call.args[0] ? session.read<{revision: string; offset: number}>('entryCursor', call.args[0]) : undefined
     if (cursor && cursor.revision !== queueToken(q)) failure('conflict', '队列已更新')
@@ -532,78 +521,19 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     if (!entryPlayer.queue?.sources[record.sourceId]) return
     recovery.set(record.sourceId, record)
   }
-  function activePending(q: EntryQueue) {
-    if (pendingEdits && pendingEdits.queueId === q.queueId && pendingEdits.count > 0) return pendingEdits
-    if (pendingEdits && pendingEdits.queueId !== q.queueId) pendingEdits = undefined
-    return undefined
+  function insertList(session: PluginSession, result: Awaited<ReturnType<typeof prepare>>, expected: string, where: ReturnType<typeof placement>) {
+    session.check()
+    checkContent(session, result.queue.entries)
+    const latest = model()
+    if (queueToken(latest) !== expected) failure('conflict', '队列已更新')
+    const record = buildRecord(result.id, session, result.query, result, {queueId: latest.queueId, hydrated: true})
+    const wrapped = wrapAdapter(result.id, result.adapter, record)
+    record.adapter = wrapped
+    const next = entryPlayer.edit(latest, expected, {kind: 'insert', rows: result.queue.entries, sources: result.queue.sources, where}, {id: result.id, adapter: wrapped})
+    storeRecovery(record)
+    return queueToken(next)
   }
-  function checkEditRevision(session: PluginSession, input: Record<string, unknown>, q: EntryQueue) {
-    const supplied = session.read<string>('queueRevision', input.revision)
-    if (failedRevisions.has(supplied)) failure('conflict', '队列已更新')
-    const pending = activePending(q)
-    const expected = pending ? pending.latestToken : queueToken(q)
-    if (supplied !== expected) failure('conflict', '队列已更新')
-    return {pending, expected}
-  }
-  function scheduleDeferredAddList(session: PluginSession, call: Call, q: EntryQueue, pending: PendingEdit | undefined, owner: ContentSource, snapKey: string, where: 'next' | 'last' | number) {
-    const expectedBaseRev = pending ? pending.predictedRevision : q.revision
-    const expectedBaseToken = `${q.queueId}/${expectedBaseRev}`
-    const nextRevision = expectedBaseRev + 1
-    const nextToken = `${q.queueId}/${nextRevision}`
-    const state: PendingEdit = pending ?? {
-      queueId: q.queueId,
-      predictedRevision: nextRevision,
-      latestToken: nextToken,
-      tail: Promise.resolve(),
-      count: 0
-    }
-    state.predictedRevision = nextRevision
-    state.latestToken = nextToken
-    state.count = (pending?.count ?? 0) + 1
-    pendingEdits = state
-    failedRevisions.delete(nextToken)
-    const targetQueueId = q.queueId
-    let scheduled = false
-    const releaseUnscheduled = () => {
-      if (scheduled) return
-      scheduled = true
-      state.count--
-      recordFailedRevision(targetQueueId, nextToken)
-      if (state.count === 0 && pendingEdits === state) pendingEdits = undefined
-    }
-    call.signal.addEventListener('abort', releaseUnscheduled, {once: true})
-    call.afterComplete!(() => {
-      call.signal.removeEventListener('abort', releaseUnscheduled)
-      if (scheduled) return
-      scheduled = true
-      state.tail = state.tail.then(async () => {
-        try {
-          if (session.signal.aborted || owner.signal.aborted) throw new PluginError('cancelled', '操作已取消')
-          const current = model()
-          if (current.queueId !== targetQueueId || queueToken(current) !== expectedBaseToken) throw new PluginError('conflict', '队列已更新')
-          const result = await prepare(registry, session, snapKey, undefined, session.signal)
-          if (session.signal.aborted || owner.signal.aborted) throw new PluginError('cancelled', '操作已取消')
-          checkContent(session, result.queue.entries)
-          const latest = model()
-          if (latest.queueId !== targetQueueId || queueToken(latest) !== expectedBaseToken) throw new PluginError('conflict', '队列已更新')
-          const record = buildRecord(result.id, session, result.query, result, {queueId: latest.queueId, hydrated: true})
-          const wrapped = wrapAdapter(result.id, result.adapter, record)
-          record.adapter = wrapped
-          entryPlayer.edit(latest, expectedBaseToken, {kind: 'insert', rows: result.queue.entries, sources: result.queue.sources, where}, {id: result.id, adapter: wrapped})
-          storeRecovery(record)
-        } catch {
-          recordFailedRevision(targetQueueId, nextToken)
-        } finally {
-          state.count--
-          if (state.count === 0 && pendingEdits === state) pendingEdits = undefined
-        }
-        return undefined
-      })
-    })
-    return session.handle('queueRevision', nextToken, nextToken)
-  }
-  function applyEntryMoveOrRemove(change: Record<string, unknown>, pending: PendingEdit | undefined) {
-    if (pending) failure('conflict', '队列正在更新，请稍后重试')
+  function applyEntryMoveOrRemove(change: Record<string, unknown>) {
     const latest = model()
     const shown = new Set(visibleRows(latest).map(row => row.queueEntryId))
     const ids = change.kind === 'moveEntry' ? [string(change.queueEntryId)] : list(change.entryIds, 2000).map(key => string(key))
@@ -616,29 +546,29 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     const change = record(input.edit)
     session.allow('player.queue.write', 'actions', change.kind)
     const q = model()
-    const {pending} = checkEditRevision(session, input, q)
+    const pending = edits.check(session, input.revision, q.queueId, queueToken(q))
+    if (pending && (change.kind !== 'addList' || !call.afterComplete)) failure('conflict', '队列正在更新，请稍后重试')
     if (change.kind === 'addList') {
       const snapKey = string(change.snapshot)
       const owner = registry.forPlugin(session.manifest.id)
       const directory = owner.open({directory: snapKey})
       const where = placement(change.where)
       if (call.afterComplete && (pending || !canPrepareSynchronously(directory, snapKey, directory.current?.ids[0] ?? ''))) {
-        return scheduleDeferredAddList(session, call, q, pending, owner, snapKey, where)
+        return edits.enqueue(session, call, q.queueId, queueToken(q), pending, async expected => {
+          session.check()
+          if (owner.signal.aborted || queueToken(model()) !== expected) failure('conflict', '队列已更新')
+          const result = await prepare(registry, session, snapKey, undefined, session.signal)
+          if (owner.signal.aborted) failure('cancelled', '操作已取消')
+          return insertList(session, result, expected, where)
+        })
       }
       const result = await prepare(registry, session, snapKey, undefined, call.signal)
       requireAction(call)
       checkRevision(session, input)
-      checkContent(session, result.queue.entries)
-      const latest = model()
-      const record = buildRecord(result.id, session, result.query, result, {queueId: latest.queueId, hydrated: true})
-      const wrapped = wrapAdapter(result.id, result.adapter, record)
-      record.adapter = wrapped
-      entryPlayer.edit(latest, queueToken(latest), {kind: 'insert', rows: result.queue.entries, sources: result.queue.sources, where}, {id: result.id, adapter: wrapped})
-      storeRecovery(record)
+      insertList(session, result, queueToken(q), where)
     } else if (change.kind === 'moveEntry' || change.kind === 'removeEntries') {
-      applyEntryMoveOrRemove(change, pending)
+      applyEntryMoveOrRemove(change)
     } else {
-      if (pending) failure('conflict', '队列正在更新，请稍后重试')
       return musicHandlers['player.editQueue'](session, call)
     }
     return position(session, model()).revision
@@ -667,135 +597,26 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
   async function start(session: PluginSession, snapshot: string | Snapshot, id: string, title: string, signal: AbortSignal, afterComplete?: (task: () => void) => void) {
     session.allow('player.control', 'actions', 'play')
     pruneRecovery()
-    let owner: ContentSource | undefined
-    let directory: ContentDirectory | undefined
-    let dedupeKey = ''
-    if (afterComplete) {
-      const current = registry.forPlugin(session.manifest.id)
-      if (current.plugin === session.manifest.id) {
-        owner = current
-        directory = typeof snapshot === 'string' ? owner.open({directory: snapshot}) : owner.directories.get(snapshot.query)
-        if (!directory) failure('stale_context', '列表已更新')
-        dedupeKey = JSON.stringify([session.instance, directory.key, id])
-        if (activeDeferred && activeDeferred.key === dedupeKey && entryPlayer.queue?.queueId === activeDeferred.queueId) {
-          return position(session, model())
-        }
-      }
-    }
-    const action = ++operation
-    if (activeDeferred && activeDeferred.action !== action) activeDeferred = undefined
-    if (afterComplete && owner && directory) {
-      if (canPrepareSynchronously(directory, snapshot, id)) {
-        const intent = playbackIntent()
-        const result = await prepare(registry, session, snapshot, id, signal)
-        if (intent !== playbackIntent() || operation !== action || signal.aborted) failure('cancelled', '队列已更新')
-        checkContent(session, result.queue.entries)
-        const record = buildRecord(result.id, session, result.query, result, {queueId: result.queue.queueId, hydrated: true, selectedSourceEntryId: id})
-        const adapter = wrapAdapter(result.id, result.adapter, record)
-        record.adapter = adapter
-        if (!admitQueue(result.queue, title, result.id, adapter)) failure('cancelled', '当前无法开始播放')
-        storeRecovery(record)
-        const initialPause = entryPlayer.pauseCount
-        afterComplete(() => {
-          if (operation !== action || session.signal.aborted || owner.signal.aborted) return
-          if (entryPlayer.pausedIntent || entryPlayer.pauseCount !== initialPause) return
-          if (entryPlayer.queue?.queueId !== result.queue.queueId || entryPlayer.queue.current !== result.queue.current) return
-          void entryPlayer.select(result.queue.current!)
+    if (afterComplete && typeof snapshot === 'string') {
+      const owner = registry.forPlugin(session.manifest.id)
+      const directory = owner.open({directory: snapshot})
+      const key = JSON.stringify([session.instance, owner.key, directory.key, id])
+      if (!activePlay?.matches(key, entryPlayer.queue?.queueId)) {
+        const request = new PlaylistRequest(key, () => {
+          if (activePlay === request) activePlay = undefined
         })
-        return position(session, model())
+        activePlay = request
       }
-      const shown = directory.current
-      const shownEntry = shown?.items.get(id)
-      if (shown && !shown.order && !shown.next && !shown.items.has(id)) failure('stale_context', '列表已更新')
-      if (shownEntry?.playback && shownEntry.playback.kind !== 'track') {
-        session.allow('catalog.search', 'providers', 'bilibili')
-        session.allow('catalog.search', 'kinds', 'video')
-      }
-      const sourceId = requireRandomUuid()
-      const ids: string[] = shown ? [...shown.ids] : []
-      if (!ids.includes(id)) ids.push(id)
-      const rows: Occurrence[] = ids.map(sourceEntryId => {
-        const choice = shown ? owner.bindings.get(shown, sourceEntryId) : undefined
-        const entry = shown?.items.get(sourceEntryId)
-        const content = choice && entry ? {...entry, playback: choice} : entry
-        return {
-          sourceEntryId,
-          sourceId,
-          queueEntryId: requireRandomUuid(),
-          bindingVersion: 0,
-          status: 'pending' as const,
-          content,
-          manual: choice ? true : undefined
-        }
-      })
-      const selectedRow = rows.find(row => row.sourceEntryId === id)!
-      const origin: QueueOrigin = {
-        plugin: owner.plugin,
-        digest: owner.digest,
-        query: directory.query,
-        listRevision: shown?.revision ?? '',
-        orderDigest: '',
-        continuous: shown?.continuous ?? false
-      }
-      const seededQueue = newQueue(rows, selectedRow.queueEntryId, {[sourceId]: origin})
-      const record: RecoveryRecord = {
-        sourceId,
-        queueId: seededQueue.queueId,
-        plugin: owner.plugin,
-        digest: owner.digest,
-        accountSession: owner.accountSession,
-        query: directory.query,
-        listRevision: origin.listRevision,
-        orderDigest: origin.orderDigest,
-        continuous: Boolean(origin.continuous),
-        hydrated: false,
-        selectedSourceEntryId: id,
-        session,
-        choices: new Map(),
-        loaded: new Map(),
-        admittedIds: []
-      }
-      const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor)
-      if (!admitQueue(seededQueue, title, sourceId, pendingAdapter)) failure('cancelled', '当前无法开始播放')
-      storeRecovery(record)
-      const initialPause = entryPlayer.pauseCount
-      const seededEntryId = selectedRow.queueEntryId
-      activeDeferred = {key: dedupeKey, queueId: seededQueue.queueId, action}
-      afterComplete(() => {
-        void (async () => {
-          let task: Promise<QueueSourceAdapter | undefined> | undefined
-          try {
-            if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return
-            if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
-            if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
-            task = (async () => {
-              const result = await prepareWithSource(owner, session, record.query, id, session.signal, sessionFor)
-              if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return undefined
-              if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
-              if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
-              applyHydratedRecord(record, result)
-              const wrapped = wrapAdapter(sourceId, result.adapter, record)
-              record.adapter = wrapped
-              const currentId = entryPlayer.hydrate(seededQueue.queueId, sourceId, result.queue, wrapped, id)
-              if (currentId && !entryPlayer.pausedIntent && entryPlayer.pauseCount === initialPause && currentId === seededEntryId && entryPlayer.queue?.queueId === seededQueue.queueId && entryPlayer.queue.current === seededEntryId) {
-                void entryPlayer.select(currentId)
-              }
-              return wrapped
-            })()
-            record.inflight = task
-            await task
-          } catch (error) {
-            if (operation === action && entryPlayer.queue?.queueId === seededQueue.queueId) {
-              entryPlayer.failHydration(seededQueue.queueId, sourceId, seededEntryId, error)
-            }
-          } finally {
-            if (task && record.inflight === task) record.inflight = undefined
-            if (activeDeferred?.action === action) activeDeferred = undefined
-          }
-        })()
-      })
-      return position(session, model())
+      return activePlay.join(signal, afterComplete, shared => preparePlaylist(session, snapshot, id, title, shared, owner, directory, ++operation))
     }
+    activePlay = undefined
+    const queue = await admitPrepared(session, snapshot, id, title, signal, ++operation)
+    queueMicrotask(() => {
+      if (entryPlayer.queue?.queueId === queue.queueId && entryPlayer.queue.current === queue.current) void entryPlayer.select(queue.current!)
+    })
+    return position(session, model())
+  }
+  async function admitPrepared(session: PluginSession, snapshot: string | Snapshot, id: string, title: string, signal: AbortSignal, action: number) {
     const intent = playbackIntent()
     const result = await prepare(registry, session, snapshot, id, signal)
     if (intent !== playbackIntent() || operation !== action || signal.aborted) failure('cancelled', '队列已更新')
@@ -806,10 +627,107 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     record.adapter = adapter
     if (!admitQueue(result.queue, title, result.id, adapter)) failure('cancelled', '当前无法开始播放')
     storeRecovery(record)
-    queueMicrotask(() => {
-      if (entryPlayer.queue?.queueId === result.queue.queueId && entryPlayer.queue.current === result.queue.current) void entryPlayer.select(result.queue.current!)
+    return result.queue
+  }
+  async function preparePlaylist(session: PluginSession, snapshot: string, id: string, title: string, signal: AbortSignal, owner: ContentSource, directory: ContentDirectory, action: number) {
+    if (canPrepareSynchronously(directory, snapshot, id)) {
+      const queue = await admitPrepared(session, snapshot, id, title, signal, action)
+      const initialPause = entryPlayer.pauseCount
+      const play = async () => {
+        if (operation !== action || session.signal.aborted || owner.signal.aborted) return
+        if (entryPlayer.pausedIntent || entryPlayer.pauseCount !== initialPause) return
+        if (entryPlayer.queue?.queueId !== queue.queueId || entryPlayer.queue.current !== queue.current) return
+        await entryPlayer.select(queue.current!)
+      }
+      return {position: position(session, model()), play}
+    }
+    const shown = directory.current
+    const shownEntry = shown?.items.get(id)
+    if (shown && !shown.order && !shown.next && !shown.items.has(id)) failure('stale_context', '列表已更新')
+    if (shownEntry?.playback && shownEntry.playback.kind !== 'track') {
+      session.allow('catalog.search', 'providers', 'bilibili')
+      session.allow('catalog.search', 'kinds', 'video')
+    }
+    const sourceId = requireRandomUuid()
+    const ids: string[] = shown ? [...shown.ids] : []
+    if (!ids.includes(id)) ids.push(id)
+    const rows: Occurrence[] = ids.map(sourceEntryId => {
+      const choice = shown ? owner.bindings.get(shown, sourceEntryId) : undefined
+      const entry = shown?.items.get(sourceEntryId)
+      const content = choice && entry ? {...entry, playback: choice} : entry
+      return {
+        sourceEntryId,
+        sourceId,
+        queueEntryId: requireRandomUuid(),
+        bindingVersion: 0,
+        status: 'pending' as const,
+        content,
+        manual: choice ? true : undefined
+      }
     })
-    return position(session, model())
+    const selectedRow = rows.find(row => row.sourceEntryId === id)!
+    const origin: QueueOrigin = {
+      plugin: owner.plugin,
+      digest: owner.digest,
+      query: directory.query,
+      listRevision: shown?.revision ?? '',
+      orderDigest: '',
+      continuous: shown?.continuous ?? false
+    }
+    const seededQueue = newQueue(rows, selectedRow.queueEntryId, {[sourceId]: origin})
+    const record: RecoveryRecord = {
+      sourceId,
+      queueId: seededQueue.queueId,
+      plugin: owner.plugin,
+      digest: owner.digest,
+      accountSession: owner.accountSession,
+      query: directory.query,
+      listRevision: origin.listRevision,
+      orderDigest: origin.orderDigest,
+      continuous: Boolean(origin.continuous),
+      hydrated: false,
+      selectedSourceEntryId: id,
+      session,
+      choices: new Map(),
+      loaded: new Map(),
+      admittedIds: []
+    }
+    const pendingAdapter = pendingHydrationAdapter(record, owner, sessionFor)
+    if (!admitQueue(seededQueue, title, sourceId, pendingAdapter)) failure('cancelled', '当前无法开始播放')
+    storeRecovery(record)
+    const initialPause = entryPlayer.pauseCount
+    const seededEntryId = selectedRow.queueEntryId
+    const play = async () => {
+      let task: Promise<QueueSourceAdapter | undefined> | undefined
+      try {
+        if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return
+        if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
+        if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
+        task = (async () => {
+          const result = await prepareWithSource(owner, session, record.query, id, session.signal, sessionFor)
+          if (operation !== action || entryPlayer.queue?.queueId !== seededQueue.queueId) return undefined
+          if (session.signal.aborted) throw new PluginError('cancelled', '插件已停止')
+          if (owner.signal.aborted) throw new PluginError('stale_context', '内容来源已失效')
+          applyHydratedRecord(record, result)
+          const wrapped = wrapAdapter(sourceId, result.adapter, record)
+          record.adapter = wrapped
+          const currentId = entryPlayer.hydrate(seededQueue.queueId, sourceId, result.queue, wrapped, id)
+          return currentId ? wrapped : undefined
+        })()
+        record.inflight = task
+        const hydrated = await task
+        if (hydrated && operation === action && !entryPlayer.pausedIntent && entryPlayer.pauseCount === initialPause && entryPlayer.queue?.queueId === seededQueue.queueId && entryPlayer.queue.current === seededEntryId) {
+          await entryPlayer.select(seededEntryId)
+        }
+      } catch (error) {
+        if (operation === action && entryPlayer.queue?.queueId === seededQueue.queueId) {
+          entryPlayer.failHydration(seededQueue.queueId, sourceId, seededEntryId, error)
+        }
+      } finally {
+        if (task && record.inflight === task) record.inflight = undefined
+      }
+    }
+    return {position: position(session, model()), play}
   }
   registry.actions.play = async (session, snapshot, id, title) => {
     await start(session, snapshot, id, title, session.signal)
