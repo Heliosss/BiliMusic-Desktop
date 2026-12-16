@@ -1,0 +1,34 @@
+{
+  "format": "bmplugin/1",
+  "id": "bilimusic-examples.r18-independent-sample",
+  "version": "1.0.0",
+  "hostApiVersion": 2,
+  "minAppVersion": "0.6.2",
+  "platforms": ["macos", "windows", "linux", "ios", "android", "car", "harmony"],
+  "entry": "code/main.js",
+  "permissions": [
+    {"name": "views.open", "scope": {"renderers": ["standard"]}},
+    {"name": "player.control", "scope": {"actions": ["play"]}},
+    {"name": "catalog.search", "scope": {"providers": ["bilibili"], "kinds": ["video"]}},
+    {"name": "extensions.provide", "scope": {"contracts": ["bilimusic.content.browse", "bilimusic.content.resolve"]}}
+  ],
+  "contributes": {
+    "commands": [{"id": "open", "title": "独立替换样本", "placements": ["plugin.tools", "commandPalette"]}],
+    "views": [
+      {
+        "id": "songs",
+        "title": "独立替换样本",
+        "presentation": "page",
+        "renderer": "standard",
+        "registration": "songs",
+        "uiEntry": "code/ui.js",
+        "components": ["Stack", "Text", "Button", "TrackList"],
+        "skeleton": "list"
+      }
+    ],
+    "providers": [
+      {"id": "charts", "title": "独立替换榜单", "contract": "bilimusic.content.browse", "version": 1},
+      {"id": "sources", "title": "独立替换候选源", "contract": "bilimusic.content.resolve", "version": 1}
+    ]
+  }
+}
