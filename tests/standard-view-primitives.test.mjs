@@ -83,7 +83,6 @@ function page(models, rows, roots = [1]) {
 }
 
 function treePage(models, rows, roots) {
-  const model = id => models[id]
   for (const [id, value] of Object.entries(models)) {
     rows[id] ??= {children: [], actions: {}}
     if (value.component === 'Text' && typeof value.props.value === 'string') {
@@ -99,14 +98,18 @@ test('Stack, Grid and Text semantic props map to layout and accessibility attrib
     2: {component: 'Grid', props: {columns: 3, gap: 'medium', align: 'center'}},
     3: {component: 'Grid', props: {minColumnWidth: 180, gap: 'small', align: 'end'}},
     4: {component: 'Text', props: {value: '标题', tone: 'primary', variant: 'title', weight: 'semibold', align: 'center', headingLevel: 2}},
-    5: {component: 'Text', props: {value: '单行摘要', tone: 'secondary', variant: 'caption', weight: 'medium', align: 'end', lines: 2, nowrap: true}}
+    5: {component: 'Text', props: {value: '单行摘要', tone: 'secondary', variant: 'caption', weight: 'medium', align: 'end', lines: 2, nowrap: true}},
+    6: {component: 'Text', props: {value: '12月17日', variant: 'display', semantic: 'time', accessibleLabel: '2026年12月17日 星期四'}},
+    7: {component: 'Text', props: {value: '每日推荐', variant: 'eyebrow', tone: 'accent'}}
   }
   const rows = {
-    1: {children: [4, 5, 2, 3], actions: {}},
+    1: {children: [4, 5, 6, 7, 2, 3], actions: {}},
     2: {children: [], actions: {}},
     3: {children: [], actions: {}},
     4: {children: [], actions: {}},
-    5: {children: [], actions: {}}
+    5: {children: [], actions: {}},
+    6: {children: [], actions: {}},
+    7: {children: [], actions: {}}
   }
   const view = render(createElement(StandardView, {page: treePage(models, rows)}))
   const stack = view.container.querySelector('.stack')
@@ -148,6 +151,17 @@ test('Stack, Grid and Text semantic props map to layout and accessibility attrib
   assert.equal(truncated.style.getPropertyValue('--standard-lines'), '2')
   assert.equal(truncated.closest('.expandable'), null)
   assert.equal(within(view.container).queryByRole('button'), null)
+
+  const time = view.getByText('12月17日')
+  assert.equal(time.tagName, 'TIME')
+  assert.equal(time.getAttribute('data-variant'), 'display')
+  assert.equal(time.getAttribute('data-semantic'), 'time')
+  assert.equal(time.getAttribute('aria-label'), '2026年12月17日 星期四')
+
+  const eyebrow = view.getByText('每日推荐')
+  assert.equal(eyebrow.tagName, 'SPAN')
+  assert.equal(eyebrow.getAttribute('data-variant'), 'eyebrow')
+  assert.equal(eyebrow.getAttribute('data-tone'), 'accent')
 })
 
 test('expandable Text exposes a native toggle with car focus key and expanded state', () => {
@@ -259,7 +273,7 @@ test('Divider and Surface render semantic separators and material surfaces', () 
   assert.equal(accent.getAttribute('data-material-role'), null)
 })
 
-test('Notice maps tones to roles and default host icons, and keeps optional content', () => {
+test('Notice renders a status region with tone, default host icons and optional content', () => {
   const models = {
     1: {component: 'Stack', props: {direction: 'column', gap: 'medium'}},
     2: {component: 'Notice', props: {tone: 'info', title: '信息', message: '检查更新'}},
@@ -282,7 +296,7 @@ test('Notice maps tones to roles and default host icons, and keeps optional cont
   assert.equal(notices.length, 5)
   assert.deepEqual(
     notices.map(notice => notice.getAttribute('role')),
-    ['note', 'note', 'note', 'alert', 'note']
+    ['status', 'status', 'status', 'status', 'status']
   )
   assert.deepEqual(
     notices.map(notice => notice.getAttribute('data-tone')),

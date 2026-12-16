@@ -15,7 +15,7 @@
 | --- | --- | --- | --- | --- |
 | Stack | (direction?, gap?, padding?, align?, justify?, wrap?, grow?) | — | 允许 | — |
 | Grid | (columns, gap?, align?) 或 (minColumnWidth, gap?, align?) | — | 允许 | — |
-| Text | (value, tone?, lines?, variant?, weight?, align?, nowrap?, headingLevel?) | — | 无 | — |
+| Text | (value, tone?, lines?, variant?, weight?, align?, nowrap?, headingLevel?, semantic?, accessibleLabel?) | — | 无 | — |
 | Button | (label, icon?, disabled?, tone?) | press | 无 | — |
 | Input | (label, value, placeholder?, disabled?, labelPosition?) | input, submit | 无 | — |
 | Tabs | (items, selected) | change | 无 | — |
@@ -38,6 +38,60 @@
 - `standard-ui.display`
 - `standard-ui.icons`
 
+## 标准组件语义
+
+- `Text.variant`：`display` 用于大号日期或主数值，`eyebrow` 用于分区眉标，其余 `heading`、`title`、`body`、`label`、`caption` 表示排版层级。
+- `Text.semantic: "time"` 渲染为语义化 `<time>`，`accessibleLabel` 输出为可访问名称（通常给出完整日期读法）；同时提供时 `semantic` 优先于 `headingLevel`。
+- `Surface.variant: "featured"` 映射到宿主主题的强调表面：默认使用主题 `--brand-accent` 与 `--panel-raised` 绘制渐变和描边，扩展主题可通过 `surface-featured` material paint 覆盖。插件只声明语义变体，不能附带自定义样式。
+- `Notice` 统一渲染为 `role="status"`（polite live region），`tone` 只表达视觉语义，不按 tone 推断 `alert` 或 `note`；当前不提供 `aria-live`/role 控制属性，每秒倒计时等高频文案应放在非 live 文本中或由业务侧按阈值播报，需要紧急播报或 live 控制时由后续批次提供显式属性。
+- `Notice`、`Badge`、`Icon` 的图标引用须指向宿主图标槽位白名单或插件已声明的图标；`Icon` 未提供 `label` 时按装饰性图标输出。
+- 当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义；`Tabs` 仅按宿主默认换行布局，不提供横向滚动或 `SourceTabs` 溢出语义。插件不能通过自定义样式绕过，响应式隐藏与紧凑布局留到后续 PR-3（Pressable/ListItem 与布局扩展）定义。
+
+## 宿主图标槽位白名单
+
+`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表中的宿主槽位名，其他值返回 `invalid_argument`；`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。
+
+| 槽位 | 槽位 | 槽位 | 槽位 |
+| --- | --- | --- | --- |
+| `activity` | `album` | `arrow-down` | `arrow-down-to-line` |
+| `arrow-down-up` | `arrow-left` | `arrow-right` | `arrow-up` |
+| `arrow-up-circle` | `arrow-up-down` | `arrow-up-from-line` | `arrow-up-right` |
+| `audio-lines` | `bookmark` | `bookmark-plus` | `calendar-days` |
+| `captions` | `chart-no-axes-column` | `chart-no-axes-column-increasing` | `check` |
+| `chevron-down` | `chevron-left` | `chevron-right` | `chevron-up` |
+| `circle-alert` | `circle-check` | `clipboard-paste` | `clock` |
+| `cloud` | `columns2` | `copy` | `disc` |
+| `download` | `expand` | `external-link` | `eye` |
+| `eye-off` | `file-audio` | `file-text` | `filter` |
+| `flame` | `folder` | `folder-heart` | `folder-input` |
+| `folder-open` | `folder-pattern-1` | `folder-pattern-2` | `folder-pattern-3` |
+| `folder-pattern-4` | `folder-pattern-5` | `folder-pattern-6` | `folder-pattern-7` |
+| `folder-pattern-8` | `folder-output` | `folder-plus` | `folder-sync` |
+| `gauge` | `globe` | `grip-horizontal` | `grip-vertical` |
+| `hard-drive` | `headphones` | `heart` | `history` |
+| `home` | `image` | `image-plus` | `info` |
+| `keyboard` | `languages` | `layers` | `library` |
+| `link2` | `list-checks` | `list-music` | `list-ordered` |
+| `list-plus` | `list-tree` | `list-video` | `loader` |
+| `locate-fixed` | `lock` | `log-in` | `log-out` |
+| `maximize` | `menu` | `message-circle` | `message-square-plus` |
+| `message-square-text` | `minimize` | `minus` | `monitor` |
+| `monitor-play` | `moon` | `more-horizontal` | `more-vertical` |
+| `move` | `music` | `palette` | `panel-bottom-close` |
+| `pause` | `pencil` | `picture-in-picture` | `play` |
+| `plus` | `power` | `puzzle` | `qr-code` |
+| `radio` | `refresh` | `repeat` | `repeat-1` |
+| `rotate-ccw` | `rotate-cw` | `scan-search` | `search` |
+| `search-x` | `send` | `settings` | `settings2` |
+| `shapes` | `share` | `shield-check` | `shuffle` |
+| `skip-back` | `skip-forward` | `sliders` | `smartphone` |
+| `smile` | `sparkles` | `square` | `square-check` |
+| `star` | `sun` | `theme-system` | `timer` |
+| `trash` | `triangle-alert` | `tv` | `tv-minimal-play` |
+| `type` | `unlink2` | `unlock` | `user` |
+| `user-minus` | `user-plus` | `volume` | `volume-x` |
+| `wand-sparkles` | `waves` | `x` | `zap` |
+
 ## 传输上限
 
 - pageEntries　200
@@ -52,7 +106,7 @@
 ## 消息类型
 
 ```ts
-export type IconReference = {kind:"host" | "plugin",id:string}
+export type IconReference = {kind:"host",id:"activity" | "album" | "arrow-down" | "arrow-down-to-line" | "arrow-down-up" | "arrow-left" | "arrow-right" | "arrow-up" | "arrow-up-circle" | "arrow-up-down" | "arrow-up-from-line" | "arrow-up-right" | "audio-lines" | "bookmark" | "bookmark-plus" | "calendar-days" | "captions" | "chart-no-axes-column" | "chart-no-axes-column-increasing" | "check" | "chevron-down" | "chevron-left" | "chevron-right" | "chevron-up" | "circle-alert" | "circle-check" | "clipboard-paste" | "clock" | "cloud" | "columns2" | "copy" | "disc" | "download" | "expand" | "external-link" | "eye" | "eye-off" | "file-audio" | "file-text" | "filter" | "flame" | "folder" | "folder-heart" | "folder-input" | "folder-open" | "folder-pattern-1" | "folder-pattern-2" | "folder-pattern-3" | "folder-pattern-4" | "folder-pattern-5" | "folder-pattern-6" | "folder-pattern-7" | "folder-pattern-8" | "folder-output" | "folder-plus" | "folder-sync" | "gauge" | "globe" | "grip-horizontal" | "grip-vertical" | "hard-drive" | "headphones" | "heart" | "history" | "home" | "image" | "image-plus" | "info" | "keyboard" | "languages" | "layers" | "library" | "link2" | "list-checks" | "list-music" | "list-ordered" | "list-plus" | "list-tree" | "list-video" | "loader" | "locate-fixed" | "lock" | "log-in" | "log-out" | "maximize" | "menu" | "message-circle" | "message-square-plus" | "message-square-text" | "minimize" | "minus" | "monitor" | "monitor-play" | "moon" | "more-horizontal" | "more-vertical" | "move" | "music" | "palette" | "panel-bottom-close" | "pause" | "pencil" | "picture-in-picture" | "play" | "plus" | "power" | "puzzle" | "qr-code" | "radio" | "refresh" | "repeat" | "repeat-1" | "rotate-ccw" | "rotate-cw" | "scan-search" | "search" | "search-x" | "send" | "settings" | "settings2" | "shapes" | "share" | "shield-check" | "shuffle" | "skip-back" | "skip-forward" | "sliders" | "smartphone" | "smile" | "sparkles" | "square" | "square-check" | "star" | "sun" | "theme-system" | "timer" | "trash" | "triangle-alert" | "tv" | "tv-minimal-play" | "type" | "unlink2" | "unlock" | "user" | "user-minus" | "user-plus" | "volume" | "volume-x" | "wand-sparkles" | "waves" | "x" | "zap"} | {kind:"plugin",id:string}
 export type IconDeclaration = {id:string,entry:string,name:string}
 export type ViewDeclaration = {id:string,title:string,presentation:"page" | "panel" | "dialog",entry:string,renderer?:"webview",skeleton?:"list" | "detail" | "grid",icon?:IconReference} | {id:string,title:string,presentation:"page" | "panel" | "dialog",renderer:"standard",registration:string,uiEntry:string,skeleton?:"list" | "detail" | "grid",icon?:IconReference,fallback?:string,components?:Array<"Stack" | "Grid" | "Text" | "Button" | "Input" | "Tabs" | "Skeleton" | "Artwork" | "TrackRow" | "TrackList" | "VideoPicker" | "Menu" | "Status" | "Divider" | "Surface" | "Notice" | "Badge" | "Icon">}
 export type BrowseRequest = {directory:string,sort?:string,filters?:Array<{key:string,value:string}>,listRevision?:string,cursor?:string,limit?:number,orderOffset?:number,entries?:Array<string>}
@@ -69,7 +123,7 @@ export type QueueEntries = {queueId:string,revision:string,items:Array<QueueEntr
 export type QueueEntryEdit = {kind:"addList",snapshot:string,where:"next" | "last" | number} | {kind:"moveEntry",queueEntryId:string,where:"next" | "last" | number} | {kind:"removeEntries",entryIds:Array<string>}
 export type StackProps = {direction?:"row" | "column",gap?:"none" | "small" | "medium" | "large",padding?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch",justify?:"start" | "center" | "end" | "between",wrap?:boolean,grow?:boolean}
 export type GridProps = {columns:number,gap?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch"} | {minColumnWidth:number,gap?:"none" | "small" | "medium" | "large",align?:"start" | "center" | "end" | "stretch"}
-export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number,variant?:"body" | "caption" | "label" | "title" | "heading",weight?:"normal" | "medium" | "semibold" | "bold",align?:"start" | "center" | "end",nowrap?:boolean,headingLevel?:number}
+export type TextProps = {value:string,tone?:"primary" | "secondary" | "accent" | "danger",lines?:number,variant?:"display" | "heading" | "title" | "body" | "label" | "caption" | "eyebrow",weight?:"normal" | "medium" | "semibold" | "bold",align?:"start" | "center" | "end",nowrap?:boolean,headingLevel?:number,semantic?:"time",accessibleLabel?:string}
 export type ButtonProps = {label:string,icon?:IconReference,disabled?:boolean,tone?:"primary" | "secondary" | "accent" | "danger"}
 export type InputProps = {label:string,value:string,placeholder?:string,disabled?:boolean,labelPosition?:"hidden" | "above"}
 export type TabsProps = {items:Array<{id:string,label:string}>,selected:string}

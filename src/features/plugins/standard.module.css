@@ -691,6 +691,22 @@
 .grid[data-align='stretch'] {
   align-items: stretch;
 }
+.text[data-variant='display'] {
+  font-size: var(--text-32);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.text[data-variant='eyebrow'] {
+  font-size: var(--text-12);
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.text[data-variant='eyebrow']:not([data-tone]) {
+  color: var(--muted);
+}
 .text[data-variant='body'] {
   font-size: var(--text-14);
   line-height: 1.55;
@@ -758,6 +774,9 @@
 .text[data-align='end'] {
   text-align: right;
 }
+.text[data-semantic='time'] {
+  font-variant-numeric: tabular-nums;
+}
 .text[data-nowrap] {
   display: block;
   overflow: hidden;
@@ -797,6 +816,9 @@
 .surface[data-variant='group'],
 .surface[data-variant='featured'] {
   background: var(--panel-raised);
+}
+.surface[data-variant='featured'] {
+  background-color: var(--panel-raised);
 }
 .surface[data-variant='inset'] {
   background: var(--base);
@@ -966,6 +988,11 @@
   color: var(--danger, var(--coral));
 }
 @supports (color: color-mix(in srgb, white, black)) {
+  .surface[data-variant='featured'] {
+    background-color: color-mix(in srgb, var(--brand-accent, var(--cyan)) 8%, var(--panel-raised));
+    background-image: linear-gradient(135deg, color-mix(in srgb, var(--brand-accent, var(--cyan)) 22%, transparent), transparent 62%);
+    border-color: color-mix(in srgb, var(--brand-accent, var(--cyan)) 32%, var(--line));
+  }
   .notice[data-tone='info'] {
     border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
     background: color-mix(in srgb, var(--blue) 8%, var(--panel));

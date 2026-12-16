@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {create} from 'zustand'
 import type {StandardAction} from '../../../packages/plugin-ui/index.mjs'
-import {PROTOCOL_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
+import {HOST_ICON_SLOTS, PROTOCOL_LIMITS} from '../../../packages/plugin-sdk/contract.mjs'
 import type {ViewDeclaration, StandardNode, IconReference} from '../../../packages/plugin-sdk/sdk.mjs'
 import type {IconOwner} from '../../shared/icons'
 import {requireRandomUuid} from '../../shared/randomUuid'
@@ -27,8 +27,11 @@ const pages = () => useStandardPages.getState().pages
 function store(pages: StandardPage[]) {
   useStandardPages.setState({pages})
 }
+const hostIconSlots = new Set<string>(HOST_ICON_SLOTS)
 function validIcon(owner: IconOwner, icon?: IconReference) {
-  return !icon || icon.kind === 'host' || Boolean(owner.iconDocuments?.[icon.id] && owner.manifest.contributes?.icons?.some(it => it.id === icon.id))
+  if (!icon) return true
+  if (icon.kind === 'host') return hostIconSlots.has(icon.id)
+  return Boolean(owner.iconDocuments?.[icon.id] && owner.manifest.contributes?.icons?.some(it => it.id === icon.id))
 }
 
 // A passive, titled introduction before a track list on a pushed route.

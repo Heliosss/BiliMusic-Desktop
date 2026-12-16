@@ -32,6 +32,10 @@ export default defineView((root, state) => {
 
 运行前读取 `host.getInfo()` 的 `protocols`、`components` 与 `features`。当前已交付的粗粒度 feature 是 `standard-ui.layout`、`standard-ui.display` 和 `standard-ui.icons`；组件只有列在 `components` 中且清单白名单已声明时才可用，缺少所需项时提供回退。
 
+`Text` 支持 `display`、`heading`、`title`、`body`、`label`、`caption`、`eyebrow` 语义变体；日期可设置 `semantic: 'time'` 渲染为 `<time>`，并用 `accessibleLabel` 提供完整读法。`Surface` 的 `featured` 变体由宿主主题绘制强调渐变，扩展主题可由 material paint 覆盖，插件不能附加自定义样式。
+
+`Notice` 统一使用 `role="status"`，`tone` 只表达视觉语义；当前没有 `aria-live` 或 role 控制属性，每秒倒计时等高频文案应放在非 live 文本中或按阈值播报，live 控制留待后续批次。`IconReference` 的宿主图标必须是 [PROTOCOLS.md](../../docs/plugin-platform/PROTOCOLS.md) 列出的槽位名（如 `calendar` 使用 `calendar-days`、`close` 使用 `x`、`down` 使用 `chevron-down`、`list` 使用 `list-music`、`more` 使用 `more-horizontal`），插件自定义图标使用 `kind: 'plugin'`。当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义，`Tabs` 也不提供横向滚动；这些布局语义留到后续 PR-3（Pressable/ListItem 与布局扩展），插件不能以自定义样式绕过。
+
 ## 在标准页中打开子页
 
 在业务入口读取 `(await sdk.host.getInfo()).protocols?.['standard-navigation'] === 1`，把结果作为 `canPush` 放进页面状态。需要打开详情时，可从标准组件的用户操作返回以下对象。

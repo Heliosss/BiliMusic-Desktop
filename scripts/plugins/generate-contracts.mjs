@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises'
 import {format} from 'oxfmt'
-import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources, standardUiFeatures} from './contracts.mjs'
+import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources, standardUiFeatures, hostIconSlots} from './contracts.mjs'
 
 const check = process.argv.includes('--check')
 const config = JSON.parse(await readFile('.oxfmtrc.json', 'utf8'))
@@ -59,6 +59,7 @@ checks.push('export const PROTOCOL_MIN_APP = ' + json(minimumApp))
 checks.push('export const PROTOCOL_VERSIONS = Object.freeze(' + json(protocols) + ' as const)')
 checks.push('export const PROTOCOL_LIMITS = Object.freeze(' + json(limits) + ' as const)')
 checks.push('export const STANDARD_UI_FEATURES = Object.freeze(' + json(standardUiFeatures) + ' as const)')
+checks.push('export const HOST_ICON_SLOTS = Object.freeze(' + json(hostIconSlots) + ' as const)')
 checks.push('export const STANDARD_COMPONENTS = Object.freeze(' + json(metadata) + ' as const)')
 
 async function save(file, source) {
@@ -133,6 +134,16 @@ const cases = manifestCases.map(value => '    ' + json(value)).join(',\n')
 const fixtureText = JSON.stringify(fixtures, null, 2).slice(0, -2) + ',\n  "manifestCases": [\n' + cases + '\n  ]\n}\n'
 await save('tests/fixtures/ui-plugin/protocols.json', fixtureText)
 const propsTable = shape => (shape.variants ?? [shape]).map(item => '(' + [...Object.keys(item.required), ...Object.keys(item.optional).map(key => key + '?')].join(', ') + ')').join(' 或 ')
+const iconSlotRows = Array.from(
+  {length: Math.ceil(hostIconSlots.length / 4)},
+  (_, index) =>
+    '| ' +
+    hostIconSlots
+      .slice(index * 4, index * 4 + 4)
+      .map(value => '`' + value + '`')
+      .join(' | ') +
+    ' |'
+)
 const docs = [
   '<!-- ' + header + ' -->',
   '# 插件协议与组件表',
@@ -150,6 +161,23 @@ const docs = [
   '## 已交付功能标识',
   '',
   ...standardUiFeatures.map(value => '- `' + value + '`'),
+  '',
+  '## 标准组件语义',
+  '',
+  '- `Text.variant`：`display` 用于大号日期或主数值，`eyebrow` 用于分区眉标，其余 `heading`、`title`、`body`、`label`、`caption` 表示排版层级。',
+  '- `Text.semantic: "time"` 渲染为语义化 `<time>`，`accessibleLabel` 输出为可访问名称（通常给出完整日期读法）；同时提供时 `semantic` 优先于 `headingLevel`。',
+  '- `Surface.variant: "featured"` 映射到宿主主题的强调表面：默认使用主题 `--brand-accent` 与 `--panel-raised` 绘制渐变和描边，扩展主题可通过 `surface-featured` material paint 覆盖。插件只声明语义变体，不能附带自定义样式。',
+  '- `Notice` 统一渲染为 `role="status"`（polite live region），`tone` 只表达视觉语义，不按 tone 推断 `alert` 或 `note`；当前不提供 `aria-live`/role 控制属性，每秒倒计时等高频文案应放在非 live 文本中或由业务侧按阈值播报，需要紧急播报或 live 控制时由后续批次提供显式属性。',
+  '- `Notice`、`Badge`、`Icon` 的图标引用须指向宿主图标槽位白名单或插件已声明的图标；`Icon` 未提供 `label` 时按装饰性图标输出。',
+  '- 当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义；`Tabs` 仅按宿主默认换行布局，不提供横向滚动或 `SourceTabs` 溢出语义。插件不能通过自定义样式绕过，响应式隐藏与紧凑布局留到后续 PR-3（Pressable/ListItem 与布局扩展）定义。',
+  '',
+  '## 宿主图标槽位白名单',
+  '',
+  '`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表中的宿主槽位名，其他值返回 `invalid_argument`；`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。',
+  '',
+  '| 槽位 | 槽位 | 槽位 | 槽位 |',
+  '| --- | --- | --- | --- |',
+  ...iconSlotRows,
   '',
   '## 传输上限',
   '',

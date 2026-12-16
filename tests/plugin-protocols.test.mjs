@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'
-import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
+import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, HOST_ICON_SLOTS, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
 import {buildPluginArchive, readPluginArchive} from '../packages/plugin-tools/dist/archive.js'
 
 const {protocols, limits, features, examples, manifestCases, resources} = JSON.parse(await readFile(new URL('./fixtures/ui-plugin/protocols.json', import.meta.url), 'utf8'))
@@ -18,6 +18,8 @@ test('standard UI v2 advertises only the delivered primitives and feature tokens
   assert.equal(protocols['standard-ui'], 2)
   assert.deepEqual(features, [...STANDARD_UI_FEATURES])
   assert.deepEqual([...STANDARD_UI_FEATURES], ['standard-ui.layout', 'standard-ui.display', 'standard-ui.icons'])
+  assert.equal(HOST_ICON_SLOTS.length, 152)
+  for (const slot of ['calendar-days', 'x', 'chevron-down', 'list-music', 'more-horizontal']) assert.ok(HOST_ICON_SLOTS.includes(slot), slot)
   assert.ok(features.every(token => token.startsWith('standard-ui.')))
   for (const absent of ['standard-ui.timers', 'standard-ui.async-state']) {
     assert.equal(features.includes(absent), false)
@@ -45,6 +47,8 @@ test('standard UI layout, display and icon primitives validate their typed props
     ['Text', {value: ''}],
     ['Text', {value: '正文', tone: 'secondary', lines: 8, variant: 'caption', weight: 'semibold', align: 'center', nowrap: true, headingLevel: 2}],
     ['Text', {value: '标题', variant: 'heading', weight: 'bold', headingLevel: 4}],
+    ['Text', {value: '12月17日', variant: 'display', semantic: 'time', accessibleLabel: '2026年12月17日 星期四'}],
+    ['Text', {value: '每日推荐', variant: 'eyebrow', tone: 'accent'}],
     ['Divider', {}],
     ['Divider', {orientation: 'vertical'}],
     ['Surface', {}],
@@ -69,7 +73,9 @@ test('standard UI layout, display and icon primitives validate their typed props
     ['Icon', {icon: {kind: 'plugin', id: 'mark'}, label: '收藏', size: 'small', tone: 'secondary'}],
     ['Icon', {icon: {kind: 'host', id: 'info'}, label: '说明', size: 'medium', tone: 'primary'}],
     ['Icon', {icon: {kind: 'host', id: 'triangle-alert'}, label: '警告', size: 'large', tone: 'danger'}],
-    ['Icon', {icon: {kind: 'host', id: 'circle-check'}, tone: 'accent'}]
+    ['Icon', {icon: {kind: 'host', id: 'circle-check'}, tone: 'accent'}],
+    ['Icon', {icon: {kind: 'host', id: 'calendar-days'}, size: 'medium'}],
+    ['Icon', {icon: {kind: 'plugin', id: 'custom-slot'}, label: '自定义'}]
   ]) {
     node(component, props)
   }
@@ -91,12 +97,15 @@ test('standard UI layout, display and icon primitives validate their typed props
   rejectNode('Text', {value: 'x', tone: 'muted'})
   rejectNode('Text', {value: 'x', lines: 0})
   rejectNode('Text', {value: 'x', lines: 9})
-  rejectNode('Text', {value: 'x', variant: 'display'})
+  rejectNode('Text', {value: 'x', variant: 'secondary'})
   rejectNode('Text', {value: 'x', weight: 'heavy'})
   rejectNode('Text', {value: 'x', align: 'justify'})
   rejectNode('Text', {value: 'x', nowrap: 'true'})
   rejectNode('Text', {value: 'x', headingLevel: 1})
   rejectNode('Text', {value: 'x', headingLevel: 5})
+  rejectNode('Text', {value: 'x', semantic: 'date'})
+  rejectNode('Text', {value: 'x', accessibleLabel: ''})
+  rejectNode('Text', {value: 'x', accessibleLabel: '说'.repeat(513)})
   rejectNode('Text', {value: 'x', unknown: true})
   rejectNode('Divider', {orientation: 'diagonal'})
   rejectNode('Divider', {unknown: true})
@@ -122,6 +131,10 @@ test('standard UI layout, display and icon primitives validate their typed props
   rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, size: 'xlarge'})
   rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, tone: 'neutral'})
   rejectNode('Icon', {icon: {kind: 'host', id: 'play'}, unknown: true})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'calendar'}})
+  rejectNode('Icon', {icon: {kind: 'host', id: 'more'}})
+  rejectNode('Badge', {label: '新', icon: {kind: 'host', id: 'list'}})
+  rejectNode('Notice', {tone: 'info', icon: {kind: 'host', id: 'close'}})
 })
 
 test('only host controlled sources, component properties and events cross the bridge', () => {
