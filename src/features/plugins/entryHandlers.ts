@@ -32,7 +32,7 @@ type RecoveryRecord = {
   inflight?: Promise<QueueSourceAdapter | undefined>
   adapter?: QueueSourceAdapter
 }
-type PendingEdit = {queueId: string; baseToken: string; latestToken: string; tail: Promise<void>; count: number}
+type PendingEdit = {queueId: string; predictedRevision: number; latestToken: string; tail: Promise<void>; count: number}
 function position(session: PluginSession, q: EntryQueue) {
   const token = queueToken(q)
   return {queueId: q.queueId, revision: session.handle('queueRevision', token, token), ...(q.current && {current: q.current})}
@@ -60,18 +60,6 @@ function entry(session: PluginSession, row: Occurrence, i: number) {
     status: row.status
   }
   return t ? {...display, track: trackInfo(session, t).ref} : display
-}
-function read(session: PluginSession, call: Call) {
-  session.grant('player.read')
-  const q = model()
-  const rows = visibleRows(q)
-  const cursor = call.args[0] ? session.read<{revision: string; offset: number}>('entryCursor', call.args[0]) : undefined
-  if (cursor && cursor.revision !== queueToken(q)) failure('conflict', '队列已更新')
-  const start = cursor?.offset ?? 0
-  const end = start + 50
-  const next = end < rows.length ? session.handle('entryCursor', {revision: queueToken(q), offset: end}, queueToken(q) + '/' + end) : undefined
-  const items = rows.slice(start, end).map((row, i) => entry(session, row, start + i))
-  return {...position(session, q), items, ...(next && {next})}
 }
 async function prepare(registry: Registry, session: PluginSession, snapshot: string | Snapshot, key: string | undefined, signal: AbortSignal) {
   const owner = registry.forPlugin(session.manifest.id)
@@ -227,6 +215,9 @@ function pendingHydrationAdapter(record: RecoveryRecord, source: ContentSource, 
     signal: source.signal,
     origin,
     resolutionOwner: 'plugin',
+    hydrate: async cancel => {
+      await ensureHydrated(cancel)
+    },
     details: async (ids, cancel) => {
       const hydrated = await ensureHydrated(cancel)
       return hydrated.details(ids, cancel)
@@ -472,8 +463,30 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
   let operation = 0
   let activeDeferred: {key: string; queueId: string; action: number} | undefined
   const recovery = new Map<string, RecoveryRecord>()
-  let pendingEditSeq = 0
+  const failedRevisions = new Map<string, string>()
   let pendingEdits: PendingEdit | undefined
+  function recordFailedRevision(queueId: string, token: string) {
+    for (const [key, id] of failedRevisions) if (id !== queueId) failedRevisions.delete(key)
+    while (failedRevisions.size >= 64) {
+      const oldest = failedRevisions.keys().next().value
+      if (oldest === undefined) break
+      failedRevisions.delete(oldest)
+    }
+    failedRevisions.set(token, queueId)
+  }
+  function read(session: PluginSession, call: Call) {
+    session.grant('player.read')
+    const q = model()
+    failedRevisions.delete(queueToken(q))
+    const rows = visibleRows(q)
+    const cursor = call.args[0] ? session.read<{revision: string; offset: number}>('entryCursor', call.args[0]) : undefined
+    if (cursor && cursor.revision !== queueToken(q)) failure('conflict', '队列已更新')
+    const start = cursor?.offset ?? 0
+    const end = start + 50
+    const next = end < rows.length ? session.handle('entryCursor', {revision: queueToken(q), offset: end}, queueToken(q) + '/' + end) : undefined
+    const items = rows.slice(start, end).map((row, i) => entry(session, row, start + i))
+    return {...position(session, q), items, ...(next && {next})}
+  }
   function pruneRecovery() {
     const sources = entryPlayer.queue?.sources
     for (const id of recovery.keys()) {
@@ -525,26 +538,37 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
     return undefined
   }
   function checkEditRevision(session: PluginSession, input: Record<string, unknown>, q: EntryQueue) {
-    const supplied = session.read('queueRevision', input.revision)
+    const supplied = session.read<string>('queueRevision', input.revision)
+    if (failedRevisions.has(supplied)) failure('conflict', '队列已更新')
     const pending = activePending(q)
     const expected = pending ? pending.latestToken : queueToken(q)
     if (supplied !== expected) failure('conflict', '队列已更新')
     return {pending, expected}
   }
   function scheduleDeferredAddList(session: PluginSession, call: Call, q: EntryQueue, pending: PendingEdit | undefined, owner: ContentSource, snapKey: string, where: 'next' | 'last' | number) {
-    const nextToken = `${q.queueId}:pending:${++pendingEditSeq}`
-    const state: PendingEdit = pending ?? {queueId: q.queueId, baseToken: queueToken(q), latestToken: nextToken, tail: Promise.resolve(), count: 0}
-    state.baseToken = pending?.baseToken ?? queueToken(q)
+    const expectedBaseRev = pending ? pending.predictedRevision : q.revision
+    const expectedBaseToken = `${q.queueId}/${expectedBaseRev}`
+    const nextRevision = expectedBaseRev + 1
+    const nextToken = `${q.queueId}/${nextRevision}`
+    const state: PendingEdit = pending ?? {
+      queueId: q.queueId,
+      predictedRevision: nextRevision,
+      latestToken: nextToken,
+      tail: Promise.resolve(),
+      count: 0
+    }
+    state.predictedRevision = nextRevision
     state.latestToken = nextToken
     state.count = (pending?.count ?? 0) + 1
-    state.tail = pending?.tail ?? Promise.resolve()
     pendingEdits = state
+    failedRevisions.delete(nextToken)
     const targetQueueId = q.queueId
     let scheduled = false
     const releaseUnscheduled = () => {
       if (scheduled) return
       scheduled = true
       state.count--
+      recordFailedRevision(targetQueueId, nextToken)
       if (state.count === 0 && pendingEdits === state) pendingEdits = undefined
     }
     call.signal.addEventListener('abort', releaseUnscheduled, {once: true})
@@ -556,20 +580,19 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
         try {
           if (session.signal.aborted || owner.signal.aborted) throw new PluginError('cancelled', '操作已取消')
           const current = model()
-          if (current.queueId !== targetQueueId || queueToken(current) !== state.baseToken) throw new PluginError('conflict', '队列已更新')
+          if (current.queueId !== targetQueueId || queueToken(current) !== expectedBaseToken) throw new PluginError('conflict', '队列已更新')
           const result = await prepare(registry, session, snapKey, undefined, session.signal)
           if (session.signal.aborted || owner.signal.aborted) throw new PluginError('cancelled', '操作已取消')
           checkContent(session, result.queue.entries)
           const latest = model()
-          if (latest.queueId !== targetQueueId || queueToken(latest) !== state.baseToken) throw new PluginError('conflict', '队列已更新')
+          if (latest.queueId !== targetQueueId || queueToken(latest) !== expectedBaseToken) throw new PluginError('conflict', '队列已更新')
           const record = buildRecord(result.id, session, result.query, result, {queueId: latest.queueId, hydrated: true})
           const wrapped = wrapAdapter(result.id, result.adapter, record)
           record.adapter = wrapped
-          entryPlayer.edit(latest, state.baseToken, {kind: 'insert', rows: result.queue.entries, sources: result.queue.sources, where}, {id: result.id, adapter: wrapped})
+          entryPlayer.edit(latest, expectedBaseToken, {kind: 'insert', rows: result.queue.entries, sources: result.queue.sources, where}, {id: result.id, adapter: wrapped})
           storeRecovery(record)
-          state.baseToken = queueToken(model())
-        } catch (error) {
-          entryPlayer.reportFailure(targetQueueId, error)
+        } catch {
+          recordFailedRevision(targetQueueId, nextToken)
         } finally {
           state.count--
           if (state.count === 0 && pendingEdits === state) pendingEdits = undefined
@@ -675,7 +698,7 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
         const initialPause = entryPlayer.pauseCount
         afterComplete(() => {
           if (operation !== action || session.signal.aborted || owner.signal.aborted) return
-          if (entryPlayer.pauseCount !== initialPause) return
+          if (entryPlayer.pausedIntent || entryPlayer.pauseCount !== initialPause) return
           if (entryPlayer.queue?.queueId !== result.queue.queueId || entryPlayer.queue.current !== result.queue.current) return
           void entryPlayer.select(result.queue.current!)
         })
@@ -754,7 +777,7 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
               const wrapped = wrapAdapter(sourceId, result.adapter, record)
               record.adapter = wrapped
               const currentId = entryPlayer.hydrate(seededQueue.queueId, sourceId, result.queue, wrapped, id)
-              if (currentId && entryPlayer.pauseCount === initialPause && currentId === seededEntryId && entryPlayer.queue?.queueId === seededQueue.queueId && entryPlayer.queue.current === seededEntryId) {
+              if (currentId && !entryPlayer.pausedIntent && entryPlayer.pauseCount === initialPause && currentId === seededEntryId && entryPlayer.queue?.queueId === seededQueue.queueId && entryPlayer.queue.current === seededEntryId) {
                 void entryPlayer.select(currentId)
               }
               return wrapped
@@ -763,7 +786,7 @@ export function entryHandlers(registry: Registry, sessionFor?: SessionResolver):
             await task
           } catch (error) {
             if (operation === action && entryPlayer.queue?.queueId === seededQueue.queueId) {
-              entryPlayer.failHydration(seededQueue.queueId, error)
+              entryPlayer.failHydration(seededQueue.queueId, sourceId, seededEntryId, error)
             }
           } finally {
             if (task && record.inflight === task) record.inflight = undefined

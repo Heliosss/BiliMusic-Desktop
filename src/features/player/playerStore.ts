@@ -218,6 +218,7 @@ async function refreshPlanGain(trackId: string, initialGain: number | undefined,
 
 const controlScope = createOperationScope()
 const playbackHandoff = createPlaybackHandoff()
+let entryPlayerRef: EntryPlayer | undefined = undefined
 let playRequest = 0
 let logicalPlaybackVersion = 0
 let lastNativeState: IOSAudioState | undefined
@@ -236,9 +237,11 @@ function playbackWatermark(): PlaybackWatermark {
   }
 }
 function markExplicitPauseNow() {
+  entryPlayerRef?.notePause()
   return playbackHandoff.markExplicitPause(playbackWatermark())
 }
 function markPlayIntentNow() {
+  entryPlayerRef?.notePlayIntent()
   return playbackHandoff.markPlayIntent()
 }
 function trackNativeAdvance(task: Promise<unknown>) {
@@ -1665,6 +1668,7 @@ export const entryPlayer: EntryPlayer = new EntryPlayer({
   },
   offline: () => useOfflinePlayback.getState().offline
 })
+entryPlayerRef = entryPlayer
 
 const desktopSleep = createDesktopSleepTimer(
   () => usePlayerStore.getState().sleep,
