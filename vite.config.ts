@@ -130,6 +130,7 @@ export default defineConfig(({mode}) => {
     envPrefix: ['VITE_', 'TAURI_'],
     build: {
       outDir: mode === 'large-screen' ? 'dist-large-screen' : 'dist',
+      cssCodeSplit: false,
       // Many car head units have a vendor-pinned Android WebView.
       target: mode === 'large-screen' ? 'chrome66' : tauriPlatform === 'android' ? 'chrome91' : tauriPlatform === 'windows' ? 'chrome105' : 'safari13',
       minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',

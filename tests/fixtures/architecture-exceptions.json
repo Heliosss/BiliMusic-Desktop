@@ -1,13 +1,4 @@
 {
-  "directionExceptions": [
-    {
-      "rule": "large-screen-no-app",
-      "from": "src/large-screen/main.tsx",
-      "to": "src/app/mainWindowRuntime.ts",
-      "reason": "大屏入口临时复用普通版主窗口运行时安装逻辑，待拆分共享运行时装配后移除反向依赖。",
-      "targetMilestone": "M5",
-      "targetTask": "R15"
-    }
-  ],
+  "directionExceptions": [],
   "stateWriteExceptions": []
 }

@@ -271,6 +271,8 @@ export const commands = {
 	syncPause: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_pause", { paused }, options),
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("sync_status", undefined, options),
 	diagnosticEnvironment: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticEnvironment_Serialize>("diagnostic_environment", undefined, options),
+	startupBootStatus: (options?: InvokeOptions) => __TAURI_INVOKE<StartupBootStatus_Serialize>("startup_boot_status", undefined, options),
+	startupRetryDatabaseOpen: (options?: InvokeOptions) => __TAURI_INVOKE<StartupRetryResult_Serialize>("startup_retry_database_open", undefined, options),
 	diagnosticsClear: (expectedAccountSession: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("diagnostics_clear", { expectedAccountSession }, options),
 	diagnosticsReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("diagnostics_ready", undefined, options),
 	diagnosticsRecent: (expectedAccountSession: string, operation: string | null, area: Area | null, options?: InvokeOptions) => __TAURI_INVOKE<Record_Serialize[]>("diagnostics_recent", { expectedAccountSession, operation, area }, options),
@@ -3049,6 +3051,46 @@ export type SourceTitleContext_Serialize = {
 	partPage: number | null,
 	season: SeasonSummary | null,
 	chapterContext: boolean,
+};
+
+export type StartupBootStatus = StartupBootStatus_Serialize | StartupBootStatus_Deserialize;
+
+export type StartupBootStatus_Deserialize = {
+	recoveryRequired: boolean,
+	databaseOk: boolean,
+	restartRequired: boolean,
+	databaseDeleted: boolean,
+	safeMode: boolean,
+	stage?: string | null,
+	code?: string | null,
+	detail?: string | null,
+	preservedDatabasePath?: string | null,
+};
+
+export type StartupBootStatus_Serialize = {
+	recoveryRequired: boolean,
+	databaseOk: boolean,
+	restartRequired: boolean,
+	databaseDeleted: boolean,
+	safeMode: boolean,
+	stage: string | null,
+	code: string | null,
+	detail: string | null,
+	preservedDatabasePath: string | null,
+};
+
+export type StartupRetryResult = StartupRetryResult_Serialize | StartupRetryResult_Deserialize;
+
+export type StartupRetryResult_Deserialize = {
+	recovered: boolean,
+	restartRequired: boolean,
+	status: StartupBootStatus_Deserialize,
+};
+
+export type StartupRetryResult_Serialize = {
+	recovered: boolean,
+	restartRequired: boolean,
+	status: StartupBootStatus_Serialize,
 };
 
 export type Step = "resolve" | "source" | "media-ready" | "start" | "buffer" | "decode" | "quality-switch" | "control" | "recovery" | "track-record" | "audio-focus" | "media-key" | "export" | "transfer" | "convert" | "destination" | "exchange" | "backoff" | "database" | "media-proxy" | "native-ready" | "webview-ready" | "webview-process" | "process-exit" | "previous-startup" | "plugin-activate" | "plugin-queue" | "plugin-execute" | "plugin-capability" | "plugin-render" | "plugin-package-check" | "plugin-page-skeleton" | "plugin-page-created" | "plugin-page-loaded" | "plugin-page-painted" | "plugin-page-visible" | "plugin-page-reopened" | "plugin-page-presented" | "plugin-page-restored" | "plugin-deactivate" | "plugin-exit";

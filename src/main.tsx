@@ -1,27 +1,24 @@
 import './shared/runtimeCompatibility'
 import {retryOnceUnlessBiliPaused} from './services/biliRequestStatus'
 import './styles/components/content-visibility.css'
-import {installAccountQueryScope} from './services/queryKeys'
-import {PageBackdrop} from './shared/MobilePage'
-import {PageThemeBackdrop} from './features/plugins/ThemeBackdrop'
 import {FloatingLyricsUnlockWindow} from './features/lyrics/FloatingLyricsUnlockWindow'
-import {SubtitleController} from './features/lyrics/useBiliSubtitles'
 import {FloatingLyricsWindow} from './features/lyrics/FloatingLyricsWindow'
 import {installAuxiliaryIconTheme} from './services/extensionIconTheme'
 import {installTextScale} from './services/textScale'
 import {installListDivider} from './services/listDivider'
-import {installMainWindowRuntime} from './app/mainWindowRuntime'
+import {RecoveryShell} from './runtime/RecoveryShell'
+import {fetchStartupBootStatus, isRecoveryRequested, resetExtensionThemeStorage, resolveBootMode} from './runtime/recovery'
 import {StrictMode, useEffect} from 'react'
 import {installStartupDiagnostics} from './services/diagnostics'
 import {createRoot} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
-import {App} from './app/App'
 import {isAndroid, isIOS, isOHOS, isMobile} from './services/platform'
 import {installOHOSWindowInsets} from './services/immersiveWindow'
 import {installOverlayBack} from './shared/overlayStack'
 import {installMobileKeyboard} from './shared/mobileKeyboard'
 import {installMobileGestures} from './shared/mobileGestures'
 import {TrayPlayer} from './features/player/TrayPlayer'
+import {ViewportProvider} from './shared/ViewportProvider'
 import './styles/global.css'
 import './styles/theme.css'
 import './styles/safe-area.css'
@@ -64,11 +61,37 @@ function DiagnosticBoot() {
 }
 const stopTextScale = installTextScale()
 import.meta.hot?.dispose(stopTextScale)
-const stopRuntime = floating || tray ? installAccountQueryScope(queryClient) : installMainWindowRuntime(queryClient)
-const stopAuxiliaryIcons = floating || tray ? installAuxiliaryIconTheme() : undefined
-if (stopAuxiliaryIcons) import.meta.hot?.dispose(stopAuxiliaryIcons)
-import.meta.hot?.dispose(stopRuntime)
-function mount() {
+let stopRuntime: (() => void) | undefined
+let stopAuxiliaryIcons: (() => void) | undefined
+import.meta.hot?.dispose(() => {
+  stopAuxiliaryIcons?.()
+  stopRuntime?.()
+})
+
+async function mount() {
+  const auxiliaryWindow = floating || tray
+  const status = auxiliaryWindow ? undefined : await fetchStartupBootStatus()
+  const mode = resolveBootMode({search: location.search, auxiliaryWindow, status})
+  if (mode === 'recovery' && status) {
+    if (isRecoveryRequested(location.search)) resetExtensionThemeStorage()
+    document.getElementById('app-bootstrap')?.remove()
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <RecoveryShell status={status} />
+      </StrictMode>
+    )
+    return
+  }
+  stopAuxiliaryIcons = mode === 'background' ? installAuxiliaryIconTheme() : undefined
+  const [{PageBackdrop}, {PageThemeBackdrop}, {SubtitleController}, {App}, {installMainWindowRuntime}, {installBackgroundRuntime}] = await Promise.all([
+    import('./shared/MobilePage'),
+    import('./features/plugins/ThemeBackdrop'),
+    import('./features/lyrics/useBiliSubtitles'),
+    import('./app/App'),
+    import('./app/mainWindowRuntime'),
+    import('./runtime/bootAssembly')
+  ])
+  stopRuntime = mode === 'background' ? installBackgroundRuntime(queryClient) : installMainWindowRuntime(queryClient)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ViewportProvider>
@@ -96,8 +119,8 @@ function mount() {
   )
 }
 
-if (windowLayoutReady) void windowLayoutReady.then(mount)
-else mount()
+if (windowLayoutReady) void windowLayoutReady.then(() => void mount())
+else void mount()
 
 import './styles/collections.css'
 import './shared/video-result.css'
@@ -132,5 +155,4 @@ import './styles/extension-theme.css'
 import './styles/theme-material.css'
 import './styles/material-roles.css'
 
-import {ViewportProvider} from './shared/ViewportProvider'
 import './shared/viewport.css'

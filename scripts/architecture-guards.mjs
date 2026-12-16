@@ -11,10 +11,11 @@ const COMPARE = (left, right) => {
 const toPosix = value => value.replaceAll('\\', '/')
 
 const DIRECTION_RULES = [
-  {rule: 'domain-no-upper-or-shared', from: 'src/domain/', to: ['src/services/', 'src/features/', 'src/app/', 'src/large-screen/', 'src/shared/']},
-  {rule: 'shared-no-feature-or-shell', from: 'src/shared/', to: ['src/features/', 'src/app/', 'src/large-screen/']},
-  {rule: 'services-no-feature-or-shell', from: 'src/services/', to: ['src/features/', 'src/app/', 'src/large-screen/']},
-  {rule: 'features-no-shell', from: 'src/features/', to: ['src/app/', 'src/large-screen/']},
+  {rule: 'domain-no-upper-or-shared', from: 'src/domain/', to: ['src/services/', 'src/features/', 'src/runtime/', 'src/app/', 'src/large-screen/', 'src/shared/']},
+  {rule: 'shared-no-feature-or-shell', from: 'src/shared/', to: ['src/features/', 'src/runtime/', 'src/app/', 'src/large-screen/']},
+  {rule: 'services-no-feature-or-shell', from: 'src/services/', to: ['src/features/', 'src/runtime/', 'src/app/', 'src/large-screen/']},
+  {rule: 'features-no-shell', from: 'src/features/', to: ['src/runtime/', 'src/app/', 'src/large-screen/']},
+  {rule: 'runtime-no-shell', from: 'src/runtime/', to: ['src/app/', 'src/large-screen/']},
   {rule: 'app-no-large-screen', from: 'src/app/', to: ['src/large-screen/']},
   {rule: 'large-screen-no-app', from: 'src/large-screen/', to: ['src/app/']}
 ]

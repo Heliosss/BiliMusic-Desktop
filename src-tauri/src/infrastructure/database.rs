@@ -2,7 +2,6 @@ use super::repositories::auth::AuthRepository;
 use rusqlite::Connection;
 use std::io::ErrorKind;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
 
 pub struct Database(pub Mutex<Connection>, pub std::path::PathBuf);
 
@@ -12,8 +11,7 @@ pub fn account_session(c: &Connection) -> rusqlite::Result<String> {
 }
 
 impl Database {
-    pub fn open(app: &AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let data_dir = app.path().app_data_dir()?;
+    pub fn open_at(data_dir: std::path::PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&data_dir)?;
         crate::sync::request_budget::initialize(&data_dir);
         let marker = data_dir.join("active-profile");
@@ -35,6 +33,23 @@ impl Database {
         }
         crate::sync::storage::init(&connection)?;
         Ok(Self(Mutex::new(connection), data_dir))
+    }
+
+    /// Non-destructive in-memory placeholder database used only when opening the
+    /// on-disk profile database fails during boot, allowing the recovery shell
+    /// and diagnostics/safe-mode commands to open without deleting user files.
+    pub fn recovery_fallback(
+        data_dir: std::path::PathBuf,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let connection = Connection::open_in_memory()?;
+        super::migrations::migrate(&connection)?;
+        crate::sync::storage::init(&connection)?;
+        Ok(Self(Mutex::new(connection), data_dir))
+    }
+
+    pub fn active_database_path(data_dir: &std::path::Path) -> std::path::PathBuf {
+        let profile = std::fs::read_to_string(data_dir.join("active-profile")).unwrap_or_default();
+        profile_path(data_dir, &profile)
     }
 
     pub fn switch(&self, uid: Option<i64>, cookie: Option<&str>) -> Result<(), String> {
