@@ -505,3 +505,15 @@ test('the isolated car build carries and builds the same plugin packages as the 
   assert.ok(required.includes('pnpm run build:plugin-sdk'))
   assert.ok(required.includes('pnpm run build:plugin-ui'))
 })
+
+test('Tauri uses the pinned workspace package manager for both frontend editions', async () => {
+  const {packageManager, scripts} = JSON.parse(await readFile('package.json', 'utf8'))
+  const manager = packageManager.split('@')[0]
+  for (const [config, suffix] of [['tauri.conf.json', ''], ['tauri.large-screen.conf.json', ':large-screen']]) {
+    const {build} = JSON.parse(await readFile('src-tauri/' + config, 'utf8'))
+    for (const [hook, command] of [['beforeDevCommand', 'dev'], ['beforeBuildCommand', 'build']]) {
+      assert.ok(scripts[command + suffix])
+      assert.equal(build[hook], manager + ' run ' + command + suffix)
+    }
+  }
+})

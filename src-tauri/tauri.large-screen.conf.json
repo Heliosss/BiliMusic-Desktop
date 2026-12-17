@@ -2,8 +2,8 @@
   "productName": "BiliMusic",
   "identifier": "app.bilimusic.large",
   "build": {
-    "beforeDevCommand": "npm run dev:large-screen",
-    "beforeBuildCommand": "npm run build:large-screen",
+    "beforeDevCommand": "pnpm run dev:large-screen",
+    "beforeBuildCommand": "pnpm run build:large-screen",
     "frontendDist": "../dist-large-screen"
   },
   "app": {
