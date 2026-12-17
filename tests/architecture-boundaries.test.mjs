@@ -5,7 +5,7 @@ import {readdir, readFile} from 'node:fs/promises'
 import {dirname, join, relative, resolve} from 'node:path'
 import ts from 'typescript'
 import {buildRuntimeGraph} from '../scripts/architecture-baseline.mjs'
-import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, validateArchitectureExceptions} from '../scripts/architecture-guards.mjs'
+import {FORBIDDEN_DIRECTION_RULES, checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, validateArchitectureExceptions} from '../scripts/architecture-guards.mjs'
 
 async function filesUnder(directory, extension) {
   const entries = await readdir(directory, {withFileTypes: true})
@@ -61,6 +61,47 @@ test('runtime imports respect forbidden dependency directions and only retain cu
   const {violations, staleExceptions} = checkForbiddenDirections(metafile, architectureExceptions)
   assert.equal(violations.length, 0, `Forbidden runtime dependencies:\n${violations.map(violation => violation.message).join('\n')}`)
   assert.equal(staleExceptions.length, 0, `Stale direction exceptions:\n${staleExceptions.map(exception => exception.message).join('\n')}`)
+})
+
+test('lyrics modules only reference plugin internals through the exact lyric provider adapter edge', async () => {
+  const {metafile} = await runtimeGraph
+  const edges = []
+  for (const [file, input] of Object.entries(metafile.inputs)) {
+    if (!file.startsWith('src/features/lyrics/')) continue
+    for (const dependency of input.imports) {
+      if (dependency.external || !dependency.path.startsWith('src/features/plugins/')) continue
+      edges.push(`${file} -> ${dependency.path}`)
+    }
+  }
+  const rule = FORBIDDEN_DIRECTION_RULES.find(entry => entry.rule === 'lyrics-no-plugin-internals')
+  assert.ok(rule)
+  assert.deepEqual([...rule.allowedEdges], ['src/features/lyrics/TrackLyricsDialog.tsx -> src/features/plugins/lyricProviders.ts'])
+  assert.equal(Object.isFrozen(rule.allowedEdges), true)
+  assert.deepEqual(edges.sort(), [...rule.allowedEdges])
+  assert.ok(edges.includes('src/features/lyrics/TrackLyricsDialog.tsx -> src/features/plugins/lyricProviders.ts'))
+})
+
+test('domain capability selection stays free of imports and upper-layer dependencies', async () => {
+  const domainPath = 'src/domain/capabilitySelection.ts'
+  const source = await readFile(domainPath, 'utf8')
+  const sourceFile = ts.createSourceFile(domainPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const imports = []
+  const visit = node => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+      imports.push(node.moduleSpecifier.getText(sourceFile))
+    }
+    if (ts.isImportEqualsDeclaration(node)) imports.push(node.moduleReference.getText(sourceFile))
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) {
+        imports.push(node.getText(sourceFile))
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  assert.deepEqual(imports, [])
+  assert.doesNotMatch(source, /\b(?:features|plugins|app|services|react|tauri)\b/i)
 })
 
 test('cross-module Zustand state writes stay within recorded exceptions', async () => {

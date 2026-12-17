@@ -15,6 +15,12 @@ const DIRECTION_RULES = [
   {rule: 'shared-no-feature-or-shell', from: 'src/shared/', to: ['src/features/', 'src/runtime/', 'src/app/', 'src/large-screen/']},
   {rule: 'services-no-feature-or-shell', from: 'src/services/', to: ['src/features/', 'src/runtime/', 'src/app/', 'src/large-screen/']},
   {rule: 'features-no-shell', from: 'src/features/', to: ['src/runtime/', 'src/app/', 'src/large-screen/']},
+  {
+    rule: 'lyrics-no-plugin-internals',
+    from: 'src/features/lyrics/',
+    to: ['src/features/plugins/'],
+    allowedEdges: ['src/features/lyrics/TrackLyricsDialog.tsx -> src/features/plugins/lyricProviders.ts']
+  },
   {rule: 'runtime-no-shell', from: 'src/runtime/', to: ['src/app/', 'src/large-screen/']},
   {rule: 'app-no-large-screen', from: 'src/app/', to: ['src/large-screen/']},
   {rule: 'large-screen-no-app', from: 'src/large-screen/', to: ['src/app/']}
@@ -25,7 +31,8 @@ export const FORBIDDEN_DIRECTION_RULES = Object.freeze(
     Object.freeze({
       rule: entry.rule,
       from: entry.from,
-      to: Object.freeze([...entry.to])
+      to: Object.freeze([...entry.to]),
+      allowedEdges: Object.freeze([...(entry.allowedEdges ?? [])])
     })
   )
 )
@@ -109,6 +116,10 @@ function ruleMatches(rule, edge) {
   return edge.from.startsWith(rule.from) && rule.to.some(prefix => edge.to.startsWith(prefix))
 }
 
+function allowedEdgeMatches(rule, edge) {
+  return (rule.allowedEdges ?? []).some(allowed => allowed === `${edge.from} -> ${edge.to}`)
+}
+
 function matchDirectionRule(edge) {
   return DIRECTION_RULES.find(rule => ruleMatches(rule, edge)) ?? null
 }
@@ -130,6 +141,7 @@ export function checkForbiddenDirections(graph, exceptions = []) {
   for (const edge of normalized.edges) {
     const rule = matchDirectionRule(edge)
     if (!rule) continue
+    if (allowedEdgeMatches(rule, edge)) continue
     const key = `${rule.rule}\u0000${edge.from}\u0000${edge.to}`
     if (seenEdges.has(key)) continue
     seenEdges.add(key)
