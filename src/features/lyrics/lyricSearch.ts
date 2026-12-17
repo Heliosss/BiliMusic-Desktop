@@ -2,7 +2,7 @@ import type {LyricCandidate, LyricSearchResult} from '../../domain/lyrics'
 import {accountEpoch} from '../../services/accountScope'
 import {searchLyrics} from '../../services/desktopApi'
 import {commandErrorMessage} from '../../services/userErrors'
-import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, type CapabilityAssessment} from '../plugins/capabilitySelection'
+import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, type CapabilityAssessment} from '../../domain/capabilitySelection'
 
 export type LyricSearchInput = {
   title: string
