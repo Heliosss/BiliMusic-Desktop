@@ -560,7 +560,8 @@
     },
     "behavior": "迷你窗跟随媒体进度和歌词",
     "regression": [
-      "tests/mini-player-lyrics.test.mjs"
+      "tests/mini-player-lyrics.test.mjs",
+      "tests/player-skins.test.mjs"
     ]
   },
   {
@@ -650,6 +651,7 @@
     ],
     "controls": [
       "ActionMenu",
+      "Artwork",
       "CollectionDialog"
     ],
     "cases": [
@@ -662,6 +664,9 @@
       "src/features/player/PlaybackError.tsx": "component",
       "src/features/player/PlaybackModeButton.tsx": "component",
       "src/features/player/PlayerProgress.tsx": "component",
+      "src/features/player/ClickWheel.tsx": "component",
+      "src/features/player/WheelPlayer.tsx": "component",
+      "src/features/player/skins/player-skins.css": "styles",
       "src/features/player/EntryList.tsx": "overlay",
       "src/features/player/entry-list.css": "styles",
       "src/features/player/QueueList.tsx": "overlay",
@@ -873,6 +878,7 @@
       "src/features/settings/TextSizeSettings.tsx": "component",
       "src/features/settings/ListDividerSettings.tsx": "component",
       "src/features/settings/ThemeSettings.tsx": "component",
+      "src/features/settings/PlayerSkinSettings.tsx": "component",
       "src/features/settings/UpdateSettings.tsx": "overlay",
       "src/features/settings/WidgetSettings.tsx": "component",
       "src/features/settings/WindowCloseSettings.tsx": "component",

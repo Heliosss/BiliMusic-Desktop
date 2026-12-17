@@ -1,0 +1,5 @@
+{
+  "kind": "added",
+  "platforms": ["mac", "mac-intel", "windows", "windows-arm64", "linux-x64-deb", "linux-x64-appimage", "ohos"],
+  "summary": "鸿蒙播放页与桌面迷你播放器新增六款转盘主题，可在「设置 → 外观」中选择，支持转动调音量、切换歌词和打开播放队列。"
+}

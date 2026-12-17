@@ -96,6 +96,8 @@ import {usePlaybackChapters} from '../features/chapters/usePlaybackChapters'
 import {ChapterTrigger} from '../features/chapters/ChapterTrigger'
 import {SidebarResizeHandle} from '../shared/SidebarResizeHandle'
 import {QueueResizeHandle} from '../shared/QueueResizeHandle'
+import {usePlayerSkin} from '../features/player/skins/playerSkin'
+import {WheelPlayer} from '../features/player/WheelPlayer'
 import {MiniPlayer} from '../features/player/MiniPlayer'
 import {DockVolume} from '../features/player/DockVolume'
 import {DesktopTitleBar} from '../shared/DesktopTitleBar'
@@ -266,11 +268,17 @@ export function App() {
   useEffect(() => {
     if (!lyricsOpen || miniMode) setFullscreenLayout(null)
   }, [lyricsOpen, miniMode])
-  const mobilePlayer = useMobilePlayerSurface(compactPlayer, lyricsOpen && !miniMode, tabletPlayer)
+  const {ref: mobilePlayerRef, present: mobilePlayerPresent, releaseDismiss: releaseMobilePlayer} = useMobilePlayerSurface(compactPlayer, lyricsOpen && !miniMode, tabletPlayer)
   const immersivePresent = usePanelPresence(lyricsOpen && !miniMode && !compactPlayer, tabletPlayer ? 224 : isMobile ? 160 : 210)
-  const lyricsPresent = compactPlayer ? mobilePlayer.present : immersivePresent
+  const skin = usePlayerSkin(state => state.skin)
+  const [standardPlayer, setStandardPlayer] = useState(false)
+
+  const lyricsPresent = compactPlayer ? mobilePlayerPresent : immersivePresent
   useEffect(() => {
-    if (!lyricsOpen && !lyricsPresent) setDuplicatePreview(false)
+    if (!lyricsOpen && !lyricsPresent) {
+      setDuplicatePreview(false)
+      setStandardPlayer(false)
+    }
   }, [lyricsOpen, lyricsPresent])
   const desktopLyrics = !isMobile && immersivePresent
   const desktopLyricsSurface = useRef<HTMLDivElement>(null)
@@ -820,8 +828,8 @@ export function App() {
       chapters={chapters}
       fullscreenRequested={fullscreenLayout !== null}
       setVideoFullscreen={setVideoFullscreen}
-      motionSurface={compactPlayer ? mobilePlayer.ref : undefined}
-      onSwipeRelease={compactPlayer ? (offset, dismissed) => mobilePlayer.releaseDismiss(offset, dismissed) : undefined}
+      motionSurface={compactPlayer ? mobilePlayerRef : undefined}
+      onSwipeRelease={compactPlayer ? releaseMobilePlayer : undefined}
       inert={queueSheet && queueOpen}
       onMiniPlayer={miniPlayerSupported ? () => void changeMiniMode(true) : undefined}
       onOpenSleepTimer={() => setSleepTimerOpen(true)}
@@ -1499,11 +1507,17 @@ export function App() {
             {renderDock(false, true)}
           </div>
         )}
-        {mobilePlayer.present && (
-          <div ref={mobilePlayer.ref} className="mobile-player-surface lyrics-immersive" inert={!lyricsOpen || (queueSheet && queueOpen)}>
-            <LyricsBackdrop cover={current?.coverUrl} className="immersive-backdrop" />
-            {renderLyrics()}
-            {renderDock(true)}
+        {mobilePlayerPresent && (
+          <div ref={mobilePlayerRef} className="mobile-player-surface lyrics-immersive" inert={!lyricsOpen || (queueSheet && queueOpen)}>
+            {isOHOS && skin !== 'default' && !standardPlayer && !duplicatePreview && !fullscreenLayout ? (
+              <WheelPlayer skin={skin} onQueue={toggleQueue} onFavorite={() => void toggleCurrentFavorite()} pending={favoritePending} surface={mobilePlayerRef} phone={{onClose: () => setLyricsOpen(false), onRelease: releaseMobilePlayer, onStandard: () => setStandardPlayer(true)}} />
+            ) : (
+              <>
+                <LyricsBackdrop cover={current?.coverUrl} className="immersive-backdrop" />
+                {renderLyrics()}
+                {renderDock(true)}
+              </>
+            )}
           </div>
         )}
         {(playbackError || actionError) && (

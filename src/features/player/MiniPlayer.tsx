@@ -3,15 +3,16 @@ import {usePlayingChapter} from '../chapters/playingChapter'
 import {EntryList} from './EntryList'
 import {useEffect, useRef, useState} from 'react'
 import {getCurrentWindow} from '@tauri-apps/api/window'
-import {Captions, Heart, ListMusic, Maximize2, Pause, Play, SkipBack, SkipForward, Volume2, X} from '../../shared/icons'
+import {ChevronDown, ChevronUp, Captions, Heart, ListMusic, Maximize2, Pause, Play, SkipBack, SkipForward, Volume2, X} from '../../shared/icons'
 import {inDesktopShell} from '../../services/desktopApi'
 import {setMiniPlayerPanel} from '../../services/immersiveWindow'
-import {lyricAt} from '../../domain/lyricTimeline'
+import {usePlayerSkin} from './skins/playerSkin'
+import {useWheelLyrics} from './useWheelLyrics'
+import {WheelPlayer} from './WheelPlayer'
 import {Artwork} from '../../shared/Artwork'
 import {RangeControl} from '../../shared/RangeControl'
 import {useMarquee} from '../../shared/useMarquee'
 import {formatDuration, formatTrackDuration} from '../../shared/time'
-import {useBiliSubtitles, useStoredPlaybackLyrics} from '../lyrics/useBiliSubtitles'
 import {usePlayerStore} from './playerStore'
 import {useVolumeWheel} from './useVolumeWheel'
 
@@ -23,7 +24,10 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
   const volume = usePlayerStore(state => state.volume)
   const volumeWheel = useVolumeWheel()
   const [volumeOpen, setVolumeOpen] = useState(false)
-  const [queueOpen, setQueueOpen] = useState(false)
+  const skin = usePlayerSkin(s => s.skin)
+  const [panel, setPanel] = useState<'queue' | 'wheel'>()
+  const queueOpen = panel === 'queue'
+  const expanded = queueOpen || (panel === 'wheel' && skin !== 'default')
   const [lyricsVisible, setLyricsVisible] = useState(true)
   const root = useRef<HTMLElement>(null)
   const active = status === 'playing' || status === 'resolving' || status === 'buffering'
@@ -38,18 +42,18 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
       event.preventDefault()
       event.stopPropagation()
       if (volumeOpen) setVolumeOpen(false)
-      else if (queueOpen) setQueueOpen(false)
+      else if (expanded) setPanel(undefined)
       else onRestore()
     }
     element.addEventListener('keydown', onKeyDown)
     return () => element.removeEventListener('keydown', onKeyDown)
-  }, [volumeOpen, queueOpen, onRestore])
+  }, [volumeOpen, expanded, onRestore])
   useEffect(() => {
-    void setMiniPlayerPanel(queueOpen).catch(cause => {
-      setQueueOpen(false)
+    void setMiniPlayerPanel(expanded).catch(cause => {
+      setPanel(undefined)
       onError(cause)
     })
-  }, [queueOpen])
+  }, [expanded])
   useEffect(
     () => () => {
       void setMiniPlayerPanel(false).catch(() => undefined)
@@ -65,7 +69,7 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
     return () => window.removeEventListener('pointerdown', close)
   }, [volumeOpen])
   return (
-    <section ref={root} className="mini-player" data-queue-open={queueOpen || undefined} data-tauri-drag-region aria-label="迷你播放器" tabIndex={-1}>
+    <section ref={root} className="mini-player" data-queue-open={expanded || undefined} data-skin={skin === 'default' ? undefined : skin} data-tauri-drag-region aria-label="迷你播放器" tabIndex={-1}>
       <div className="mini-player-drag" data-tauri-drag-region aria-hidden="true" />
       <div className="mini-window-actions">
         <button
@@ -103,7 +107,7 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
         <button type="button" data-playback-space-pointer title="下一首" aria-label="下一首" disabled={!current} onClick={() => void usePlayerStore.getState().next()}>
           <SkipForward size={17} fill="currentColor" />
         </button>
-        <button type="button" title="迷你播放队列" aria-label="迷你播放队列" aria-expanded={queueOpen} disabled={busy} onClick={() => setQueueOpen(value => !value)}>
+        <button type="button" title="迷你播放队列" aria-label="迷你播放队列" aria-expanded={queueOpen} disabled={busy} onClick={() => setPanel(queueOpen ? undefined : 'queue')}>
           <ListMusic size={17} />
         </button>
         <button type="button" title="显示歌词" aria-label="显示歌词" aria-pressed={lyricsVisible} disabled={!current || busy} onClick={() => setLyricsVisible(value => !value)}>
@@ -120,8 +124,14 @@ export function MiniPlayer({busy, onRestore, onFavorite, favoritePending, onErro
             </div>
           )}
         </div>
+        {skin !== 'default' && (
+          <button type="button" aria-label={panel === 'wheel' ? '收起转盘' : '展开转盘'} aria-expanded={panel === 'wheel'} disabled={busy} onClick={() => setPanel(panel === 'wheel' ? undefined : 'wheel')}>
+            {panel === 'wheel' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+        )}
       </div>
       <MiniProgress />
+      {panel === 'wheel' && skin !== 'default' && <WheelPlayer skin={skin} onQueue={() => setPanel('queue')} onFavorite={onFavorite} pending={favoritePending} />}
       {queueOpen && <MiniQueue />}
     </section>
   )
@@ -166,14 +176,8 @@ function TrackQueue() {
 }
 function MiniLyric({visible}: {readonly visible: boolean}) {
   const track = usePlayerStore(state => state.current)
-  const position = usePlayerStore(state => state.progressSeconds)
-  const subtitles = useBiliSubtitles()
-  const {saved, lyrics} = useStoredPlaybackLyrics(visible ? track?.id : undefined)
-  const captions = subtitles.active ? subtitles.lines : undefined
-  const chapter = usePlayingChapter()
-  const lines = captions ?? chapter?.lines ?? lyrics
-  const bias = captions || chapter ? 0 : (saved.data?.biasMs ?? 0)
-  const line = visible ? lines[lyricAt(lines, position * 1000 - bias)]?.text : undefined
+  const {lines, index, chapter} = useWheelLyrics(visible)
+  const line = lines[index]?.text
   const artist = chapter?.artist ?? track?.artist
   return <MarqueeText text={line || artist || (track ? '歌手未知' : '选择歌曲，开始聆听')} />
 }

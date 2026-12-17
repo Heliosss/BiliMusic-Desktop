@@ -58,7 +58,7 @@ export function useMobilePlayerSurface(enabled: boolean, open: boolean, tablet: 
   return {
     ref: surface,
     present: enabled && present,
-    releaseDismiss(offset: number, dismissed: boolean) {
+    releaseDismiss: (offset: number, dismissed: boolean) => {
       if (!offset) return
       if (dismissed) dismissOffset.current = offset
       else if (surface.current) animateTo(surface.current, 0, offset)
