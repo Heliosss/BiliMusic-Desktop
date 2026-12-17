@@ -1,6 +1,7 @@
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {lstat, mkdir, readFile, readdir, writeFile} from 'node:fs/promises'
+import {constants} from 'node:fs'
+import {lstat, mkdir, open, readFile, readdir, writeFile} from 'node:fs/promises'
 import {dirname, join, resolve} from 'node:path'
 import type {PluginManifest} from '@bilimusic/plugin-sdk'
 import {build, type Plugin} from 'esbuild'
@@ -92,11 +93,31 @@ async function bundle(directory: string, relative: string, kind: 'logic' | 'stan
   return Buffer.from(code[0].contents)
 }
 
+async function readManifestFile(path: string): Promise<string> {
+  // Keep the validated handle through the read. Windows has no O_NOFOLLOW.
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const stat = await file.stat({bigint: true})
+    const entry = await lstat(path, {bigint: true})
+    if (!stat.isFile() || !entry.isFile() || stat.dev !== entry.dev || stat.ino !== entry.ino || stat.size <= 0n || stat.size > LIMITS.manifest) {
+      throw new Error('Invalid plugin project manifest file')
+    }
+    const bytes = Buffer.alloc(Number(stat.size) + 1)
+    let used = 0
+    while (used < bytes.length) {
+      const {bytesRead} = await file.read(bytes, used, bytes.length - used, null)
+      if (!bytesRead) break
+      used += bytesRead
+    }
+    if (used !== Number(stat.size)) throw new Error('Plugin manifest changed during read')
+    return bytes.toString('utf8', 0, used)
+  } finally {
+    await file.close()
+  }
+}
+
 export async function readProjectManifest(directory: string): Promise<PluginManifest> {
-  const path = join(directory, 'manifest.json')
-  const metadata = await lstat(path)
-  if (!metadata.isFile() || metadata.size <= 0 || metadata.size > LIMITS.manifest) throw new Error('Invalid plugin project manifest file')
-  const manifest = validateManifest(JSON.parse(await readFile(path, 'utf8')))
+  const manifest = validateManifest(JSON.parse(await readManifestFile(join(directory, 'manifest.json'))))
   // Check author input here, never when opening an already signed archive.
   const {views = [], commands = [], slots = []} = manifest.contributes ?? {}
   for (const {icon} of [...views, ...commands, ...slots]) {
