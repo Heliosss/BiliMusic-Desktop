@@ -57,7 +57,7 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 
 ## 2. 保留兼容适配层清单与移除条件
 
-对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 8 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。
+对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 9 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。
 
 | ID | 路径 | 领域 / 类型 | 保留原因 | 目标里程碑 / 任务 | 逐项移除条件 |
 | --- | --- | --- | --- | --- | --- |
@@ -69,6 +69,7 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 | `sync-v2-legacy-cloud-transport` | `src-tauri/src/sync/cloud_transport.rs` | sync / legacy-compat | 未使用的旧云传输格式集中隔离，保留旧配置识别且不静默清除配置。 | M4 / R14 | 确认无旧云传输配置需要识别，且兼容窗口结束后移除。 |
 | `plugin-declaration-v1` | `scripts/plugins/catalog.mjs` | plugins / legacy-format | 旧目录声明 `declaration/1` 与执行包投影并行，兼容旧客户端目录解析。 | M5 / R17 | 旧客户端全部支持新目录声明，且 `declaration/1` 兼容投影不再需要后移除。 |
 | `plugin-bmplugin-v1` | `src/services/pluginRegistry.ts` | plugins / legacy-format | `bmplugin/1` 清单与 `minAppVersion 0.6.0` 旧包继续参与兼容性与安装校验。 | M5 / R17 | 旧 `bmplugin/1` 包与 `minAppVersion 0.6.0` 兼容窗口结束，且不再需要安装校验后移除。 |
+| `capability-selection-legacy-export` | `src/features/plugins/capabilitySelection.ts` | plugins / compatibility-facade | 过渡期保留 `features/plugins/capabilitySelection` 导出路径，内部仅 re-export `domain/capabilitySelection`，避免 m5/R16 及既有引用断链。 | M5 / R16 | 生产调用方、m5、R16 与其他测试全部迁至 domain 路径且确认无外部内部引用后，删除 re-export 与基线条目。 |
 
 此外按任务约束继续保留以下兼容边界：`browse/resolve v1` 内容协议、`catalog.lyrics-search v1` 宿主契约、旧队列迁移与备份命令。
 
