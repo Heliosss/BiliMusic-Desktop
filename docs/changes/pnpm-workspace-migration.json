@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "宿主依赖管理迁移到 pnpm 12 工作区，保留 npm 插件包发布与作者安装流程。",
+  "detail": "根 package.json 固定 packageManager pnpm@12.25.1 并移除 npm workspaces 与 package-lock.json；新增 pnpm-workspace.yaml 与唯一 pnpm-lock.yaml，显式放行已审阅的 core-js 与 esbuild 安装脚本，保持工作区包链接。CI 与发布工作流显式安装同一 pnpm 版本并使用冻结锁安装缓存；release-npm 通过 pnpm pack 生成并校验实际 tarball，外部作者项目继续用 npm 安装验证，发布步骤直接发布该 tarball。普通版与大屏版的 Tauri 开发和构建钩子均使用 pnpm（#239）。迁移宿主脚本、release-notices 与文档命令，按 pnpm 12 约定将参数直接写在脚本名后；bench 归档仍兼容历史 npm 锁文件。"
+}

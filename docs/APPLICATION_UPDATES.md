@@ -6,7 +6,7 @@ Android 手机和平板共用一个安装包，大屏版按架构独立检查。
 
 所有平台共用基础版本号。应用以 `0.4.0.1` 显示版本，最后一段是对应平台及架构的构建号。官网下载页显示基础版本号 `0.4.0`。新版本从构建 1 开始，单平台补丁只增加该平台及架构的构建号。客户端先比较 SemVer，同版本再比较构建号。旧清单缺少 `build` 时按构建 0 处理，因此 0.3.7 仍能识别 0.4.0。已有的 0.4.0 测试客户端需要先覆盖安装带构建号检查的正式包。
 
-本机构建通过 `BILIMUSIC_BUILD_NUMBER` 指定构建号，默认 1，正式构建允许 1–50。例如 `BILIMUSIC_BUILD_NUMBER=2 npm run android:local -- build --ci` 只增加 Android 手机和平板的构建号。Android 和鸿蒙的系统安装序号随构建号增加，iOS 和 macOS 使用独立的 Apple 构建号。应用标识与 Android 签名沿用之前的版本。桌面 CI 可选择安装目标与构建号。
+本机构建通过 `BILIMUSIC_BUILD_NUMBER` 指定构建号，默认 1，正式构建允许 1–50。例如 `BILIMUSIC_BUILD_NUMBER=2 pnpm run android:local build --ci` 只增加 Android 手机和平板的构建号。Android 和鸿蒙的系统安装序号随构建号增加，iOS 和 macOS 使用独立的 Apple 构建号。应用标识与 Android 签名沿用之前的版本。桌面 CI 可选择安装目标与构建号。
 
 发布时，`build-info.json` 为每个安装包记录 `build`。单平台补丁的 `platforms` 仅列出本次生成的包，准备脚本从当前发布清单和 `--previous-updater` 复制其他平台记录，校验构建号递增，并生成新文件名。发布同一版本的回退包时同样使用更高的构建号。
 
@@ -33,7 +33,7 @@ Android 手机和平板共用一个安装包，大屏版按架构独立检查。
 仓库仅包含 `src-tauri/update-public-key.txt` 公钥；私钥不能提交。开发机私钥默认读取 `~/.config/BiliMusic/keys/updater.key`，应离线备份，勿在新发布时重新生成。
 
 ```sh
-npm run build:updater
+pnpm run build:updater
 ```
 
 也支持 `TAURI_SIGNING_PRIVATE_KEY`（私钥内容或路径）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。GitHub Actions 配置同名 Secrets 后自动产出签名更新包；没有配置时仍可构建普通测试安装包。私钥密码为空时不必配置密码 Secret。分发前确认签名公钥与客户端内置公钥一致。
@@ -107,13 +107,13 @@ uv run scripts/release_patch.py --upload-staged-target ohos --staged-dir artifac
 从与当前基础版本一致的干净 Git 提交运行。准备对应平台的工具链与生产插件恢复公钥。本地构建支持显式目标，例如 `mac`（macOS ARM64）、`ios`、`ohos`、`android-large`。车机发布目标需要 `aarch64-linux-android` 和 `armv7-linux-androideabi` 两个 Rust target。Linux 的 `linux-x64` 同时构建 AppImage 和 DEB。Linux ARM64 停止构建。当前 0.5.1 的同版本补丁保留线上已有的 ARM64 下载，例如从 0.5.1 全量发布到 0.5.2 时，候选下载清单会自动移除这两条记录，发布历史仍可引用原有平台 ID。可用逗号组合目标，也可使用上面的预设。iOS 和鸿蒙仍沿用各自的不签名设备安装包交付方式。
 
 ```bash
-npm run release:patch -- --targets mac,ios,ohos --build auto --dry-run
-npm run release:patch -- --targets mac,ios,ohos --build auto
+pnpm run release:patch --targets mac,ios,ohos --build auto --dry-run
+pnpm run release:patch --targets mac,ios,ohos --build auto
 ```
 
 脚本读取 `~/.config/BiliMusic/plugin-signing/deploy.json` 中的 `websiteSsh` 和 `websiteRoot`，支持 `RELEASE_SSH_HOST`、`RELEASE_SSH_USER`、`RELEASE_SITE_ROOT` 覆盖。默认使用已登录的 `gh`、环境变量 `CNB_RELEASE_TOKEN` 与 SSH 配置，也可从环境变量提供凭据。Android 默认读取 `~/.config/BiliMusic/signing/` 中经生产指纹核验的证书和密钥。macOS 和 Windows 沿用本机 Tauri 密钥。候选目录写到 `artifacts/release-patch/`。
 
-已有安装包可用 `--prebuilt-dir <目录>` 跳过构建。该目录可包含合并的 `build-info.json` 和对应包，也可包含云端的 `patch-<目标>` Artifact 目录。脚本核对目标集合、源码、构建号、包大小、SHA-256 和适用签名。已经生成候选且发布中断时，可使用 `npm run release:patch -- --resume-bundle <候选目录>` 使用同一计划续跑。关联反馈时添加 `--feedback <UUID>`。
+已有安装包可用 `--prebuilt-dir <目录>` 跳过构建。该目录可包含合并的 `build-info.json` 和对应包，也可包含云端的 `patch-<目标>` Artifact 目录。脚本核对目标集合、源码、构建号、包大小、SHA-256 和适用签名。已经生成候选且发布中断时，可使用 `pnpm run release:patch --resume-bundle <候选目录>` 使用同一计划续跑。关联反馈时添加 `--feedback <UUID>`。
 
 ### 下载核验与清理
 

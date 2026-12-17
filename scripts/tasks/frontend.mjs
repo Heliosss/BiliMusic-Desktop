@@ -2,7 +2,7 @@ import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {forwardedArgs, runSteps} from './run.mjs'
 
-const pluginSteps = ['npm run build:plugin-sdk', 'npm run build:plugin-ui']
+const pluginSteps = ['pnpm run build:plugin-sdk', 'pnpm run build:plugin-ui']
 
 export const commands = {
   dev: [...pluginSteps, 'vite'],

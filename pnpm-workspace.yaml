@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+
+allowBuilds:
+  core-js: true
+  esbuild: true
+
+linkWorkspacePackages: true
+
+overrides:
+  '@joshwooding/vite-plugin-react-docgen-typescript>glob': 15.0.3

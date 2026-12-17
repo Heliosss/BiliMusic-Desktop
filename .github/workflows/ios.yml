@@ -8,10 +8,10 @@ on:
         default: 1
   push:
     branches: [main, codex/release-0.3.0]
-    paths: ['scripts/tasks/ios.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/ios-player/**', 'scripts/ios-*', 'package*', 'tests/**', '.github/workflows/ios.yml']
+    paths: ['scripts/tasks/ios.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/ios-player/**', 'scripts/ios-*', 'package*.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tests/**', '.github/workflows/ios.yml']
   # Compile the plugin and its toolchain changes in the unsigned archive job.
   pull_request:
-    paths: ['scripts/tasks/ios.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'native/ios-player/**', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.ios.conf.json', 'src-tauri/LaunchScreen.ios.storyboard', 'scripts/ios-*', 'scripts/mobile-version.mjs', 'package.json', 'package-lock.json', '.github/workflows/ios.yml']
+    paths: ['scripts/tasks/ios.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'native/ios-player/**', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.ios.conf.json', 'src-tauri/LaunchScreen.ios.storyboard', 'scripts/ios-*', 'scripts/mobile-version.mjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:
@@ -29,10 +29,14 @@ jobs:
       BILIMUSIC_BUILD_NUMBER: ${{ inputs.build_number || 1 }}
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -43,11 +47,11 @@ jobs:
           cache-on-failure: true
       - run: xcodebuild -version
       - run: brew install xcodegen libimobiledevice
-      - run: npm ci
-      - run: npm test
-      - run: npm run ios:init
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm run ios:init
       - name: Build real-device archive without signing credentials
-        run: npm run ios:build
+        run: pnpm run ios:build
       - run: node scripts/verify-frontend-build.mjs dist standard safari13 ios
       - run: node scripts/ios-verify-acl.mjs
       - uses: actions/upload-artifact@v6

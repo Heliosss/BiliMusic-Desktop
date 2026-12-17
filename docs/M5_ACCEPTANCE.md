@@ -51,13 +51,13 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 
 `runM5Acceptance(rootDir, options)` 通过显式选项 `includeRustHostTests` 区分两种模式，CLI `node scripts/plugins/m5-acceptance.mjs` 与 `--json` 默认 `includeRustHostTests: true`：
 
-- **普通 Node 测试模式**：`npm test` 中的 `tests/r18-independent-replacement.test.mjs` 调用 `runM5Acceptance(root, {includeRustHostTests: false})`，不调用 `cargo test --lib`。此模式报告仍明确区分结果层级：`nodeChecksPassed` 表示所有 Node 层检查是否通过；`nativeHostVerified` 严格为 `false`（仅当全部 3 条 Rust 回退宿主测试实际执行并全部通过时才为 `true`）；`fullAcceptance` 仅在 `nodeChecksPassed && nativeHostVerified` 时为 `true`；`ok` 仅在 `fullAcceptance === true` 时为 `true`；`rollbackDrill.rustHostVerification` 为 `'not_executed'`，并在 `rollbackDrill.rustHostVerificationReason` 写明跳过原因。因此普通 Node 测试绝不冒充完整验收通过，且 Android/iOS/`checks-windows` CI 不再承担桌面 Rust 依赖或冷编译。
-- **完整桌面原生验收模式**：`node scripts/plugins/m5-acceptance.mjs`（含 `--json`）执行完整验收，实际运行全部 3 条真实 Rust `PluginRegistry` 回退宿主测试且每条必须匹配并运行通过 `>= 1` 条用例；通过时 `nativeHostVerified === true`、`fullAcceptance === true`、`ok === true`、`rollbackDrill.rustHostVerification === 'passed'`，失败时为 `'failed'` 且 `ok === false`。桌面 CI 的 `checks` job 在 `npm run test:rust` 与 `npm run bindings:check` 之后执行该完整命令，复用本地已编译的桌面 Rust 缓存并保持 100% 验收强度。
+- **普通 Node 测试模式**：`pnpm test` 中的 `tests/r18-independent-replacement.test.mjs` 调用 `runM5Acceptance(root, {includeRustHostTests: false})`，不调用 `cargo test --lib`。此模式报告仍明确区分结果层级：`nodeChecksPassed` 表示所有 Node 层检查是否通过；`nativeHostVerified` 严格为 `false`（仅当全部 3 条 Rust 回退宿主测试实际执行并全部通过时才为 `true`）；`fullAcceptance` 仅在 `nodeChecksPassed && nativeHostVerified` 时为 `true`；`ok` 仅在 `fullAcceptance === true` 时为 `true`；`rollbackDrill.rustHostVerification` 为 `'not_executed'`，并在 `rollbackDrill.rustHostVerificationReason` 写明跳过原因。因此普通 Node 测试绝不冒充完整验收通过，且 Android/iOS/`checks-windows` CI 不再承担桌面 Rust 依赖或冷编译。
+- **完整桌面原生验收模式**：`node scripts/plugins/m5-acceptance.mjs`（含 `--json`）执行完整验收，实际运行全部 3 条真实 Rust `PluginRegistry` 回退宿主测试且每条必须匹配并运行通过 `>= 1` 条用例；通过时 `nativeHostVerified === true`、`fullAcceptance === true`、`ok === true`、`rollbackDrill.rustHostVerification === 'passed'`，失败时为 `'failed'` 且 `ok === false`。桌面 CI 的 `checks` job 在 `pnpm run test:rust` 与 `pnpm run bindings:check` 之后执行该完整命令，复用本地已编译的桌面 Rust 缓存并保持 100% 验收强度。
 - **失败诊断**：`formatAcceptanceFailureDiagnostics(report)` 汇总所有失败检查项名、失败断言 label 与详情，以及每条失败 Rust 测试的 `filter`、`status`、`signal`、`error`、`runningCount`、`passedCount`、`matchedTests` 与 stderr/stdout 摘要。CLI 失败时也会将该诊断输出到 stderr；`tests/r18-independent-replacement.test.mjs` 在总断言前输出诊断，使日志直接定位具体失败项而非只剩 `false !== true`。
 
 ## 2. 保留兼容适配层清单与移除条件
 
-对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 8 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。
+对应 `scripts/architecture-baseline.mjs` 中 `compatibilityEntries()` 的全部 9 条条目。本轮逐项保留，不删除、不放宽架构守卫，也不减少对应测试。
 
 | ID | 路径 | 领域 / 类型 | 保留原因 | 目标里程碑 / 任务 | 逐项移除条件 |
 | --- | --- | --- | --- | --- | --- |
@@ -69,6 +69,7 @@ R17 矩阵记录的上游依赖仍为 `pending_upstream_pr`：`#220`（Rust 共�
 | `sync-v2-legacy-cloud-transport` | `src-tauri/src/sync/cloud_transport.rs` | sync / legacy-compat | 未使用的旧云传输格式集中隔离，保留旧配置识别且不静默清除配置。 | M4 / R14 | 确认无旧云传输配置需要识别，且兼容窗口结束后移除。 |
 | `plugin-declaration-v1` | `scripts/plugins/catalog.mjs` | plugins / legacy-format | 旧目录声明 `declaration/1` 与执行包投影并行，兼容旧客户端目录解析。 | M5 / R17 | 旧客户端全部支持新目录声明，且 `declaration/1` 兼容投影不再需要后移除。 |
 | `plugin-bmplugin-v1` | `src/services/pluginRegistry.ts` | plugins / legacy-format | `bmplugin/1` 清单与 `minAppVersion 0.6.0` 旧包继续参与兼容性与安装校验。 | M5 / R17 | 旧 `bmplugin/1` 包与 `minAppVersion 0.6.0` 兼容窗口结束，且不再需要安装校验后移除。 |
+| `capability-selection-legacy-export` | `src/features/plugins/capabilitySelection.ts` | plugins / compatibility-facade | 过渡期保留 `features/plugins/capabilitySelection` 导出路径，内部仅 re-export `domain/capabilitySelection`，避免 m5/R16 及既有引用断链。 | M5 / R16 | 生产调用方、m5、R16 与其他测试全部迁至 domain 路径且确认无外部内部引用后，删除 re-export 与基线条目。 |
 
 此外按任务约束继续保留以下兼容边界：`browse/resolve v1` 内容协议、`catalog.lyrics-search v1` 宿主契约、旧队列迁移与备份命令。
 
@@ -84,7 +85,7 @@ R15 已将 `src/app/mainWindowRuntime.ts` 改为委托 `src/runtime/bootAssembly
 
 1. 在工作区外克隆或复制冻结宿主检出，记录 `git rev-parse HEAD`，并运行 `node scripts/plugins/m5-compat-matrix.mjs --json` 保存输出（宿主版本、`hostApiVersion`、SDK/UI/Tools 版本与六个契约摘要）。演练期间宿主源码、SDK、UI、Tools、契约文件与原始签名包均不得修改。
 2. 准备冻结的真实签名原包 `licpp.music-charts@0.2.4`（来自官方 Release），独立计算并记录 SHA-256；与 `docs/M3_ACCEPTANCE.md` 记录的 `5823f7b2994804bc02909d10cb1bf93671177be981ca20ddc65590371f5d95ff` 核对一致后再使用。
-3. 构建公开工具链并确认 CLI 可用：`npm run build:plugin-tools`，确认 `packages/plugin-tools/dist/cli.mjs` 存在。使用 Node.js 22 或更新版本。
+3. 构建公开工具链并确认 CLI 可用：`pnpm run build:plugin-tools`，确认 `packages/plugin-tools/dist/cli.mjs` 存在。使用 Node.js 22 或更新版本。
 4. 准备独立作者目录（如 `/tmp/r18-independent-author`）与临时构建输出目录（如 `/tmp/r18-sample-build`），不要把 `.bmplugin` 或依赖目录留在宿主工作区。
 
 ### 3.2 独立修改样本
@@ -149,7 +150,7 @@ R15–R18 没有引入数据库结构变更。演练只回退代码，保留用�
 
 每批执行 `git diff --cached --stat` 和 `git diff --cached --check`。若从该批合入后的精确文件树开始演练，`git diff --cached --exit-code "$before" --` 应返回 0。若需保留主线后续改动，逐项核对差异，避免覆盖无关工作。
 
-运行该批专项验证，再运行 `npm run architecture:baseline:check`、`node --test tests/architecture-boundaries.test.mjs tests/architecture-guards.test.mjs` 和 `python3 scripts/release_changelog.py --check`。保存结果与架构例外数，按回退目标原有基线核对。遇到冲突或验证失败就停止，保留现场。通过后在临时分支提交该批回退并确认工作区干净，再处理下一批。
+运行该批专项验证，再运行 `pnpm run architecture:baseline:check`、`node --test tests/architecture-boundaries.test.mjs tests/architecture-guards.test.mjs` 和 `python3 scripts/release_changelog.py --check`。保存结果与架构例外数，按回退目标原有基线核对。遇到冲突或验证失败就停止，保留现场。通过后在临时分支提交该批回退并确认工作区干净，再处理下一批。
 
 ## 5. 多端真机验收待验清单
 

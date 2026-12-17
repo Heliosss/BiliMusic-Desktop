@@ -19,13 +19,13 @@
 ## 2. 自动检查（可复现）
 
 ```sh
-npm run test:rust -- blob::                      # 数据面、根迁移、审计、诊断
-npm run test:rust -- blob_performance_spike -- --ignored --nocapture
+pnpm run test:rust blob::                      # 数据面、根迁移、审计、诊断
+pnpm run test:rust blob_performance_spike -- --ignored --nocapture
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --check --manifest-path src-tauri/Cargo.toml
-npm run bindings:check
-npm test
-npm run build
+pnpm run bindings:check
+pnpm test
+pnpm run build
 ```
 
 - [ ] 全部通过。`blob_performance_spike` 打印的写入/读取吞吐、随机读 p95、

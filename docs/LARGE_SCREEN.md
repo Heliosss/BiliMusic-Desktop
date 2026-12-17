@@ -23,14 +23,14 @@
 ## 开发与构建
 
 ```sh
-npm run dev:large-screen
-npm run build:large-screen
-npm run android:large-screen
+pnpm run dev:large-screen
+pnpm run build:large-screen
+pnpm run android:large-screen
 ```
 
-本地 Android 环境使用 `scripts/android-local.mjs`。大屏构建会复制当前工作区源码到忽略目录 `artifacts/build/large-screen/source`，使用单独 Cargo 缓存与生成工程，不改手机版的生成目录。前端输出为 `dist-large-screen`，安装包输出到 `artifacts/BiliMusic-版本号-Android-LargeScreen`。`-- --debug` 可构建调试包；正式构建产生未签名APK，签名后安装。
+本地 Android 环境使用 `scripts/android-local.mjs`。大屏构建会复制当前工作区源码到忽略目录 `artifacts/build/large-screen/source`，使用单独 Cargo 缓存与生成工程，不改手机版的生成目录。前端输出为 `dist-large-screen`，安装包输出到 `artifacts/BiliMusic-版本号-Android-LargeScreen`。`--debug` 可构建调试包；正式构建产生未签名APK，签名后安装。
 
-公共服务、播放器、同步和原生桥有改动时，分别验证 `npm run build` 与 `npm run build:large-screen`。大屏视图在 `src/large-screen`；公共主题继续来自 `src/styles/global.css`、`theme.css`。Android平台身份和大屏布局身份独立，不能让大屏误用桌面音频。
+公共服务、播放器、同步和原生桥有改动时，分别验证 `pnpm run build` 与 `pnpm run build:large-screen`。大屏视图在 `src/large-screen`；公共主题继续来自 `src/styles/global.css`、`theme.css`。Android平台身份和大屏布局身份独立，不能让大屏误用桌面音频。
 
 ## 验证
 

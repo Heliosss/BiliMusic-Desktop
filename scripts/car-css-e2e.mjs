@@ -236,7 +236,7 @@ let profile
 try {
   if (args.includes('--build')) {
     const vite = join(root, 'node_modules/vite/bin/vite.js')
-    if (!existsSync(vite)) throw new Error('vite is not installed; run npm ci first')
+    if (!existsSync(vite)) throw new Error('vite is not installed; run pnpm install first')
     const build = spawnSync(process.execPath, [vite, 'build', '--mode', 'large-screen'], {cwd: root, stdio: 'inherit'})
     if (build.status !== 0) throw new Error('vite build --mode large-screen failed')
   }

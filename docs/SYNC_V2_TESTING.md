@@ -22,7 +22,7 @@
 
 前一轮日志保存在被忽略的 `artifacts/checks/sync-v2/request-limits-2026-11-16/`。模拟测试验证所覆盖的中断恢复和一致性，不代表已进行真实坚果云额度压力或各端安装包验收。
 
-复现新增用例：`npm run test:rust -- sync::`；全量、随机压力和跨端代码检查沿用下文入口。
+复现新增用例：`pnpm run test:rust sync::`；全量、随机压力和跨端代码检查沿用下文入口。
 
 ## 环境与复现
 
@@ -33,16 +33,16 @@
 node scripts/test-sync.mjs --all
 
 # 故障矩阵、随机时序、5000 首冷恢复等专门场景
-npm run test:sync
+pnpm run test:sync
 
 # 默认 128 个种子的长随机测试
-npm run test:sync:stress
+pnpm run test:sync:stress
 
 # 只重放指定场景、指定种子
 node scripts/test-sync.mjs --seed 42 --filter production_library_random_offline_edits_restarts_deletes_and_readds_converge
 
 # 前端同步生命周期、逐项冲突选择及应用其他功能回归
-npm test
+pnpm test
 ```
 
 `--seeds N` 可扩展到 4096 个种子；`--seed N --seeds M` 从 N 开始运行 M 个。以上入口只生成测试程序，不构建或分发安装包。真实服务测试保留为显式 ignored，不由这些命令开启。

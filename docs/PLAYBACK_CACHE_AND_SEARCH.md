@@ -17,4 +17,4 @@
 - B 站实际联想接口 smoke test，返回不带 HTML 的建议词。
 - ego 浏览器组件检查：候选键盘选择、过期响应隔离、网络失败退回普通输入，以及移动端设置排版。浏览器内 IPC 使用测试替身，不代表原生离线播放实机体验。
 
-运行：`cargo test --offline --manifest-path src-tauri/Cargo.toml --lib`、`npm test`、`npm run build`。联网 smoke test：`cargo test --offline --manifest-path src-tauri/Cargo.toml --lib live_search_suggestions -- --ignored`。
+运行：`cargo test --offline --manifest-path src-tauri/Cargo.toml --lib`、`pnpm test`、`pnpm run build`。联网 smoke test：`cargo test --offline --manifest-path src-tauri/Cargo.toml --lib live_search_suggestions -- --ignored`。

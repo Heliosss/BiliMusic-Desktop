@@ -21,12 +21,12 @@
 可复用检查命令：
 
 ```sh
-npm test
-npm run test:rust
-npm run build
-npm run build:large-screen
+pnpm test
+pnpm run test:rust
+pnpm run build
+pnpm run build:large-screen
 node scripts/android-local.mjs test --tests '*OutputGainTest' --tests '*BackgroundPlaybackTest'
-npm run ohos:check
+pnpm run ohos:check
 ```
 
 以下保留首版设计依据和独立数字增益器的后续验证路线。

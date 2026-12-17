@@ -30,4 +30,4 @@
 
 ## 回归测试
 
-`tests/song-recognition.test.mjs` 通过实际服务入口和 mock IPC 验证三个用途的长标题、实体、版本、查询次数、去重、失败与账号 ABA。原有 `lyric-query`、`automatic-lyrics`、`music-match-ranking`、`external-song-match` 和 `playlist-import` 测试保留各功能的接受与拒绝边界。执行 `npm test`、`npm run build` 和 `npm run build:large-screen`。
+`tests/song-recognition.test.mjs` 通过实际服务入口和 mock IPC 验证三个用途的长标题、实体、版本、查询次数、去重、失败与账号 ABA。原有 `lyric-query`、`automatic-lyrics`、`music-match-ranking`、`external-song-match` 和 `playlist-import` 测试保留各功能的接受与拒绝边界。执行 `pnpm test`、`pnpm run build` 和 `pnpm run build:large-screen`。

@@ -368,7 +368,7 @@ def main():
         prepare_hap()
     elif args.action == 'build':
         prepare_hap()
-        run(['npm', 'run', 'build', '--', '--outDir', BASE / 'frontend'], cwd=ROOT, env={**os.environ, 'VITE_BILIMUSIC_PLATFORM': 'ohos'})
+        run(['pnpm', 'run', 'build', '--outDir', BASE / 'frontend'], cwd=ROOT, env={**os.environ, 'VITE_BILIMUSIC_PLATFORM': 'ohos'})
         # The pinned Harmony fork and the shared frontend use different Tauri minor versions.
         run(['cargo', 'tauri', 'ohos', 'build', '--ci', '--ignore-version-mismatches',
              '--target', args.target, '--', '--locked'], cwd=APP, env=env)

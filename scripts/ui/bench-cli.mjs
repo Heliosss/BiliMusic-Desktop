@@ -5,7 +5,7 @@ import {summarize, csv} from './bench-stats.mjs'
 const {values} = parseArgs({options: {out: {type: 'string'}, prepared: {type: 'string'}, quick: {type: 'boolean'}, input: {type: 'string'}, help: {type: 'boolean'}}})
 if (values.help) {
   console.log(
-    'npm run bench:plugin-ui -- [--out NEW_DIR] [--prepared BUILD_DIR | --input raw.json] [--quick]\nOn the macOS reference host, build two isolated release windows, then alternate 5 warm-ups and 30 samples per theme. --quick is for diagnosis only. --input rechecks a full capture without launching any windows.'
+    'pnpm run bench:plugin-ui [--out NEW_DIR] [--prepared BUILD_DIR | --input raw.json] [--quick]\nOn the macOS reference host, build two isolated release windows, then alternate 5 warm-ups and 30 samples per theme. --quick is for diagnosis only. --input rechecks a full capture without launching any windows.'
   )
   process.exit(0)
 }

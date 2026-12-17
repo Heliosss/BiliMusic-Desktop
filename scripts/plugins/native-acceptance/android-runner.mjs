@@ -10,6 +10,7 @@ import {buildDesktopV4, createDesktopTrust} from '../catalog.mjs'
 import {artworkResponses} from './artwork.mjs'
 import {servePlayback} from './playback.mjs'
 import {generateKeys, prepareRegistry, prepareSource, repository} from './source.mjs'
+import {pnpmCli} from '../package-manager.mjs'
 
 const serial = process.argv[2]
 assert.match(serial ?? '', /^emulator-\d+$/, 'Pass an Android emulator serial number')
@@ -33,9 +34,10 @@ assert.equal(property('ro.product.cpu.abi'), 'arm64-v8a')
 assert.ok(Number(property('ro.build.version.sdk')) >= 26)
 const base = join(repository, 'artifacts/plugin-framework-optimization/acceptance-fixes')
 const nodeModules = process.env.BILIMUSIC_QA_NODE_MODULES ?? join(repository, 'node_modules')
-const lock = JSON.parse(await readFile(join(repository, 'package-lock.json'), 'utf8'))
+const lock = await readFile(join(repository, 'pnpm-lock.yaml'), 'utf8')
+const lockedCli = /^ {2}['"]?@tauri-apps\/cli@([^'":\s]+)['"]?:$/m.exec(lock)?.[1]
 const cli = JSON.parse(await readFile(join(nodeModules, '@tauri-apps/cli/package.json'), 'utf8'))
-assert.equal(cli.version, lock.packages['node_modules/@tauri-apps/cli'].version, 'Install the project locked Tauri CLI')
+assert.equal(cli.version, lockedCli, 'Install the project locked Tauri CLI')
 await mkdir(base, {recursive: true})
 const run = await mkdtemp(join(base, 'android-emulator-'))
 console.log('Android emulator evidence: ' + run)
@@ -150,14 +152,15 @@ const env = {
   VITE_BILIMUSIC_QA_BUSINESS: checkBusiness ? '1' : '0',
   VITE_BILIMUSIC_PLUGIN_QA_LAYOUT: car ? 'car' : edition === '--tablet' ? 'tablet' : 'phone'
 }
-const runTool = (program, args) =>
+const runTool = (program, args, options = {}) =>
   new Promise((resolve, reject) => {
-    const child = spawn(program, args, {env, cwd: source, stdio: 'inherit'})
+    const child = spawn(program, args, {env, cwd: source, stdio: 'inherit', ...options})
     child.once('error', reject)
     child.once('exit', code => (code === 0 ? resolve() : reject(Error('Android tool exited with ' + code))))
   })
 const runNode = (...args) => runTool(process.execPath, args)
-const tauri = (...args) => runTool('npm', ['run', 'tauri', '--', 'android', ...args])
+const pnpm = pnpmCli()
+const tauri = (...args) => runTool(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'android', ...args], pnpm.shell ? {shell: true} : {})
 const deadline = new AbortController()
 let reverse = false
 let installed = false

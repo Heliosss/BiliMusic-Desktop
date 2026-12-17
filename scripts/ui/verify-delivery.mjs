@@ -122,7 +122,7 @@ export function verify(doc, root) {
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const {values} = parseArgs({options: {manifest: {type: 'string'}, help: {type: 'boolean'}}})
-  if (values.help) console.log('npm run verify:ui-plugin -- --manifest delivery.json    Verify local files, release metadata, evidence, raw timing samples and two-person sign-off.')
+  if (values.help) console.log('pnpm run verify:ui-plugin --manifest delivery.json    Verify local files, release metadata, evidence, raw timing samples and two-person sign-off.')
   else {
     const path = resolve(values.manifest ?? 'delivery.json')
     const errors = verify(JSON.parse(readFileSync(path, 'utf8')), dirname(path))

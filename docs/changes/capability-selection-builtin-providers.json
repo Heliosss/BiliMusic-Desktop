@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "抽取共享能力选择规则，支持多内置歌词源独立选择并新增歌词边界守卫。",
+  "detail": "新增无依赖的 domain/capabilitySelection 纯规则与 features/plugins 兼容导出，迁移歌词搜索、插件歌词源与工作区引用；内置歌词源新增 key 与 builtInProviders/selectBuiltInProvider，显式缺失不回退、重复 key 确定性拒绝并保留旧选择形状；新增 lyrics-no-plugin-internals 方向规则（精确允许 TrackLyricsDialog 到 lyricProviders 一条边），并在 M5 验收中记录第 9 条兼容条目。"
+}

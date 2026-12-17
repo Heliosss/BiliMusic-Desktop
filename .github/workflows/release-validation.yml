@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          package-manager-cache: false
       - run: python scripts/release_changelog.py --check
       - run: python scripts/release_changelog.py --pending >> "$GITHUB_STEP_SUMMARY"
       - run: python -m unittest discover -s scripts/tests -p 'test_release*.py' -v
@@ -47,6 +48,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          package-manager-cache: false
       - run: python scripts/release_changelog.py --check
       - run: python -m unittest discover -s scripts/tests -p 'test_release*.py' -v
       - run: python -m unittest scripts/tests/test_deploy_website.py scripts/tests/test_cnb_release.py

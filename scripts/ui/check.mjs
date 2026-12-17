@@ -8,11 +8,12 @@ import {inspect} from './inspect.mjs'
 import {checkVirtualRows} from './virtual.mjs'
 import {checkLists} from './library.mjs'
 import {preview} from './browser.mjs'
+import {runPnpm} from '../plugins/package-manager.mjs'
 
 const {values} = parseArgs({options: {'static-only': {type: 'boolean'}, all: {type: 'boolean'}, surface: {type: 'string'}, base: {type: 'string'}, built: {type: 'boolean'}, help: {type: 'boolean', short: 'h'}}})
 if (values.help) {
   console.log(
-    'npm run check:ui -- [--all | --surface <id> | --base <sha>] [--built] [--static-only]\n--built reuses local builds. Set UI_RESULTS to change the report directory.\nSurfaces: ' +
+    'pnpm run check:ui [--all | --surface <id> | --base <sha>] [--built] [--static-only]\n--built reuses local builds. Set UI_RESULTS to change the report directory.\nSurfaces: ' +
       JSON.parse(read('tests/ui/surfaces.json'))
         .map(s => s.id)
         .join(', ')
@@ -37,7 +38,7 @@ if (!chosen.length) throw new Error('Unknown surface ' + values.surface)
 const cases = new Set(chosen.flatMap(entry => entry.cases))
 const coverage = {files: sources.size, surfaces: chosen.map(s => s.id), cases: [...cases], errors: [...inventoryErrors(all, sources), ...controlErrors(all, JSON.parse(read('tests/ui/controls.json')))], passed: false}
 function build(target) {
-  if (!values.built) execFileSync('npm', ['run', target], {stdio: 'inherit', env: {...process.env, STORYBOOK_DISABLE_TELEMETRY: '1'}})
+  if (!values.built) runPnpm(process.cwd(), ['run', target], {stdio: 'inherit', env: {...process.env, STORYBOOK_DISABLE_TELEMETRY: '1'}})
 }
 async function run() {
   for (const id of cases) if (!['application', 'large', 'window', 'history', 'controls', 'lists', 'inventory'].includes(id)) coverage.errors.push('Unknown case ' + id)

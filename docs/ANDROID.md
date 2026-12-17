@@ -31,17 +31,17 @@ python tools/android-widget/mk-density.py --scale 1.46 --suffix roomy
 macOS 可以使用项目内的环境入口，自动查找用户目录下的 JDK 17 和 Android SDK，仅为本次命令设置环境，不修改全局 Java：
 
 ```sh
-npm run android:local -- doctor  # 检查组件与 Rust ARM64 目标
-npm run android:local -- build   # 首次自动生成工程，再构建 Release APK
-npm run android:local -- test    # 原生播放器与界面组件单元测试
+pnpm run android:local doctor  # 检查组件与 Rust ARM64 目标
+pnpm run android:local build   # 首次自动生成工程，再构建 Release APK
+pnpm run android:local test    # 原生播放器与界面组件单元测试
 ```
 
 大屏版默认构建一个包含 ARM64 和 ARMv7 的 APK，由 Android 选择设备支持的 ABI。排查特定设备时可以单独构建一个架构：
 
 ```sh
 rustup target add aarch64-linux-android armv7-linux-androideabi
-npm run android:large-screen                  # ARM64 + ARMv7
-npm run android:large-screen -- --target armv7 # 单架构诊断包
+pnpm run android:large-screen                  # ARM64 + ARMv7
+pnpm run android:large-screen --target armv7 # 单架构诊断包
 ```
 
 输出位于 `artifacts/BiliMusic-版本号-Android-LargeScreen/`，通用包文件名包含 `universal`。APK 的最低系统版本为 Android 8.0，界面的兼容基线为 Chromium 66 的 Android System WebView。官网显示一个通用下载项，发布清单保留 ARM64、ARMv7 两条更新记录，供旧版客户端覆盖更新。
@@ -88,19 +88,19 @@ node scripts/android-car-smoke.mjs emulator-5584 /path/to/signed-universal.apk \
 默认 SDK 在 `~/Library/Android/sdk`，JDK 在 `~/Library/Java/JavaVirtualMachines/`。自定义位置可设置 `ANDROID_HOME`、`NDK_HOME`、`BILIMUSIC_ANDROID_JAVA_HOME`。本地 Release 包仍需签名；要覆盖官网版本，必须沿用原发布签名。
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 rustup target add aarch64-linux-android
-npm run android:init
-npm run android:dev
+pnpm run android:init
+pnpm run android:dev
 # 正式 release（发布前需要配置自己的签名）
-npm run android:build
+pnpm run android:build
 # 优化后的 Release APK（签名后可安装）
-npm run tauri -- android build --apk --target aarch64
+pnpm run tauri android build --apk --target aarch64
 ```
 
 原生 Gradle 工程由 Tauri CLI 在 `src-tauri/gen/android` 生成，不提交含本机路径的生成物；`scripts/android-prepare.mjs` 补齐网络配置与图标。修改原生播放器请编辑 `native/android-player`。
 
-升级到 Tauri 2.12 后，旧生成工程可能仍使用 Gradle 8 或旧的 wry JNI 调用，后者会导致启动闪退。CLI 重新执行 init 时会保留已存在的模板文件。若出现旧模板提示，请将 `src-tauri/gen/android` 改名备份，再执行 `npm run android:local -- init` 或 `npm run android:init`，并沿用原签名配置。车机脚本使用单独的生成工程。
+升级到 Tauri 2.12 后，旧生成工程可能仍使用 Gradle 8 或旧的 wry JNI 调用，后者会导致启动闪退。CLI 重新执行 init 时会保留已存在的模板文件。若出现旧模板提示，请将 `src-tauri/gen/android` 改名备份，再执行 `pnpm run android:local init` 或 `pnpm run android:init`，并沿用原签名配置。车机脚本使用单独的生成工程。
 
 Release APK 会经过 R8 压缩。Rust 通过 JNI 按类名和方法名调用 `gen/android` 里的 wry 胶水（`RustWebView`、`Ipc` 等），R8 看不到这些调用；wry 自带的 `proguard-wry.pro` 只按方法白名单保留，wry 0.55 新增的 `RustWebView.getCookies`（`cookies_for_url` 读取 Cookie 用）和 `clearAllBrowsingData` 不在名单里，会从 Release 包里被删掉，Android 的网易云网页登录第一次读 Cookie 就在主线程抛 `NoSuchMethodError` 闪退。`scripts/android-prepare.mjs` 生成 `app/proguard-bilimusic-jni.pro` 按类整体保留这些胶水，`android-build` 在签名前还会检查 dex 里仍有这些方法。
 

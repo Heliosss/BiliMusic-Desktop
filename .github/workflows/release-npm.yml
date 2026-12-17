@@ -37,10 +37,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
           registry-url: https://registry.npmjs.org
       # Node 22 ships npm 10, which cannot exchange the OIDC token; trusted
       # publishing needs npm CLI 11.5.1 or later.
@@ -50,26 +54,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - name: Build the SDK runtime and declarations
-        run: npm run build:plugin-sdk
+        run: pnpm run build:plugin-sdk
       - name: Check the committed SDK runtime
         run: git diff --exit-code -- packages/plugin-sdk/*.mjs
       - name: Check the generated permission artifacts
         run: node scripts/plugins/generate-permissions.mjs --check
-      - run: npm run plugins:contracts -- --check
+      - run: pnpm run plugins:contracts --check
       - name: Run the JavaScript tests
         run: |
-          npm test
-          npm run test:plugin-integration
+          pnpm test
+          pnpm run test:plugin-integration
           node --test tests/workspace.test.mjs packages/plugin-sdk/sdk.test.mjs packages/plugin-sdk/contract.test.mjs packages/plugin-sdk/webview.test.mjs
       - name: Build the frontend
-        run: npm run build
+        run: pnpm run build
       - name: Test the plugin runtime
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential
-          npm run test:rust -- plugin_runtime
+          pnpm run test:rust plugin_runtime
       - name: Check the version and dist-tag
         env:
           PACKAGE: ${{ inputs.package }}
@@ -88,9 +92,7 @@ jobs:
       - name: Validate the packed files
         env:
           PACKAGE: ${{ inputs.package }}
-        run: |
-          npm pack --silent --workspace "packages/$PACKAGE" --dry-run --json > "$RUNNER_TEMP/pack.json"
-          node scripts/plugins/check-npm-pack.mjs "$PACKAGE" "$RUNNER_TEMP/pack.json"
+        run: node scripts/plugins/pack-package.mjs "$PACKAGE" "$RUNNER_TEMP/pack" "$RUNNER_TEMP/pack-report.json"
       - name: Publish to npm
         env:
           PACKAGE: ${{ inputs.package }}
@@ -99,7 +101,8 @@ jobs:
         run: |
           name="$(node -p "require('./packages/$PACKAGE/package.json').name")"
           version="$(node -p "require('./packages/$PACKAGE/package.json').version")"
-          args=(--workspace "packages/$PACKAGE" --tag "$DIST_TAG" --access public)
+          tarball="$(node -p "JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/pack-report.json', 'utf8')).path")"
+          args=("$tarball" --tag "$DIST_TAG" --access public)
           if [ "$DRY_RUN" = "true" ]; then
             args+=(--dry-run)
           else

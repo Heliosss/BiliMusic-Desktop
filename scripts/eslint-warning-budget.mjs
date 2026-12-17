@@ -57,7 +57,7 @@ if (update) {
   if (reduced.length) {
     console.log('\nFewer warnings than the budget:')
     for (const line of reduced) console.log(`  ${line}`)
-    console.log('Run `npm run lint:update-budget` to lock the reduction in.')
+    console.log('Run `pnpm run lint:update-budget` to lock the reduction in.')
   }
   if (errors) console.error(`\nESLint reported ${errors} error${errors === 1 ? '' : 's'}.`)
   if (errors || increased.length) process.exitCode = 1

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp, mkdir, readFile, rm, unlink, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, createRuntimeGraph, formatArchitectureGuardReport, validateArchitectureExceptions, verifyArchitectureGuards} from '../scripts/architecture-guards.mjs'
+import {FORBIDDEN_DIRECTION_RULES, checkExternalStateWrites, checkForbiddenDirections, checkRuntimeCycles, createRuntimeGraph, formatArchitectureGuardReport, validateArchitectureExceptions, verifyArchitectureGuards} from '../scripts/architecture-guards.mjs'
 
 const entryPoints = ['src/main.tsx', 'src/large-screen/main.tsx']
 
@@ -14,8 +14,10 @@ const baselineFiles = {
 import {Panel} from './features/settings/Panel'
 import {modelValue} from './domain/model'
 import {alpha} from './features/alpha/a'
+import {TrackLyricsDialog} from './features/lyrics/TrackLyricsDialog'
+import {lyricSearch} from './features/lyrics/lyricSearch'
 
-export const main = () => installShell() + Panel() + modelValue + alpha()
+export const main = () => installShell() + Panel() + modelValue + alpha() + TrackLyricsDialog() + lyricSearch
 `,
   'src/large-screen/main.tsx': `import {LargeDialog} from './LargeDialog'
 
@@ -51,6 +53,18 @@ export function clearError() {
 export const alpha = () => beta()
 `,
   'src/features/beta/b.ts': `export const beta = () => 1
+`,
+  'src/features/lyrics/lyricSearch.ts': `export const lyricSearch = () => 1
+`,
+  'src/features/lyrics/TrackLyricsDialog.tsx': `import {lyricProviders} from '../plugins/lyricProviders'
+
+export const TrackLyricsDialog = () => lyricProviders
+`,
+  'src/features/plugins/lyricProviders.ts': `export const lyricProviders = () => 1
+`,
+  'src/features/plugins/capabilitySelection.ts': `export const capabilitySelection = () => 1
+`,
+  'src/features/plugins/workspace.ts': `export const workspace = () => 1
 `
 }
 
@@ -669,5 +683,67 @@ test('exception metadata validation rejects invalid milestones, mismatched tasks
     const mismatchReport = formatArchitectureGuardReport(mismatchResult)
     assert.match(mismatchReport, /exception-metadata:task-milestone-mismatch/)
     assert.match(mismatchReport, /R07.*M4/)
+  })
+})
+
+test('lyrics modules cannot import plugin internals except the exact TrackLyricsDialog adapter edge', async () => {
+  await withFixture(async root => {
+    const allowed = 'src/features/lyrics/TrackLyricsDialog.tsx -> src/features/plugins/lyricProviders.ts'
+    const rule = FORBIDDEN_DIRECTION_RULES.find(entry => entry.rule === 'lyrics-no-plugin-internals')
+    assert.ok(rule)
+    assert.equal(Object.isFrozen(rule), true)
+    assert.equal(Object.isFrozen(rule.allowedEdges), true)
+    assert.deepEqual(rule.allowedEdges, [allowed])
+
+    const lyricSearch = join(root, 'src/features/lyrics/lyricSearch.ts')
+    const originalSearch = await readFile(lyricSearch, 'utf8')
+    await writeFile(lyricSearch, `import {capabilitySelection} from '../plugins/capabilitySelection'\nexport const lyricSearch = capabilitySelection\n`, 'utf8')
+    const failed = await runGuards(root)
+    assert.equal(failed.ok, false)
+    const violation = failed.directionViolations.find(entry => entry.rule === 'lyrics-no-plugin-internals' && entry.from === 'src/features/lyrics/lyricSearch.ts' && entry.to === 'src/features/plugins/capabilitySelection.ts')
+    assert.ok(violation, formatArchitectureGuardReport(failed))
+    assert.equal(failed.summary.staleDirectionExceptions, 0)
+    assert.equal(failed.summary.exceptionMetadataViolations, 0)
+    const report = formatArchitectureGuardReport(failed)
+    assert.match(report, /lyrics-no-plugin-internals/)
+    assert.match(report, /src\/features\/lyrics\/lyricSearch\.ts -> src\/features\/plugins\/capabilitySelection\.ts/)
+    await writeFile(lyricSearch, originalSearch, 'utf8')
+    const restored = await runGuards(root)
+    assert.equal(restored.ok, true, formatArchitectureGuardReport(restored))
+    assert.equal(restored.summary.directionViolations, 0)
+
+    const dialog = join(root, 'src/features/lyrics/TrackLyricsDialog.tsx')
+    const originalDialog = await readFile(dialog, 'utf8')
+    await writeFile(
+      dialog,
+      `${originalDialog}
+import {workspace} from '../plugins/workspace'
+export const usesWorkspace = () => workspace
+`,
+      'utf8'
+    )
+    const failedDialog = await runGuards(root)
+    assert.equal(failedDialog.ok, false)
+    const workspaceViolation = failedDialog.directionViolations.find(entry => entry.rule === 'lyrics-no-plugin-internals' && entry.from === 'src/features/lyrics/TrackLyricsDialog.tsx' && entry.to === 'src/features/plugins/workspace.ts')
+    assert.ok(workspaceViolation, formatArchitectureGuardReport(failedDialog))
+    assert.equal(
+      failedDialog.directionViolations.some(entry => entry.to === 'src/features/plugins/lyricProviders.ts'),
+      false
+    )
+    await writeFile(dialog, originalDialog, 'utf8')
+    const restoredDialog = await runGuards(root)
+    assert.equal(restoredDialog.ok, true, formatArchitectureGuardReport(restoredDialog))
+
+    const helper = join(root, 'src/features/lyrics/helper.ts')
+    await writeFile(helper, `import {lyricProviders} from '../plugins/lyricProviders'\nexport const helper = lyricProviders\n`, 'utf8')
+    await writeFile(lyricSearch, `import {helper} from './helper'\nexport const lyricSearch = helper\n`, 'utf8')
+    const failedHelper = await runGuards(root)
+    assert.equal(failedHelper.ok, false)
+    const helperViolation = failedHelper.directionViolations.find(entry => entry.rule === 'lyrics-no-plugin-internals' && entry.from === 'src/features/lyrics/helper.ts' && entry.to === 'src/features/plugins/lyricProviders.ts')
+    assert.ok(helperViolation, formatArchitectureGuardReport(failedHelper))
+    await unlink(helper)
+    await writeFile(lyricSearch, originalSearch, 'utf8')
+    const finalRestored = await runGuards(root)
+    assert.equal(finalRestored.ok, true, formatArchitectureGuardReport(finalRestored))
   })
 })

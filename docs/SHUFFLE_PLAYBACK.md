@@ -34,8 +34,8 @@ BiliMusic 采用有放回的逐次随机抽取容易反复抽到少数歌曲，�
 ```sh
 node --test tests/shuffle.test.mjs tests/shuffle-native.test.mjs tests/player.test.mjs tests/ios-player.test.mjs tests/ohos-queue.test.mjs
 node scripts/android-local.mjs test
-npm test
-npx tsc --noEmit
+pnpm test
+pnpm exec tsc --noEmit
 ```
 
 修改评分或轮次规则时，需同步原生实现和共同 fixture，并通过真实 ArkTS／Swift／Kotlin 编译；仅通过 Node 的 ArkTS 转译测试不足以验证平台语法。

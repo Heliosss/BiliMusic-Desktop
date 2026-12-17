@@ -2,9 +2,9 @@ name: plugin-registry-validation
 on:
   workflow_dispatch:
   push:
-    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
+    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
   pull_request:
-    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
+    paths: ['crates/plugin-platform-codec/**', 'plugins/**', 'packages/plugin-*/**', 'package*.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/plugins/**', 'scripts/tests/test_plugin_*.mjs', 'src-tauri/src/infrastructure/plugins/**', 'src/services/applicationServiceRoutes.json', 'src/services/permissionLabels.generated.ts', 'tests/limits-generator.test.mjs', 'tests/permissions-generator.test.mjs', 'tests/plugin-protocols.test.mjs', 'tests/fixtures/ui-plugin/protocols.json', 'docs/plugin-platform/PROTOCOLS.md', '.github/workflows/plugin-validation.yml']
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -18,18 +18,22 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build:plugin-sdk
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugin-sdk
       - run: git diff --exit-code -- packages/plugin-sdk/*.mjs
-      - run: npm run build:plugin-tools
-      - run: npm run build:plugin-ui
+      - run: pnpm run build:plugin-tools
+      - run: pnpm run build:plugin-ui
       - run: git diff --exit-code -- packages/plugin-ui/*.mjs packages/plugin-ui/*.d.mts
       - run: node scripts/plugins/generate-permissions.mjs --check
-      - run: npm run plugins:contracts -- --check
+      - run: pnpm run plugins:contracts --check
       - run: node scripts/plugins/generate-limits.mjs --check
       - run: node scripts/plugins/catalog.mjs validate
       - run: node --test scripts/tests/test_plugin_catalog.mjs scripts/tests/test_plugin_submission.mjs scripts/tests/test_npm_pack.mjs packages/plugin-sdk/sdk.test.mjs packages/plugin-sdk/contract.test.mjs packages/plugin-sdk/webview.test.mjs packages/plugin-tools/*.test.mts tests/permissions-generator.test.mjs tests/limits-generator.test.mjs tests/plugin-protocols.test.mjs
@@ -40,14 +44,18 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       - run: cargo test --manifest-path crates/plugin-platform-codec/Cargo.toml
       - run: cargo run --manifest-path crates/plugin-platform-codec/Cargo.toml --features specta-export --bin export-codec-types -- --check packages/plugin-platform/src/generated/rust-globals.ts
-      - run: npm run check:generated -w @bilimusic/plugin-platform
-      - run: npm run typecheck -w @bilimusic/plugin-platform
-      - run: npm test -w @bilimusic/plugin-platform
+      - run: pnpm --filter @bilimusic/plugin-platform run check:generated
+      - run: pnpm --filter @bilimusic/plugin-platform run typecheck
+      - run: pnpm --filter @bilimusic/plugin-platform test

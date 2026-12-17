@@ -7,14 +7,15 @@ import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
 import {checkAndroidTemplate} from './android-glue.mjs'
 import {androidLargeScreenTarget, androidTarget} from './android-target.mjs'
+import {pnpmCli} from './plugins/package-manager.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const isWindows = process.platform === 'win32'
 const exe = isWindows ? '.exe' : ''
 const bat = isWindows ? '.bat' : ''
-const npm = isWindows ? 'npm.cmd' : 'npm'
+const pnpm = pnpmCli()
 const task = process.argv[2] ?? 'doctor'
-if (!['doctor', 'init', 'build', 'test', 'dev', 'large-screen'].includes(task)) throw new Error('Use: npm run android:local -- doctor|init|build|test|dev|large-screen [arguments]')
+if (!['doctor', 'init', 'build', 'test', 'dev', 'large-screen'].includes(task)) throw new Error('Use: pnpm run android:local doctor|init|build|test|dev|large-screen [arguments]')
 const extras = process.argv.slice(3)
 const selected = task === 'large-screen' ? androidLargeScreenTarget(extras) : androidTarget(['doctor', 'build'].includes(task) ? extras : [])
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), 'Library/Android/sdk')
@@ -74,10 +75,10 @@ if (task === 'doctor') {
   run('node', ['scripts/android-large-screen.mjs', ...extras])
 } else {
   const generated = join(root, 'src-tauri/gen/android')
-  if (task === 'init' || !existsSync(join(generated, `gradlew${bat}`))) run(npm, ['run', 'android:init'])
+  if (task === 'init' || !existsSync(join(generated, `gradlew${bat}`))) run(pnpm.command, [...pnpm.prefixArgs, 'run', 'android:init'])
   else if (task === 'build' || task === 'dev') run('node', ['scripts/android-prepare.mjs'])
-  if (task === 'build') run(npm, ['run', 'tauri', '--', 'android', 'build', '--apk', '--target', ...selected.targets, ...selected.args])
-  if (task === 'dev') run(npm, ['run', 'tauri', '--', 'android', 'dev', ...extras])
+  if (task === 'build') run(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'android', 'build', '--apk', '--target', ...selected.targets, ...selected.args])
+  if (task === 'dev') run(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'android', 'dev', ...extras])
   // The Tauri 2.12 template uses AGP 9, which only registers unit tests for the
   // debug build type; `test` covers every variant that exists.
   if (task === 'test') {
