@@ -357,6 +357,16 @@ function compatibilityEntries() {
       targetMilestone: 'M5',
       ownerTask: 'R17',
       removalCondition: '旧 bmplugin/1 包与 minAppVersion 0.6.0 兼容窗口结束，且不再需要安装校验后移除。'
+    },
+    {
+      id: 'capability-selection-legacy-export',
+      path: 'src/features/plugins/capabilitySelection.ts',
+      area: 'plugins',
+      kind: 'compatibility-facade',
+      reason: '过渡期保留 features/plugins/capabilitySelection 导出路径，内部仅 re-export domain/capabilitySelection，避免 m5/R16 及既有引用断链。',
+      targetMilestone: 'M5',
+      ownerTask: 'R16',
+      removalCondition: '生产调用方、m5、R16 与其他测试全部迁至 domain 路径且确认无外部内部引用后，删除 re-export 与基线条目。'
     }
   ]
   return entries.sort((left, right) => compareText(left.id, right.id))

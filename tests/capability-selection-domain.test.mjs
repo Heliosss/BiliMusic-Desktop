@@ -28,9 +28,16 @@ const {domain, legacy} = (() => {
 
 test('domain capability selection stays a pure rule module with no imports', async () => {
   const source = await readFile('src/domain/capabilitySelection.ts', 'utf8')
-  assert.doesNotMatch(source, /^\s*import\b/m)
-  assert.doesNotMatch(source, /^\s*export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\b/m)
-  assert.doesNotMatch(source, /\brequire\s*\(/)
+  const lines = source.split('\n').map(line => line.trimStart())
+  assert.equal(
+    lines.some(line => /^import\b/.test(line)),
+    false
+  )
+  assert.equal(
+    lines.some(line => line.startsWith('export') && line.includes(' from ')),
+    false
+  )
+  assert.equal(source.includes('require('), false)
   assert.ok(Object.keys(domain).length > 0)
 })
 
