@@ -100,7 +100,9 @@ export async function readProjectManifest(directory: string): Promise<PluginMani
   // Check author input here, never when opening an already signed archive.
   const {views = [], commands = [], slots = []} = manifest.contributes ?? {}
   for (const {icon} of [...views, ...commands, ...slots]) {
-    if (icon && typeof icon !== 'string') contract.validateProtocolPayload('IconReference', icon)
+    if (icon && typeof icon !== 'string' && icon.kind === 'host' && !contract.HOST_ICON_SLOTS.includes(icon.id)) {
+      throw new contract.PluginError('invalid_argument', 'Unknown host icon slot: ' + icon.id, {field: 'contributes'})
+    }
   }
   return manifest
 }

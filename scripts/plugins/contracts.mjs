@@ -299,9 +299,10 @@ const cases = [
   ['direct-missing-provider', [], {}, {}, invalid],
   ['content-no-grant', [standard], {}, {providers: [{id: 'songs', contract: 'bilimusic.content.browse', title: 'Songs', version: 1}]}, invalid],
   ['icon-and-slot', [{...standard, icon: {kind: 'host', id: 'play'}}], {}, {icons, slots: [slot]}],
-  ['legacy-host-icon', [{...standard, icon: {kind: 'host', id: 'calendar'}}]],
-  ['legacy-theme-only-icon', [{...standard, icon: {kind: 'host', id: 'theme-system'}}]],
-  ['legacy-unknown-slot', [standard], {}, {slots: [{...slot, icon: {kind: 'host', id: 'old-chart'}}]}],
+  ['legacy-host-icon', [{...standard, icon: {kind: 'host', id: 'calendar'}}], {}, {}, null, 'calendar'],
+  ['legacy-theme-only-icon', [{...standard, icon: {kind: 'host', id: 'theme-system'}}], {}, {}, null, 'theme-system'],
+  ['legacy-unknown-slot', [standard], {}, {slots: [{...slot, icon: {kind: 'host', id: 'old-chart'}}]}, null, 'old-chart'],
+  ['legacy-command-slot', [standard], {}, {commands: [{id: 'open', title: 'Open', icon: {kind: 'host', id: 'retired-slot'}}]}, null, 'retired-slot'],
   ['invalid-host-icon', [{...standard, icon: {kind: 'host', id: '../calendar'}}], {}, {}, invalid],
   ['unknown-field', [{...standard, style: 'position:fixed'}], {}, {}, invalid],
   ['duplicate-id', [standard, {...classic, id: standard.id}], {}, {}, invalid],
@@ -326,5 +327,5 @@ const cases = [
   ['missing-ui-entry', [{...standard, uiEntry: 'code/missing.js'}], {}, {}, 'missing_resource'],
   ['missing-vector', [standard], {}, {icons: [{...icons[0], name: 'absent'}]}, 'missing_resource']
 ]
-export const manifestCases = cases.map(([id, views, base = {}, rest = {}, error = null]) => ({id, manifest: {...manifest, ...base, contributes: {views, ...rest}}, error}))
+export const manifestCases = cases.map(([id, views, base = {}, rest = {}, error = null, legacyHostIcon]) => ({id, manifest: {...manifest, ...base, contributes: {views, ...rest}}, error, legacyHostIcon}))
 export const resources = {'code/main.js': 'export function activate() {}', 'code/ui.js': 'export function render() {}', 'views/home.html': '<main></main>', 'icons/list.json': JSON.stringify({format: 'vector-v1', icons: {bars: ['M0 0L5 5']}})}

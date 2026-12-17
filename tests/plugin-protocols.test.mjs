@@ -186,10 +186,11 @@ test('list playback, read and queue editing use independent permissions and revi
 test('new projects must use supported slots even when old archives are readable', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'bm-icon-'))
   t.after(() => rm(dir, {recursive: true, force: true}))
-  for (const id of ['legacy-host-icon', 'legacy-unknown-slot', 'legacy-theme-only-icon']) {
-    const {manifest} = manifestCases.find(item => item.id === id)
+  const legacy = manifestCases.filter(item => item.legacyHostIcon)
+  assert.ok(legacy.length >= 4)
+  for (const {manifest, legacyHostIcon} of legacy) {
     await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest))
-    await assert.rejects(readProjectManifest(dir), invalid)
+    await assert.rejects(readProjectManifest(dir), {...invalid, message: 'Unknown host icon slot: ' + legacyHostIcon})
   }
 })
 for (const {id, manifest, error} of manifestCases) {

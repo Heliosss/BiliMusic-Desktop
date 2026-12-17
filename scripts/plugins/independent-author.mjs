@@ -18,7 +18,7 @@ const examples = Object.fromEntries([...ui.matchAll(/```(tsx|js)\n([\s\S]*?)```/
 const cli = join(process.cwd(), 'node_modules/@bilimusic/plugin-tools/dist/cli.mjs')
 const website = await verifyExamples(cli, manifestCases, resources)
 const tested = []
-for (const {id, manifest, error} of manifestCases) {
+for (const {id, manifest, error, legacyHostIcon} of manifestCases) {
   for (const check of [validateManifest, validateManifestObject]) {
     if (error === 'invalid_argument') assert.throws(() => check(manifest), {code: 'invalid_argument'}, id)
     else check(manifest)
@@ -44,7 +44,20 @@ for (const {id, manifest, error} of manifestCases) {
       await save(view.uiEntry.replace(/\.js$/, '.' + ext), examples[ext])
     } else await save(view.entry, resources[view.entry])
   }
-  const command = name => execFileSync(process.execPath, [cli, name], {cwd, encoding: 'utf8'})
+  const command = name => execFileSync(process.execPath, [cli, name], {cwd, encoding: 'utf8', stdio: 'pipe'})
+  if (legacyHostIcon) {
+    // The archive above must be readable unchanged. Rebuilding from source requires a current slot.
+    assert.throws(
+      () => command('validate'),
+      err => err.status === 1 && err.stderr.trim() === 'Unknown host icon slot: ' + legacyHostIcon
+    )
+    const updated = structuredClone(manifest)
+    const {views = [], slots = [], commands = []} = updated.contributes
+    for (const {icon} of [...views, ...slots, ...commands]) {
+      if (icon?.kind === 'host' && icon.id === legacyHostIcon) icon.id = 'play'
+    }
+    await save('manifest.json', JSON.stringify(updated))
+  }
   command('validate')
   const build = JSON.parse(command('build'))
   const {files} = readPluginArchive(await readFile(build.path))
