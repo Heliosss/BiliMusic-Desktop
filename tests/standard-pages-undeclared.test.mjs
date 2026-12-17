@@ -127,9 +127,7 @@ test('Notice, Badge and Icon accept declared plugin icons', async t => {
 })
 
 test('v1 buttons and menus keep working when the host no longer has a slot', async t => {
-  const legacy = preactView(() =>
-    h(Stack, null, h(Button, {label: '日历', icon: {kind: 'host', id: 'calendar'}}), h(Menu, {label: '更多', items: [{id: 'old', label: '操作', icon: {kind: 'host', id: 'retired-slot'}}]}))
-  )
+  const legacy = preactView(() => h(Stack, null, h(Button, {label: '日历', icon: {kind: 'host', id: 'calendar'}}), h(Menu, {label: '更多', items: [{id: 'old', label: '操作', icon: {kind: 'host', id: 'retired-slot'}}]})))
   const {page, messages} = await open(t, ['Stack', 'Button', 'Menu'], {ui: await legacy(pageId, undefined)})
   assert.deepEqual(messages, ['open', 'ack'])
   assert.equal(page.runtime.tree.failure, undefined)
