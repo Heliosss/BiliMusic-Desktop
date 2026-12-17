@@ -5,7 +5,7 @@ import {create} from 'zustand'
 import {components, preactView} from '@bilimusic/plugin-ui/preact'
 import {loadComponent} from './helpers/component-fixture.mjs'
 
-const {Badge, Button, Divider, Icon, Notice, Stack, Surface, Text} = components
+const {Badge, Button, Divider, Icon, Menu, Notice, Stack, Surface, Text} = components
 const view = preactView(() => h(Stack, null, h(Button, {label: '刷新'})))
 const pageId = '11111111-1111-4111-8111-111111111111'
 
@@ -123,6 +123,15 @@ test('Notice, Badge and Icon accept declared plugin icons', async t => {
   const {page, messages} = await open(t, ['Stack', 'Notice', 'Badge', 'Icon'], {ui, manifest, owner})
   assert.deepEqual(messages, ['open', 'ack'])
   assert.equal(page.status.getState().error, false)
+  assert.equal(page.runtime.tree.failure, undefined)
+})
+
+test('v1 buttons and menus keep working when the host no longer has a slot', async t => {
+  const legacy = preactView(() =>
+    h(Stack, null, h(Button, {label: '日历', icon: {kind: 'host', id: 'calendar'}}), h(Menu, {label: '更多', items: [{id: 'old', label: '操作', icon: {kind: 'host', id: 'retired-slot'}}]}))
+  )
+  const {page, messages} = await open(t, ['Stack', 'Button', 'Menu'], {ui: await legacy(pageId, undefined)})
+  assert.deepEqual(messages, ['open', 'ack'])
   assert.equal(page.runtime.tree.failure, undefined)
 })
 

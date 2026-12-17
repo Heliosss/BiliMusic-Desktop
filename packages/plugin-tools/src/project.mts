@@ -96,7 +96,13 @@ export async function readProjectManifest(directory: string): Promise<PluginMani
   const path = join(directory, 'manifest.json')
   const metadata = await lstat(path)
   if (!metadata.isFile() || metadata.size <= 0 || metadata.size > LIMITS.manifest) throw new Error('Invalid plugin project manifest file')
-  return validateManifest(JSON.parse(await readFile(path, 'utf8')))
+  const manifest = validateManifest(JSON.parse(await readFile(path, 'utf8')))
+  // Check author input here, never when opening an already signed archive.
+  const {views = [], commands = [], slots = []} = manifest.contributes ?? {}
+  for (const {icon} of [...views, ...commands, ...slots]) {
+    if (icon && typeof icon !== 'string') contract.validateProtocolPayload('IconReference', icon)
+  }
+  return manifest
 }
 
 export interface BuildOptions {

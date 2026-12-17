@@ -14,6 +14,7 @@ function fields(map, ts, optional = false) {
     .join(',')
 }
 function reference(name, ts) {
+  if (name === 'legacyIcon') return ts ? 'IconReference' : 'legacyIcon'
   if (builtins.has(name)) {
     if (!ts) return name
     return name === 'bool' ? 'boolean' : 'string'
@@ -118,9 +119,6 @@ const rust = [
   '// ' + header,
   'pub(super) const MINIMUM_APP: (u64, u64, u64) = (' + minimumApp.split('.').join(', ') + ');',
   'pub(super) const ICON_LIMIT: usize = ' + limits.icons + ';',
-  'pub(super) const HOST_ICON_SLOTS: &[&str] = &[',
-  ...hostIconSlots.map(slot => '    ' + json(slot) + ','),
-  '];',
   'pub(super) const COMPONENTS: &[&str] = &[',
   ...Object.keys(components).map(key => '    ' + json(key) + ','),
   '];',
@@ -177,9 +175,11 @@ const docs = [
   '',
   '## 宿主图标槽位白名单',
   '',
+  '兼容旧包时，视图、命令、入口、Button 和 Menu 继续接受符合原协议的本地宿主图标 ID。找不到对应槽位时显示原有占位或省略图标，不加载外部资源。插件自带图标仍须声明并通过归属校验。',
+  '',
   '`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表列出的 ' +
     hostIconSlots.length +
-    ' 个宿主槽位名，其他值返回 `invalid_argument`；列表中的每个槽位都由宿主 `ResourceIcon` 实际渲染。`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。另有 ' +
+    ' 个宿主槽位名，新组件和项目构建对其他值返回 `invalid_argument`；列表中的每个槽位都由宿主 `ResourceIcon` 实际渲染。`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。另有 ' +
     (iconThemeSlots.length - hostIconSlots.length) +
     ' 个仅供主题映射的槽位（`folder-pattern-1`…`folder-pattern-8`、`theme-system`）保留在 SDK 的 `ICON_SLOTS`（共 ' +
     iconThemeSlots.length +

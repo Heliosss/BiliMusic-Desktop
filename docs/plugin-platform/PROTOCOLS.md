@@ -49,7 +49,9 @@
 
 ## 宿主图标槽位白名单
 
-`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表列出的 143 个宿主槽位名，其他值返回 `invalid_argument`；列表中的每个槽位都由宿主 `ResourceIcon` 实际渲染。`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。另有 9 个仅供主题映射的槽位（`folder-pattern-1`…`folder-pattern-8`、`theme-system`）保留在 SDK 的 `ICON_SLOTS`（共 152 项）中，不属于宿主图标引用白名单。
+兼容旧包时，视图、命令、入口、Button 和 Menu 继续接受符合原协议的本地宿主图标 ID。找不到对应槽位时显示原有占位或省略图标，不加载外部资源。插件自带图标仍须声明并通过归属校验。
+
+`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表列出的 143 个宿主槽位名，新组件和项目构建对其他值返回 `invalid_argument`；列表中的每个槽位都由宿主 `ResourceIcon` 实际渲染。`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。另有 9 个仅供主题映射的槽位（`folder-pattern-1`…`folder-pattern-8`、`theme-system`）保留在 SDK 的 `ICON_SLOTS`（共 152 项）中，不属于宿主图标引用白名单。
 
 | 槽位 | 槽位 | 槽位 | 槽位 |
 | --- | --- | --- | --- |

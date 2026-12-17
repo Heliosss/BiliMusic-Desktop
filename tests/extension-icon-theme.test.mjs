@@ -113,6 +113,7 @@ test('every host icon whitelist slot renders through ResourceIcon and theme-only
   assert.equal(HOST_ICON_SLOTS.length, 143)
   assert.deepEqual(ICON_SLOTS, ICON_THEME_SLOTS)
   assert.equal(ICON_SLOTS.length, 152)
+  assert.equal(render(ResourceIcon, {owner, icon: {kind: 'host', id: 'retired-slot'}, fallback: 'default'}), 'default')
   const unrendered = HOST_ICON_SLOTS.filter(slot => !render(ResourceIcon, {owner, icon: {kind: 'host', id: slot}}).includes('<svg'))
   assert.deepEqual(unrendered, [])
   const themeOnly = ICON_THEME_SLOTS.filter(slot => !HOST_ICON_SLOTS.includes(slot))

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {readProjectManifest} from '../packages/plugin-tools/dist/project.mjs'
 import test from 'node:test'
 import {manifestResources, validateManifest, validateArgs, validateProtocolPayload, permissionsForCall, HOST_ICON_SLOTS, ICON_THEME_SLOTS, PROTOCOL_LIMITS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../packages/plugin-sdk/contract.mjs'
 import {buildPluginArchive, readPluginArchive} from '../packages/plugin-tools/dist/archive.js'
@@ -179,6 +182,15 @@ test('list playback, read and queue editing use independent permissions and revi
   assert.throws(() => validateArgs('player.playList', [{snapshot: 's'}]), invalid)
   assert.throws(() => validateArgs('player.editQueue', [{edit: edit.edit}]), invalid)
   assert.throws(() => validateArgs('player.editQueue', [{...edit, edit: {kind: 'addList', snapshot: 's'}}]), invalid)
+})
+test('new projects must use supported slots even when old archives are readable', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'bm-icon-'))
+  t.after(() => rm(dir, {recursive: true, force: true}))
+  for (const id of ['legacy-host-icon', 'legacy-unknown-slot', 'legacy-theme-only-icon']) {
+    const {manifest} = manifestCases.find(item => item.id === id)
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest))
+    await assert.rejects(readProjectManifest(dir), invalid)
+  }
 })
 for (const {id, manifest, error} of manifestCases) {
   test('shared manifest and archive case ' + id, () => {

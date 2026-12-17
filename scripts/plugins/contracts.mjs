@@ -177,6 +177,8 @@ const skeleton = choice('list', 'detail', 'grid')
 const presentation = choice('page', 'panel', 'dialog')
 const position = union(choice('next', 'last'), count())
 const icon = 'IconReference'
+// v1 sent arbitrary local slot names. Current authors still see the strict IconReference type.
+const legacyIcon = 'legacyIcon'
 const space = choice('none', 'small', 'medium', 'large')
 const tone = choice('primary', 'secondary', 'accent', 'danger')
 const align = choice('start', 'center', 'end', 'stretch')
@@ -205,7 +207,7 @@ export const components = {
       {tone, lines: count(8, 1), variant: choice('display', 'heading', 'title', 'body', 'label', 'caption', 'eyebrow'), weight: choice('normal', 'medium', 'semibold', 'bold'), align: choice('start', 'center', 'end'), nowrap: flag, headingLevel: count(4, 2), semantic: choice('time'), accessibleLabel: label}
     )
   ),
-  Button: component(object({label}, {icon, disabled: flag, tone}), ['press']),
+  Button: component(object({label}, {icon: legacyIcon, disabled: flag, tone}), ['press']),
   Input: component(object({label, value: text(4096, 0)}, {placeholder: label, disabled: flag, labelPosition: choice('hidden', 'above')}), ['input', 'submit']),
   Tabs: component(object({items: list(object({id, label}), 32, 1), selected: id}), ['change']),
   Skeleton: component(object({variant: skeleton}, {rows: count(20, 1)})),
@@ -213,7 +215,7 @@ export const components = {
   TrackRow: component(object({snapshot: ref, sourceEntryId: ref}, {rank: count()}), ['press', 'menu', 'selectVideo'], false, 'bilimusic.content.browse'),
   TrackList: component(object({snapshot: ref}, {ranked: flag}), ['range', 'press', 'menu', 'selectVideo'], false, 'bilimusic.content.browse'),
   VideoPicker: component(object({snapshot: ref, sourceEntryId: ref}), ['select', 'cancel'], false, 'catalog.search'),
-  Menu: component(object({label, items: list(object({id, label}, {icon, disabled: flag}), 32, 1)}), ['select']),
+  Menu: component(object({label, items: list(object({id, label}, {icon: legacyIcon, disabled: flag}), 32, 1)}), ['select']),
   Status: component(object({state: choice('loading', 'empty', 'error', 'stale', 'ready')}, {message: label}), ['retry', 'refresh']),
   Divider: component(object({}, {orientation: choice('horizontal', 'vertical')})),
   Surface: component(object({}, {variant: choice('plain', 'card', 'group', 'featured', 'inset', 'accent'), padding: space}), [], true),
@@ -225,8 +227,8 @@ export const shapes = {
   IconReference: union(object({kind: choice('host'), id: choice(...hostIconSlots)}), object({kind: choice('plugin'), id})),
   IconDeclaration: object({id, entry: 'vectorPath', name: id}),
   ViewDeclaration: union(
-    object({...common, entry: 'htmlPath'}, {renderer: choice('webview'), skeleton, icon}),
-    object({...common, renderer: choice('standard'), registration: id, uiEntry: 'uiPath'}, {skeleton, icon, fallback: id, components: list(choice(...Object.keys(components)), Object.keys(components).length, 1)})
+    object({...common, entry: 'htmlPath'}, {renderer: choice('webview'), skeleton, icon: legacyIcon}),
+    object({...common, renderer: choice('standard'), registration: id, uiEntry: 'uiPath'}, {skeleton, icon: legacyIcon, fallback: id, components: list(choice(...Object.keys(components)), Object.keys(components).length, 1)})
   ),
   BrowseRequest: object({directory: ref}, {sort: id, filters: list(object({key: id, value: label}), 32), listRevision: revision, cursor: ref, limit: count(limits.pageEntries, 1), orderOffset: count(), entries: list(ref, 32, 1)}),
   ContentPlayback: union(candidate, object({kind: choice('resolve'), resolver: id}), object({kind: choice('match'), title: label, artists: list(text(200), 48)}, {durationMs: count(), album: label})),
@@ -297,8 +299,10 @@ const cases = [
   ['direct-missing-provider', [], {}, {}, invalid],
   ['content-no-grant', [standard], {}, {providers: [{id: 'songs', contract: 'bilimusic.content.browse', title: 'Songs', version: 1}]}, invalid],
   ['icon-and-slot', [{...standard, icon: {kind: 'host', id: 'play'}}], {}, {icons, slots: [slot]}],
-  ['invalid-host-icon', [{...standard, icon: {kind: 'host', id: 'calendar'}}], {}, {}, invalid],
-  ['theme-only-icon', [{...standard, icon: {kind: 'host', id: 'theme-system'}}], {}, {}, invalid],
+  ['legacy-host-icon', [{...standard, icon: {kind: 'host', id: 'calendar'}}]],
+  ['legacy-theme-only-icon', [{...standard, icon: {kind: 'host', id: 'theme-system'}}]],
+  ['legacy-unknown-slot', [standard], {}, {slots: [{...slot, icon: {kind: 'host', id: 'old-chart'}}]}],
+  ['invalid-host-icon', [{...standard, icon: {kind: 'host', id: '../calendar'}}], {}, {}, invalid],
   ['unknown-field', [{...standard, style: 'position:fixed'}], {}, {}, invalid],
   ['duplicate-id', [standard, {...classic, id: standard.id}], {}, {}, invalid],
   ['duplicate-registration', [standard, {...standard, id: 'second'}], {}, {}, invalid],
