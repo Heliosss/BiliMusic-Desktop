@@ -35,6 +35,35 @@ export function sortCapabilityProviders<T extends CapabilityProviderDescriptor>(
   })
 }
 
+export type BuiltInProviderDescriptor = {readonly key: string}
+
+export type BuiltInSelectionPreference = {kind: 'default'} | {kind: 'builtin'; key?: string}
+
+export type BuiltInSelectionResult<T extends BuiltInProviderDescriptor> = {status: 'selected'; provider: T; source: 'user' | 'default'} | {status: 'unavailable'; reason: 'not_found' | 'duplicate_key'}
+
+/**
+ * Deterministic, order-independent built-in provider resolver:
+ * 1) Explicit key matches exactly; a missing key returns unavailable and NEVER
+ *    silently falls back to another built-in provider.
+ * 2) The default preference prefers defaultKey (or the legacy `builtin` key),
+ *    then the canonically sorted first provider; an empty list is unavailable.
+ * 3) Duplicate keys are rejected deterministically before selecting anything.
+ */
+export function selectBuiltInProvider<T extends BuiltInProviderDescriptor>(providers: readonly T[], options: {preference?: BuiltInSelectionPreference; defaultKey?: string} = {}): BuiltInSelectionResult<T> {
+  const ordered = [...providers].sort((left, right) => compareText(left.key, right.key))
+  for (let index = 1; index < ordered.length; index++) {
+    if (ordered[index].key === ordered[index - 1].key) return {status: 'unavailable', reason: 'duplicate_key'}
+  }
+  const preference = options.preference ?? {kind: 'default'}
+  if (preference.kind === 'builtin' && preference.key !== undefined) {
+    const matched = ordered.find(item => item.key === preference.key)
+    return matched ? {status: 'selected', provider: matched, source: 'user'} : {status: 'unavailable', reason: 'not_found'}
+  }
+  if (!ordered.length) return {status: 'unavailable', reason: 'not_found'}
+  const preferred = ordered.find(item => item.key === (options.defaultKey ?? 'builtin'))
+  return preferred ? {status: 'selected', provider: preferred, source: 'default'} : {status: 'selected', provider: ordered[0], source: 'default'}
+}
+
 export function assessCapabilityAccess(input: {available: boolean; authorized: boolean; executionValid: boolean; revoked?: boolean; cancelled?: boolean; reason?: string}): CapabilityAssessment {
   const availability: CapabilityAvailability = input.available ? 'available' : 'unavailable'
   const authorization: CapabilityAuthorization = input.authorized ? 'authorized' : 'unauthorized'

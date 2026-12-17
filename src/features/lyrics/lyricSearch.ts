@@ -2,7 +2,7 @@ import type {LyricCandidate, LyricSearchResult} from '../../domain/lyrics'
 import {accountEpoch} from '../../services/accountScope'
 import {searchLyrics} from '../../services/desktopApi'
 import {commandErrorMessage} from '../../services/userErrors'
-import {assessCapabilityAccess, executeWithCapabilityGuard, selectCapabilityProvider, type CapabilityAssessment} from '../../domain/capabilitySelection'
+import {assessCapabilityAccess, executeWithCapabilityGuard, selectBuiltInProvider, selectCapabilityProvider, type BuiltInSelectionPreference, type CapabilityAssessment} from '../../domain/capabilitySelection'
 
 export type LyricSearchInput = {
   title: string
@@ -25,7 +25,7 @@ export type LyricSearchRequest = {
   accountEpoch: number
 }
 
-export type LyricSourceSelection = {kind: 'builtin'} | {kind: 'plugin'; key: string; plugin: string; providerId: string; title: string; registrationId: string}
+export type LyricSourceSelection = {kind: 'builtin'; key?: string} | {kind: 'plugin'; key: string; plugin: string; providerId: string; title: string; registrationId: string}
 
 export type LyricSearchProvider = {
   readonly kind: 'builtin' | 'plugin'
@@ -52,6 +52,7 @@ export type LyricSearchSessionOptions = {
   epoch: number
   getAccountEpoch?: () => number
   builtInProvider?: LyricSearchProvider
+  builtInProviders?: readonly LyricSearchProvider[]
   resolvePluginProvider: (selection: Extract<LyricSourceSelection, {kind: 'plugin'}>) => LyricProviderLookupResult
   subscribeProviderChanges?: (listener: () => void) => () => void
   formatError?: (cause: unknown) => string
@@ -98,11 +99,11 @@ async function runBuiltInSearch(request: LyricSearchRequest, searchFn: SearchLyr
   return result
 }
 
-export function createBuiltInLyricProvider(searchFn: SearchLyricsFn = searchLyrics): LyricSearchProvider {
+export function createBuiltInLyricProvider(searchFn: SearchLyricsFn = searchLyrics, options: {key?: string; title?: string} = {}): LyricSearchProvider {
   return {
     kind: 'builtin',
-    key: 'builtin',
-    title: '内置歌词源',
+    key: options.key ?? 'builtin',
+    title: options.title ?? '内置歌词源',
     search: request => runBuiltInSearch(request, searchFn)
   }
 }
@@ -119,16 +120,38 @@ export async function searchBuiltInLyrics(input: LyricSearchInput & {signal?: Ab
   )
 }
 
+function builtInPreference(selection: Extract<LyricSourceSelection, {kind: 'builtin'}>): BuiltInSelectionPreference {
+  return selection.key === undefined ? {kind: 'default'} : {kind: 'builtin', key: selection.key}
+}
+
+function normalizeBuiltInProviders(options: LyricSearchSessionOptions): LyricSearchProvider[] {
+  let providers: LyricSearchProvider[]
+  if (options.builtInProviders !== undefined) providers = [...options.builtInProviders]
+  else if (options.builtInProvider !== undefined) providers = [options.builtInProvider]
+  else providers = [createBuiltInLyricProvider()]
+  const counts = new Map<string, number>()
+  for (const provider of providers) counts.set(provider.key, (counts.get(provider.key) ?? 0) + 1)
+  const duplicates = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([key]) => key)
+    .sort((left, right) => {
+      if (left < right) return -1
+      return left > right ? 1 : 0
+    })
+  if (duplicates.length) throw new Error(`内置歌词源 key 重复: ${duplicates.join(', ')}`)
+  return providers
+}
+
 function sameSelection(left: LyricSourceSelection, right: LyricSourceSelection): boolean {
   if (left.kind !== right.kind) return false
-  if (left.kind === 'builtin') return true
+  if (left.kind === 'builtin') return right.kind === 'builtin' && (left.key ?? 'builtin') === (right.key ?? 'builtin')
   if (right.kind === 'builtin') return false
   return left.key === right.key && left.plugin === right.plugin && left.providerId === right.providerId && left.title === right.title && left.registrationId === right.registrationId
 }
 
 export function createLyricSearchSession(options: LyricSearchSessionOptions) {
   const getAccountEpoch = options.getAccountEpoch ?? accountEpoch
-  const builtInProvider = options.builtInProvider ?? createBuiltInLyricProvider()
+  const builtInProviders = normalizeBuiltInProviders(options)
   const formatError = options.formatError ?? commandErrorMessage
   const listeners = new Set<(state: LyricSearchState) => void>()
   let alive = true
@@ -156,10 +179,19 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     }
   }
 
+  const builtInReady = (selection: Extract<LyricSourceSelection, {kind: 'builtin'}>): boolean => selectBuiltInProvider(builtInProviders, {preference: builtInPreference(selection)}).status === 'selected'
+
   const invalidateIfUnavailable = (forceError = false): boolean => {
-    if (!alive || state.selection.kind !== 'plugin') return false
-    const lookup = options.resolvePluginProvider(state.selection)
-    if (lookup.status === 'ready') return false
+    if (!alive) return false
+    let lookupError: Error
+    if (state.selection.kind === 'plugin') {
+      const lookup = options.resolvePluginProvider(state.selection)
+      if (lookup.status === 'ready') return false
+      lookupError = lookup.status === 'unavailable' ? lookup.error : new Error('歌词插件来源已失效')
+    } else {
+      if (builtInReady(state.selection)) return false
+      lookupError = new Error('内置歌词源不可用')
+    }
     activeController?.abort()
     activeController = undefined
     operation++
@@ -170,7 +202,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
         candidates: [],
         loading: false,
         warning: '',
-        error: formatError(lookup.error)
+        error: formatError(lookupError)
       })
     }
     return true
@@ -192,8 +224,12 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
 
   const resolveProvider = (selection: LyricSourceSelection, applies: () => boolean): LyricSearchProvider | undefined => {
     if (selection.kind === 'builtin') {
-      const assessment = assessCapabilityAccess({available: true, authorized: true, executionValid: true})
-      return assessment.usable ? builtInProvider : undefined
+      const chosen = selectBuiltInProvider(builtInProviders, {preference: builtInPreference(selection)})
+      const available = chosen.status === 'selected'
+      const assessment = assessCapabilityAccess({available, authorized: available, executionValid: available})
+      if (chosen.status === 'selected' && assessment.usable) return chosen.provider
+      unavailable(new Error('内置歌词源不可用'), applies)
+      return undefined
     }
     const lookup = options.resolvePluginProvider(selection)
     if (lookup.status === 'ready') {
@@ -220,8 +256,14 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
     return undefined
   }
 
-  const pluginStillReady = (selection: LyricSourceSelection, applies: () => boolean): boolean => {
-    if (selection.kind === 'builtin') return assessCapabilityAccess({available: true, authorized: true, executionValid: true}).usable
+  const selectionStillReady = (selection: LyricSourceSelection, applies: () => boolean): boolean => {
+    if (selection.kind === 'builtin') {
+      const available = builtInReady(selection)
+      const assessment = assessCapabilityAccess({available, authorized: available, executionValid: available})
+      if (assessment.usable) return true
+      unavailable(new Error('内置歌词源不可用'), applies)
+      return false
+    }
     const lookup = options.resolvePluginProvider(selection)
     const assessment = assessCapabilityAccess({available: lookup.status === 'ready', authorized: lookup.status === 'ready', executionValid: lookup.status === 'ready'})
     if (lookup.status === 'ready' && assessment.usable) return true
@@ -250,7 +292,7 @@ export function createLyricSearchSession(options: LyricSearchSessionOptions) {
       await executeWithCapabilityGuard({
         checkBefore: execution,
         checkAfter: () => {
-          const ready = pluginStillReady(currentSelection, applies)
+          const ready = selectionStillReady(currentSelection, applies)
           const base = execution()
           if (!base.usable) return base
           if (!ready) return assessCapabilityAccess({available: false, authorized: false, executionValid: false, revoked: true})
