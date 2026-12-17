@@ -18,7 +18,7 @@
 
 公共颜色、字号、间距、圆角、触控尺寸、层级和动效在 `src/styles/global.css` 定义。业务组件使用局部选择器或 CSS Modules。插件通过 `workspace.getAppearance()` 和 `appearanceChanged` 读取公开变量，包括 `--font-body`、`--font-control`、`--text-scale`、`--space-xs` 至 `--space-lg`、`--radius-control`、`--radius-panel`、`--control-height` 及 `--motion-feedback`、`--motion-panel`。减少动效模式下两个时长都为 `0ms`。
 
-执行 `npm run check:ui -- --surface library`。浏览器用 80 条记录驱动真实列表，等待末项挂载后测量中点和末尾。查看 `artifacts/ui-plugin/check/library.json` 和同目录截图。工具栏偏移上限为 1 CSS 像素。执行 `npm run check:ui -- --all` 核对所有入口，再用 `npm test` 覆盖菜单去重、元数据编辑和快捷键。Chromium 66 的车机检查由 Linux 工作流执行。
+执行 `pnpm run check:ui --surface library`。浏览器用 80 条记录驱动真实列表，等待末项挂载后测量中点和末尾。查看 `artifacts/ui-plugin/check/library.json` 和同目录截图。工具栏偏移上限为 1 CSS 像素。执行 `pnpm run check:ui --all` 核对所有入口，再用 `pnpm test` 覆盖菜单去重、元数据编辑和快捷键。Chromium 66 的车机检查由 Linux 工作流执行。
 
 ## 材质归属
 

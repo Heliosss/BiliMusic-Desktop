@@ -27,7 +27,7 @@ BiliMusic 0.5.0 起提供跨端可执行插件平台。主题、交互页面、�
 
 客户端经 `BILIMUSIC_PLUGIN_DESKTOP_RECOVERY_PUBLIC_KEY` 信任离线恢复根。维护者用离线恢复根签发 `trust-desktop.json` 授权在线密钥，在线密钥签发 `catalog-v4.json`。官网市场读取同批生成的 `index-v4.json`。隔离保存恢复和在线私钥，在客户端构建和目录验证环境使用对应公钥。
 
-源码检出中，以下命令以及 `node --test scripts/tests/test_plugin_catalog.mjs` 依赖 `packages/plugin-tools/dist` 构建产物。首次运行或修改 `packages/plugin-tools/core` 后先执行 `npm run build:plugin-tools`；从 npm 安装的 `@bilimusic/plugin-tools` 已包含产物，无需此步。
+源码检出中，以下命令以及 `node --test scripts/tests/test_plugin_catalog.mjs` 依赖 `packages/plugin-tools/dist` 构建产物。首次运行或修改 `packages/plugin-tools/core` 后先执行 `pnpm run build:plugin-tools`；从 npm 安装的 `@bilimusic/plugin-tools` 已包含产物，无需此步。
 
 ```sh
 node scripts/plugins/catalog.mjs trust-desktop --epoch <纪元> \
@@ -55,7 +55,7 @@ node scripts/plugins/catalog.mjs verify-desktop-v4 --url https://raw.giteeuserco
 
 ### 90 天续签
 
-维护者在配置了官网 SSH、Gitee Git 权限及 v4 本地签名材料的机器上运行 `npm run plugins:renew`。在线密钥授权默认有效 365 天。目录默认签发 90 天，剩余 30 天进入续签窗口，常规续签至少间隔 7 天。目录到期不得晚于在线密钥授权，签发窗口不足时先续发授权或轮换密钥。
+维护者在配置了官网 SSH、Gitee Git 权限及 v4 本地签名材料的机器上运行 `pnpm run plugins:renew`。在线密钥授权默认有效 365 天。目录默认签发 90 天，剩余 30 天进入续签窗口，常规续签至少间隔 7 天。目录到期不得晚于在线密钥授权，签发窗口不足时先续发授权或轮换密钥。
 
 本机命令优先使用 `PLUGIN_WEBSITE_SSH` 和 `PLUGIN_WEBSITE_ROOT`。缺少的值从 `~/.config/BiliMusic/plugin-signing/deploy.json` 读取，文件权限设为 `0600`。
 
@@ -72,7 +72,7 @@ node scripts/plugins/catalog.mjs verify-desktop-v4 --url https://raw.giteeuserco
 在配置了官网 SSH、Gitee Git 权限及本机 v4 签名材料的机器上运行以下命令。工具将指定的已发布版本写入撤回集合，重签有效期 90 天的 v4 目录，并按续签流程更新和复验双源。
 
 ```sh
-npm run plugins:revoke -- --id <插件ID> --version <已发布版本>
+pnpm run plugins:revoke --id <插件ID> --version <已发布版本>
 ```
 
 撤回记录随目录累积，后续从收录仓完整构建时也要保留上一版签名目录的撤回记录。修复后使用新版本重新投稿。回环测试覆盖撤回、镜像同步和验签。
@@ -81,7 +81,7 @@ npm run plugins:revoke -- --id <插件ID> --version <已发布版本>
 
 `@bilimusic/plugin-sdk` 与 `@bilimusic/plugin-tools` 按包发布，入口是 `.github/workflows/release-npm.yml`，仅能从 `main` 手动触发（`workflow_dispatch`）。输入 `package` 选择包，`dist_tag` 选择 `next` 或 `latest`，`dry_run` 默认开启。工作流在受保护的 `npm-release` 环境运行，通过 OIDC Trusted Publishing 发布并附带 provenance（Node 22，发布前升级到 npm 11.5.1 及以上），仓库不保存 npm 令牌。npm 上的包需把同一工作流文件名 `release-npm.yml` 登记为 Trusted Publisher；首次绑定或更换维护者时，可先用维护者账号在本地发布一次，之后走工作流。
 
-工作流先执行 `npm ci` 与 `npm run build:plugin-sdk`，并核对提交的运行时产物（`git diff --exit-code -- packages/plugin-sdk/*.mjs`），再运行 JavaScript 测试、前端构建和 `plugin_runtime` Rust 测试。SDK 的 `prepack` 在打包前重新生成声明文件。发布前用 `npm pack --silent --workspace <包> --dry-run --json` 生成文件清单，交给 `scripts/plugins/check-npm-pack.mjs` 校验白名单：测试、脚本和构建源码不得进入 tarball，TypeScript 生成的 `dist/*.map` 保留。`tests/workspace.test.mjs` 同时检查工作区内互相引用的版本与清单一致。发布前还会拒绝已存在的版本，以及把带预发布后缀的版本发到 `latest`。
+工作流先执行 `pnpm install --frozen-lockfile` 与 `pnpm run build:plugin-sdk`，并核对提交的运行时产物（`git diff --exit-code -- packages/plugin-sdk/*.mjs`），再运行 JavaScript 测试、前端构建和 `plugin_runtime` Rust 测试。SDK 的 `prepack` 在打包前重新生成声明文件。发布前用 `scripts/plugins/pack-package.mjs` 通过 `pnpm pack` 生成实际 tarball 与文件清单，由 `scripts/plugins/check-npm-pack.mjs` 校验白名单：测试、脚本和构建源码不得进入 tarball，TypeScript 生成的 `dist/*.map` 保留。tarball 会在仓库外的临时项目用 npm 安装并执行作者类型检查与构建；发布步骤直接使用同一份已校验 tarball 调用 npm Trusted Publishing（dry-run 不会跳过该校验）。`tests/workspace.test.mjs` 同时检查唯一锁文件、工作区包解析和链接，包内互相引用的版本与清单一致；`verify-packages.mjs` 校验实际 tarball 在 npm 作者项目中的安装。发布前还会拒绝已存在的版本，以及把带预发布后缀的版本发到 `latest`。
 
 正式发布会在步骤摘要中写入包名、版本、dist-tag、提交和是否 dry-run。发布后用 `npm view @bilimusic/plugin-sdk versions --json` 或 `npm view @bilimusic/plugin-tools dist-tags` 核对。版本有问题时先 `npm deprecate` 标记，修复后以补丁版本重新发布。`bilimusic-platform` 等下游仓库在发布后把依赖更新为新的固定版本，并重跑其测试。
 

@@ -282,6 +282,7 @@ mod tests {
         assert!(status.stage.is_none());
         assert!(status.code.is_none());
 
+        drop(_db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -318,6 +319,9 @@ mod tests {
         assert!(!third.result.status.recovery_required);
         assert!(!third.result.status.restart_required);
 
+        drop(first);
+        drop(second);
+        drop(third);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -420,6 +424,7 @@ mod tests {
         let queried_again = state.status();
         assert_eq!(queried_again, repeated.status);
 
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -440,6 +445,7 @@ mod tests {
         assert_eq!(state.status(), result.status);
         assert!(!state.optional_services_skipped());
 
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -465,6 +471,7 @@ mod tests {
             assert!(!state.using_fallback_connection());
         }
 
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -5,12 +5,14 @@ import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:f
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
+import {runNpm} from './package-manager.mjs'
 
 const names = ['standard-preact', 'standard-js', 'standard-svelte', 'standard-vue']
 const json = async path => JSON.parse(await readFile(path, 'utf8'))
 const run = (cwd, ...args) => execFileSync(process.execPath, args, {cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, env: {...process.env, NODE_PATH: ''}})
+const npm = (cwd, args) => runNpm(cwd, args, {env: {...process.env, NODE_PATH: ''}})
 const cli = (root, relative) => join(root, 'node_modules', relative)
-const install = (dir, offline) => run(dir, process.env.npm_execpath, 'install', '--ignore-scripts', '--no-fund', '--no-audit', offline ? '--offline' : '--prefer-offline')
+const install = (dir, offline) => npm(dir, ['install', '--ignore-scripts', '--no-fund', '--no-audit', offline ? '--offline' : '--prefer-offline'])
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 async function dependencies(work, toolchain, packs) {
   const deps = {}
@@ -48,14 +50,14 @@ async function scaffold({work, deps, offline}, name) {
   pkg.bugs = {url: pkg.repository + '/issues'}
   await writeFile(file, JSON.stringify(pkg))
   install(root, offline)
-  for (const script of ['typecheck', 'build']) run(root, process.env.npm_execpath, 'run', script)
+  for (const script of ['typecheck', 'build']) npm(root, ['run', script])
   const dir = join(root, 'dist/plugin/production')
   const archives = (await readdir(dir)).filter(file => file.endsWith('.bmplugin'))
   assert.equal(archives.length, 1)
   const path = join(dir, archives[0])
   const production = await readFile(path)
   for (const absolute of [root, root.replaceAll('\\', '/')]) assert.ok(!production.includes(absolute), name + ' bundled a local source path')
-  run(root, process.env.npm_execpath, 'run', 'test')
+  npm(root, ['run', 'test'])
   assert.equal(sha(await readFile(path)), sha(production), name + ' tests replaced the production archive')
   return {root, id, path}
 }

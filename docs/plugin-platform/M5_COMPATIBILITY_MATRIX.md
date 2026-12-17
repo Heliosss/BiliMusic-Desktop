@@ -109,7 +109,7 @@ node scripts/plugins/m5-compat-matrix.mjs --json
 node scripts/plugins/m5-compat-matrix.mjs --check --catalog <签名目录> --package <真实 .bmplugin> --public-key <PEM>
 node --test tests/r17-platform-compat-matrix.test.mjs
 cd src-tauri && cargo test --lib platform_adapter && cargo test --lib executable_package
-npm run architecture:baseline:check
+pnpm run architecture:baseline:check
 python3 scripts/release_changelog.py --check
 ```
 

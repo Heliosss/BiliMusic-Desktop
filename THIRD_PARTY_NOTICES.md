@@ -1,11 +1,11 @@
 # Third-party notices
 
-This project depends on third-party Rust crates and npm packages. Their respective licenses remain in effect and are not replaced by the project's MIT license.
+This project depends on third-party Rust crates and pnpm-installed packages. Their respective licenses remain in effect and are not replaced by the project's MIT license.
 
 Public releases include machine-readable dependency notices with dependency versions, declared licenses, and available license text, alongside `LICENSE`, this notice, and a SHA-256 file list. The first public 0.1.4 release uses a combined `THIRD_PARTY_LICENSES.json`. Starting with 0.1.5, release CI generates `release-notices-macOS.json` and `release-notices-Windows.json` from each platform build using `scripts/release-notices.mjs`. Additional recommended checks:
 
 - Rust: `cargo deny check licenses`
-- npm: an SPDX-compatible license report generated from the lockfile
+- npm ecosystem packages: an SPDX-compatible license report generated from the installed dependencies after `pnpm install --frozen-lockfile`
 
 The project does not bundle media, lyrics, comments, danmaku, or branding from Bilibili or any metadata provider. Availability of a provider adapter does not imply affiliation or authorization by that provider.
 

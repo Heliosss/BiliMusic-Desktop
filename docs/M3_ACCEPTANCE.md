@@ -5,13 +5,13 @@
 ## 从干净检出开始
 
 ```sh
-npm ci
-npm run build:plugin-sdk
-npm run build:plugin-ui
+pnpm install --frozen-lockfile
+pnpm run build:plugin-sdk
+pnpm run build:plugin-ui
 node --test tests/r10-queue-convergence.test.mjs tests/ios-player.test.mjs tests/native-media-actions.test.mjs tests/plugin-blob-events.test.mjs
-npm run test:queue-scenarios
+pnpm run test:queue-scenarios
 node scripts/plugins/content-scenarios.mjs
-npm run test:plugin-integration
+pnpm run test:plugin-integration
 ```
 
 [队列回归](../tests/r10-queue-convergence.test.mjs)覆盖以下断言。

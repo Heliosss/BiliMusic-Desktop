@@ -8,9 +8,9 @@ on:
         default: 1
   push:
     branches: [main]
-    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
+    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
   pull_request:
-    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
+    paths: ['scripts/tasks/android.mjs', 'scripts/tasks/run.mjs', 'scripts/tasks/build.mjs', 'scripts/tasks/frontend.mjs', 'packages/plugin-platform/platform.js', 'packages/plugin-sdk/**', 'src/**', 'src-tauri/**', 'native/**', 'scripts/android-*', 'scripts/mobile-version.mjs', 'package*.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'vite.config.ts', '.editorconfig', '.github/workflows/android.yml']
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
@@ -27,10 +27,14 @@ jobs:
       BILIMUSIC_BUILD_NUMBER: ${{ inputs.build_number || 1 }}
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -49,12 +53,12 @@ jobs:
         with:
           workspaces: src-tauri
       - uses: gradle/actions/setup-gradle@v5
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: npm run android:init
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm run build
+      - run: pnpm run android:init
       # Optimized native code and stripped symbols for preview checks.
-      - run: npm run android:build
+      - run: pnpm run android:build
       # `settings.gradle` applies `tauri.settings.gradle`, which only
       # `tauri android build` writes (it needs the resolved plugin paths), so
       # the Kotlin style check has to run after the build.
@@ -110,7 +114,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           rustup target add armv7-linux-androideabi
-          npm run android:large-screen
+          pnpm run android:large-screen
       - uses: actions/upload-artifact@v6
         if: github.event_name == 'workflow_dispatch'
         with:

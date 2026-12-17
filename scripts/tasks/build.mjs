@@ -9,7 +9,7 @@ if (task === 'plugin-sdk') {
   runBin('tsc', ['-p', 'packages/plugin-sdk/tsconfig.runtime.json'])
   runBin('tsc', ['-p', 'packages/plugin-sdk/tsconfig.json', ...args])
 } else if (task === 'plugin-tools') {
-  runCommand('npm run build:plugin-sdk')
+  runCommand('pnpm run build:plugin-sdk')
   rmSync(join(root, 'packages/plugin-tools/dist'), {recursive: true, force: true})
   runBin('tsc', ['-p', 'packages/plugin-tools/core/tsconfig.json'])
   runBin('tsc', ['-p', 'packages/plugin-tools/tsconfig.build.json'])

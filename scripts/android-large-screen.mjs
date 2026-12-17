@@ -5,6 +5,7 @@ import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {androidLargeScreenTarget} from './android-target.mjs'
 import {verifyFrontendBuild} from './verify-frontend-build.mjs'
+import {pnpmCli} from './plugins/package-manager.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const selected = androidLargeScreenTarget(process.argv.slice(2))
@@ -13,14 +14,16 @@ const workspace = join(root, 'artifacts/build/large-screen/source', frontendOnly
 const cache = process.env.CARGO_TARGET_DIR ? resolve(root, process.env.CARGO_TARGET_DIR) : join(root, 'artifacts/build/large-screen/cargo')
 const env = {...process.env, CARGO_TARGET_DIR: cache}
 const excluded = new Set(['.git', '.env', 'node_modules', 'target', 'gen', 'build', '.gradle', '.build', '.swiftpm', '.tauri', '.android-icons', '.ios-icons', '.DS_Store'])
+const pnpm = pnpmCli()
 function run(command, args) {
-  const result = spawnSync(command, args, {cwd: workspace, env, stdio: 'inherit'})
+  const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)
+  const result = spawnSync(command, args, {cwd: workspace, env, stdio: 'inherit', shell})
   if (result.error) throw result.error
   if (result.status !== 0) throw Error(`Build command failed (${result.status}): ${command}`)
 }
 await rm(workspace, {recursive: true, force: true})
 await mkdir(workspace, {recursive: true})
-for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'large-screen.html', 'src', 'src-tauri', 'native', 'public', 'assets', 'scripts', 'packages']) {
+for (const name of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'vite.config.ts', 'index.html', 'large-screen.html', 'src', 'src-tauri', 'native', 'public', 'assets', 'scripts', 'packages']) {
   await cp(join(root, name), join(workspace, name), {recursive: true, filter: path => !excluded.has(basename(path)) && !basename(path).startsWith('.env.')})
 }
 // Rust embeds workspace files directly. Check the isolated tree before Gradle
@@ -37,7 +40,7 @@ await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), 'dir'
 if (frontendOnly) {
   // Use the same source snapshot as Tauri without starting the NDK or Gradle.
   env.TAURI_ENV_PLATFORM = 'android'
-  run('npm', ['run', 'build:large-screen'])
+  run(pnpm.command, [...pnpm.prefixArgs, 'run', 'build:large-screen'])
   const {files} = await verifyFrontendBuild(join(workspace, 'dist-large-screen'), 'large-screen', 'chrome66', 'android')
   console.log('Android large-screen snapshot verified:', Object.keys(files).length, 'assets')
   process.exit(0)
@@ -45,8 +48,8 @@ if (frontendOnly) {
 run('node', ['scripts/mobile-version.mjs', 'large-screen'])
 // Each Gradle ABI task starts Tauri with the platform configuration.
 await cp(join(workspace, 'src-tauri/tauri.large-screen.conf.json'), join(workspace, 'src-tauri/tauri.android.conf.json'))
-run('npm', ['run', 'tauri', '--', 'icon', 'assets/android/icon.json', '--output', 'src-tauri/.android-icons'])
-run('npm', ['run', 'tauri', '--', 'android', 'init', '--ci', '--skip-targets-install'])
+run(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'icon', 'assets/android/icon.json', '--output', 'src-tauri/.android-icons'])
+run(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'android', 'init', '--ci', '--skip-targets-install'])
 run('node', ['scripts/android-prepare.mjs', '--large-screen'])
 const debug = selected.args.includes('--debug') || selected.args.includes('-d')
 // Tauri's build script writes Kotlin into the generated project. A cached
@@ -54,7 +57,7 @@ const debug = selected.args.includes('--debug') || selected.args.includes('-d')
 for (const rust of selected.rust) {
   run('cargo', ['clean', '--manifest-path', 'src-tauri/Cargo.toml', '-p', 'tauri', '--target', rust, ...(debug ? [] : ['--release'])])
 }
-run('npm', ['run', 'tauri', '--', 'android', 'build', '--apk', '--target', ...selected.targets, ...selected.args])
+run(pnpm.command, [...pnpm.prefixArgs, 'run', 'tauri', 'android', 'build', '--apk', '--target', ...selected.targets, ...selected.args])
 const {edition, platform, target: browserTarget, files} = await verifyFrontendBuild(join(workspace, 'dist-large-screen'), 'large-screen', 'chrome66', 'android')
 console.log(`${edition} · ${platform} · ${browserTarget} · ${Object.keys(files).length} assets verified`)
 const {version} = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))

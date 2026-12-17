@@ -13,7 +13,7 @@
 在 BiliMusic 源码检出中先构建公开工具链，再把样本复制到仓库外的独立目录修改（不要把构建产物提交到样本目录）：
 
 ```sh
-npm run build:plugin-tools
+pnpm run build:plugin-tools
 cp -R packages/plugin-tools/examples/r18-independent-sample /tmp/r18-sample
 # 编辑 /tmp/r18-sample/code/main.js 中的 TRACKS / SOURCES 或 code/ui.js
 node packages/plugin-tools/dist/cli.mjs validate /tmp/r18-sample

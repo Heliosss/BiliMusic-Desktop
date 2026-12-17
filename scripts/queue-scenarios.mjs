@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process'
 import {parseArgs} from 'node:util'
 const {values} = parseArgs({options: {desktop: {type: 'boolean'}, help: {type: 'boolean'}}})
-if (values.help) console.log('npm run test:queue-scenarios [-- --desktop]   Run queue and playback tests. --desktop also builds an isolated native window and plays loopback WAV samples.')
+if (values.help) console.log('pnpm run test:queue-scenarios [--desktop]   Run queue and playback tests. --desktop also builds an isolated native window and plays loopback WAV samples.')
 else {
   const cases = [
     'queue-journal',

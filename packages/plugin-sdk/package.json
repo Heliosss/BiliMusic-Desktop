@@ -54,7 +54,7 @@
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.runtime.json && tsc -p tsconfig.json",
-    "prepack": "npm run build"
+    "prepack": "pnpm run build"
   },
   "repository": {
     "type": "git",

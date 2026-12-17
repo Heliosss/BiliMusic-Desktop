@@ -26,4 +26,4 @@
 
 系统级故障在对应环境中触发验证。Android 11+ 使用 [ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo)，iOS 使用 [MetricKit](https://developer.apple.com/documentation/metrickit/mxmetricmanagersubscriber) 的诊断摘要，Windows 监听 [WebView2 ProcessFailed](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events)。跨端的上次启动标记仅指示启动阶段未完成。
 
-项目测试入口为 `npm test`、`npm run test:rust -- --offline`、`npm run android:local -- test --offline` 以及 `npm run ohos:check`。
+项目测试入口为 `pnpm test`、`pnpm run test:rust --offline`、`pnpm run android:local test --offline` 以及 `pnpm run ohos:check`。

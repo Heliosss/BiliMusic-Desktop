@@ -53,6 +53,6 @@ export function checkCoverage(registered, exported, exceptions, mode) {
   const missing = [...registered].filter(name => !exported.has(name)).sort()
   const added = missing.filter(name => !exceptions.includes(name))
   if (added.length) throw new Error('Missing command bindings: ' + added.join(', '))
-  if (mode === 'check' && exceptions.some(name => !missing.includes(name))) throw new Error('Remove obsolete exceptions with npm run bindings:update')
+  if (mode === 'check' && exceptions.some(name => !missing.includes(name))) throw new Error('Remove obsolete exceptions with pnpm run bindings:update')
   return missing
 }

@@ -6,7 +6,7 @@
 //
 //   node scripts/android-lint.mjs [--no-daemon]
 //
-// Requires the generated project (`npm run android:init`) and JDK 17.
+// Requires the generated project (`pnpm run android:init`) and JDK 17.
 import {existsSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join, relative} from 'node:path'
@@ -67,7 +67,7 @@ if (!java) {
   process.exit(1)
 }
 if (!existsSync(gradlew)) {
-  console.error(`No generated Android project at ${gradleDir}; run \`npm run android:init\` first.`)
+  console.error(`No generated Android project at ${gradleDir}; run \`pnpm run android:init\` first.`)
   process.exit(1)
 }
 

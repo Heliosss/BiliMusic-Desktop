@@ -69,7 +69,7 @@ const oxfmtBin = join(rootDir, 'node_modules', 'oxfmt', 'bin', 'oxfmt')
 
 function formatGeneratedOutput(path, content) {
   if (!existsSync(oxfmtBin)) {
-    throw new Error(`Missing oxfmt at ${relative(rootDir, oxfmtBin)}; run npm install before generating @bilimusic/plugin-platform`)
+    throw new Error(`Missing oxfmt at ${relative(rootDir, oxfmtBin)}; run pnpm install before generating @bilimusic/plugin-platform`)
   }
   const result = spawnSync(process.execPath, [oxfmtBin, `--stdin-filepath=${path}`], {
     cwd: rootDir,
@@ -397,7 +397,7 @@ function main() {
   }
   if (stale.length > 0) {
     const staleList = stale.map(path => `  ${path}`).join('\n')
-    console.error(`Generated @bilimusic/plugin-platform files are stale:\n${staleList}\nRun: npm run build -w @bilimusic/plugin-platform`)
+    console.error(`Generated @bilimusic/plugin-platform files are stale:\n${staleList}\nRun: pnpm --filter @bilimusic/plugin-platform run build`)
     process.exitCode = 1
     return
   }

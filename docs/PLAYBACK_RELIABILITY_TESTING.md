@@ -8,7 +8,7 @@
 - 自定义阈值需要时长，而播放器及列表都没有时长时，保留断点并报错，避免误判为短视频。数据库读取失败也不再静默当成零。
 - macOS／Windows、iOS、Android、鸿蒙使用同一组 18 个边界用例，覆盖真实时长与列表时长冲突、阈值边界、合集例外、显式跳转和已播完视频。另测元数据等待、初始跳转、加载中暂停、取消、恢复重试和本机断点读取失败。
 
-本轮验证：`npm test` 278 项通过；Rust 210 项通过、21 项默认忽略；TypeScript 和 iOS Rust 目标检查通过。实际 Swift 续播函数编译执行、插件语法解析通过；实际 Android Kotlin 续播函数独立编译执行 18 项共享用例通过；鸿蒙实际 `.ets` 函数和播放器桥接使用系统替身测试通过。Android 完整原生编译、鸿蒙完整 ArkTS 编译及设备体验未在本轮验收。本轮未构建安装包或发布。
+本轮验证：`pnpm test` 278 项通过；Rust 210 项通过、21 项默认忽略；TypeScript 和 iOS Rust 目标检查通过。实际 Swift 续播函数编译执行、插件语法解析通过；实际 Android Kotlin 续播函数独立编译执行 18 项共享用例通过；鸿蒙实际 `.ets` 函数和播放器桥接使用系统替身测试通过。Android 完整原生编译、鸿蒙完整 ArkTS 编译及设备体验未在本轮验收。本轮未构建安装包或发布。
 
 ---
 
@@ -59,10 +59,10 @@
 ## 自动化与平台检查
 
 ```sh
-npm test
-npx tsc --noEmit
+pnpm test
+pnpm exec tsc --noEmit
 cargo test --manifest-path src-tauri/Cargo.toml --lib
-npm run ohos:check
+pnpm run ohos:check
 swiftc -frontend -parse native/ios-player/ios/Sources/PlayerPlugin.swift native/ios-player/ios/Sources/InterruptionResume.swift
 ```
 

@@ -258,8 +258,8 @@ test('dev provides copyable commands for Unix and PowerShell with the isolated d
     BILIMUSIC_PLUGIN_REGISTRY_MIRROR_URL: 'http://127.0.0.1:12345/plugin-registry/'
   })
   equal(commands.identifier, 'app.resonance.plugin-dev-author-demo')
-  match(commands.sh, /^env .*BILIMUSIC_PLUGIN_DEV_SESSION='author-demo'.* npm run tauri -- dev$/)
-  match(commands.powershell, /^\$env:.*REGISTRY_URL = 'http:\/\/127\.0\.0\.1:12345\/plugin-registry\/';.* npm run tauri -- dev$/)
+  match(commands.sh, /^env .*BILIMUSIC_PLUGIN_DEV_SESSION='author-demo'.* pnpm run tauri dev$/)
+  match(commands.powershell, /^\$env:.*REGISTRY_URL = 'http:\/\/127\.0\.0\.1:12345\/plugin-registry\/';.* pnpm run tauri dev$/)
 })
 
 test('standard entries reject missing, ambiguous, privileged and non-default modules', async t => {

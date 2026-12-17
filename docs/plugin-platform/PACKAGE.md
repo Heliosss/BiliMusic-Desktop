@@ -130,7 +130,7 @@ SDK v2 插件可用 `contributes.deviceLayout.safeArea: {"title": "编辑器标�
 
 收录仓 CI 执行静态安全扫描、包摘要与清单对齐检查，并输出权限差异报告。通过检查的 PR 会标记为 `new-plugin`、`permission-escalation` 或 `routine-update`。首次上架及扩权由维护者人工审阅，常规更新可快速审阅。符合 [图标主题](ICON_THEMES.md) 要求的纯声明包可获得 `L0` 自动技术审查结果。
 
-通过审核后，维护者用 `build-desktop-v4` 和 `verify-desktop-v4` 签发及校验候选目录，将包镜像到官网与 Gitee。作者构建与目录签名在独立环境执行。插件独立更新时递增插件版本与目录修订。紧急情况下，维护者可运行 `npm run plugins:revoke -- --id <插件ID> --version <版本>` 发布撤回记录并同步双源。[签发与双源发布](../PLUGINS.md#维护与发布)
+通过审核后，维护者用 `build-desktop-v4` 和 `verify-desktop-v4` 签发及校验候选目录，将包镜像到官网与 Gitee。作者构建与目录签名在独立环境执行。插件独立更新时递增插件版本与目录修订。紧急情况下，维护者可运行 `pnpm run plugins:revoke --id <插件ID> --version <版本>` 发布撤回记录并同步双源。[签发与双源发布](../PLUGINS.md#维护与发布)
 
 ## 本机验收与留档
 

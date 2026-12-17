@@ -35,7 +35,7 @@ try {
   for (const [index, name] of files.entries()) {
     const path = join(root, 'src/services', name)
     if (mode === 'update') writeFileSync(path, output[index])
-    else if (!readFileSync(path).equals(output[index])) throw new Error(name + ' is stale. Run npm run bindings:update.')
+    else if (!readFileSync(path).equals(output[index])) throw new Error(name + ' is stale. Run pnpm run bindings:update.')
   }
   if (mode === 'update') writeFileSync(baseline, JSON.stringify({uncovered}, null, 2) + '\n')
   console.log('Command bindings: ' + exported.size + ' exported, ' + uncovered.length + ' legacy exceptions.')
