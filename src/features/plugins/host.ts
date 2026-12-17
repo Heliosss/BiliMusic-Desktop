@@ -8,7 +8,7 @@ import {networkServeCapability} from '../../services/hostCapabilities'
 import {isAndroid, isIOS, isMobile, isOHOS} from '../../services/platform'
 import {isPluginActive, pluginCapability, readPluginSnapshot, supportsPluginPermission, usePluginStore} from '../../services/pluginRegistry'
 import {createExtensionIconTheme, ICON_THEME_CHANGED, useExtensionIconTheme} from '../../services/extensionIconTheme'
-import {STANDARD_COMPONENTS} from '../../../packages/plugin-sdk/contract.mjs'
+import {STANDARD_COMPONENTS, STANDARD_UI_FEATURES} from '../../../packages/plugin-sdk/contract.mjs'
 import {entryHandlers} from './entryHandlers'
 import {createContentRegistry} from './contentProviders'
 import {createExtensionInvoker} from './hostDispatch'
@@ -123,7 +123,7 @@ export const platformHandlers: Record<string, Handler> = {
       locale: navigator.language,
       protocols: {...HOST_CONTRACTS, 'standard-ui': PROTOCOL_VERSIONS['standard-ui'], 'standard-navigation': PROTOCOL_VERSIONS['standard-navigation'], ...(handlers['player.playList'] && handlers['player.getQueueEntries'] ? {'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']} : {})},
       components: Object.keys(STANDARD_COMPONENTS),
-      features: Object.keys(handlers).filter(key => !key.startsWith('$')),
+      features: [...Object.keys(handlers).filter(key => !key.startsWith('$')), ...STANDARD_UI_FEATURES],
       capabilities: {...Object.fromEntries(capabilities), 'network.serve': networkServeCapability},
       limits: {fileChunkBytes: FILE_CHUNK_BYTES, audioDurationMs: 15000}
     }

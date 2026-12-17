@@ -1,4 +1,4 @@
-import {Activity, memo, useCallback, useSyncExternalStore, useRef, useLayoutEffect, useState, type CSSProperties} from 'react'
+import {Activity, memo, useCallback, useSyncExternalStore, useRef, useLayoutEffect, useState, type CSSProperties, type ReactNode} from 'react'
 import {ActionMenu} from '../../shared/ActionMenu'
 import {ListBackToTop} from '../../shared/ListBackToTop'
 import {ListSkeleton} from '../../shared/ListSkeleton'
@@ -7,20 +7,56 @@ import {ResourceIcon} from '../../shared/icons'
 import {useStickyState} from '../../shared/useStickyState'
 import {isDetailHeader, useStandardPages, type StandardPage} from './standardPages'
 import {ContentList} from './ContentList'
+import type {IconReference, StandardNode} from '../../../packages/plugin-sdk/sdk.mjs'
 import css from './standard.module.css'
 
-function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: string; lines?: number}>) {
-  const textRef = useRef<HTMLSpanElement>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [overflow, setOverflow] = useState(false)
-  const [prevValue, setPrevValue] = useState(value)
-  if (prevValue !== value) {
-    setPrevValue(value)
-    setExpanded(false)
+type PropsOf<C extends StandardNode['component']> = Extract<StandardNode, {component: C}>['props']
+
+type TextModel = PropsOf<'Text'>
+type TextViewAttributes = {
+  className: string
+  'data-tone'?: NonNullable<TextModel['tone']>
+  'data-variant'?: NonNullable<TextModel['variant']>
+  'data-weight'?: NonNullable<TextModel['weight']>
+  'data-align'?: NonNullable<TextModel['align']>
+  'data-nowrap'?: boolean
+  'data-heading-level'?: number
+  'data-semantic'?: NonNullable<TextModel['semantic']>
+  'aria-label'?: string
+  'data-expanded'?: boolean
+}
+type TextTag = 'time' | 'h2' | 'h3' | 'h4' | 'span'
+function textTag(model: Pick<TextModel, 'semantic' | 'headingLevel'>): TextTag {
+  if (model.semantic === 'time') return 'time'
+  switch (model.headingLevel) {
+    case 2:
+      return 'h2'
+    case 3:
+      return 'h3'
+    case 4:
+      return 'h4'
+    default:
+      return 'span'
   }
-  const collapsible = typeof lines === 'number' && lines >= 2
+}
+function textAttributes(model: Omit<TextModel, 'value' | 'lines'>, expanded?: boolean): TextViewAttributes {
+  return {
+    className: css.text,
+    'data-tone': model.tone,
+    'data-variant': model.variant,
+    'data-weight': model.weight,
+    'data-align': model.align,
+    'data-nowrap': model.nowrap || undefined,
+    'data-heading-level': model.headingLevel,
+    'data-semantic': model.semantic,
+    'aria-label': model.accessibleLabel,
+    'data-expanded': expanded || undefined
+  }
+}
+function useTextOverflow(ref: {current: HTMLElement | null}, collapsible: boolean, expanded: boolean, value: string, lines: number | undefined) {
+  const [overflow, setOverflow] = useState(false)
   useLayoutEffect(() => {
-    const node = textRef.current
+    const node = ref.current
     if (!collapsible || !node) {
       setOverflow(false)
       return
@@ -34,26 +70,71 @@ function ExpandableText({value, tone, lines}: Readonly<{value: string; tone?: st
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [collapsible, expanded, lines, value])
-  if (!collapsible) {
-    return (
-      <span className={css.text} data-tone={tone} style={{'--standard-lines': lines} as CSSProperties}>
-        {value}
-      </span>
-    )
+  }, [collapsible, expanded, lines, ref, value])
+  return overflow
+}
+function TextView({tag, attributes, style, value, textRef}: Readonly<{tag: TextTag; attributes: TextViewAttributes; style: CSSProperties; value: string; textRef?: (node: HTMLElement | null) => void}>) {
+  switch (tag) {
+    case 'h2':
+      return (
+        <h2 ref={textRef} {...attributes} style={style}>
+          {value}
+        </h2>
+      )
+    case 'h3':
+      return (
+        <h3 ref={textRef} {...attributes} style={style}>
+          {value}
+        </h3>
+      )
+    case 'h4':
+      return (
+        <h4 ref={textRef} {...attributes} style={style}>
+          {value}
+        </h4>
+      )
+    case 'time':
+      return (
+        <time ref={textRef} {...attributes} style={style}>
+          {value}
+        </time>
+      )
+    default:
+      return (
+        <span ref={textRef} {...attributes} style={style}>
+          {value}
+        </span>
+      )
   }
-  return (
-    <span className={css.expandable}>
-      <span ref={textRef} className={css.text} data-tone={tone} data-expanded={expanded || undefined} style={{'--standard-lines': expanded ? 'unset' : lines} as CSSProperties}>
-        {value}
-      </span>
+}
+function ExpandableText({value, tone, lines, variant, weight, align, nowrap, headingLevel, semantic, accessibleLabel, focus}: Readonly<TextModel & {focus?: string}>) {
+  const textRef = useRef<HTMLElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [prevValue, setPrevValue] = useState(value)
+  if (prevValue !== value) {
+    setPrevValue(value)
+    setExpanded(false)
+  }
+  const collapsible = !nowrap && typeof lines === 'number' && lines >= 2
+  const overflow = useTextOverflow(textRef, collapsible, expanded, value, lines)
+  const attributes = textAttributes({tone, variant, weight, align, nowrap, headingLevel, semantic, accessibleLabel})
+  const style = {'--standard-lines': collapsible && expanded ? 'unset' : lines} as CSSProperties
+  const tag = textTag({semantic, headingLevel})
+  if (!collapsible) return <TextView tag={tag} attributes={attributes} style={style} value={value} />
+  const ref = (node: HTMLElement | null) => {
+    textRef.current = node
+  }
+  const body = (
+    <>
+      <TextView tag={tag} attributes={{...attributes, 'data-expanded': expanded || undefined}} style={style} value={value} textRef={ref} />
       {(overflow || expanded) && (
-        <button type="button" className={css.expandToggle} aria-expanded={expanded} onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(current => !current)}>
+        <button type="button" className={css.expandToggle} data-focus={focus ? focus + '-expand' : undefined} aria-expanded={expanded} onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(current => !current)}>
           {expanded ? '收起' : '展开'}
         </button>
       )}
-    </span>
+    </>
   )
+  return headingLevel ? <div className={css.expandable}>{body}</div> : <span className={css.expandable}>{body}</span>
 }
 
 function StandardInput({page, id, focus, props}: Readonly<{page: StandardPage; id: number; focus: string; props: {label: string; value: string; placeholder?: string; disabled?: boolean; labelPosition?: 'hidden' | 'above'}}>) {
@@ -98,7 +179,93 @@ function StandardInput({page, id, focus, props}: Readonly<{page: StandardPage; i
   )
 }
 
+const noticeIcons: Readonly<Record<'info' | 'success' | 'warning' | 'error', IconReference>> = {
+  info: {kind: 'host', id: 'info'},
+  success: {kind: 'host', id: 'circle-check'},
+  warning: {kind: 'host', id: 'triangle-alert'},
+  error: {kind: 'host', id: 'circle-alert'}
+}
 type Target = {page: StandardPage; id: number}
+function wrapMode(wrap: boolean | undefined) {
+  if (wrap === undefined) return undefined
+  return wrap ? 'wrap' : 'nowrap'
+}
+function StackView({props, children}: Readonly<{props: PropsOf<'Stack'>; children: ReactNode}>) {
+  return (
+    <div className={css.stack} data-direction={props.direction} data-gap={props.gap} data-padding={props.padding} data-align={props.align} data-justify={props.justify} data-wrap={wrapMode(props.wrap)} data-grow={props.grow || undefined}>
+      {children}
+    </div>
+  )
+}
+function DividerView({orientation}: Readonly<{orientation: PropsOf<'Divider'>['orientation']}>) {
+  const resolved = orientation ?? 'horizontal'
+  return <div role="separator" aria-orientation={resolved} className={css.divider} data-orientation={resolved} />
+}
+function surfaceMaterial(variant: string) {
+  return variant === 'card' || variant === 'group' || variant === 'featured'
+}
+function surfacePadding(padding: PropsOf<'Surface'>['padding'], variant: string) {
+  if (padding !== undefined) return padding
+  if (variant === 'plain') return undefined
+  return 'medium'
+}
+function SurfaceView({props, children}: Readonly<{props: PropsOf<'Surface'>; children: ReactNode}>) {
+  const variant = props.variant ?? 'plain'
+  const material = surfaceMaterial(variant)
+  return (
+    <div className={css.surface} data-variant={variant} data-padding={surfacePadding(props.padding, variant)} data-material-role={material ? 'surface' : undefined} data-surface={material ? variant : undefined}>
+      {children}
+    </div>
+  )
+}
+function NoticeView({page, props, nodes}: Readonly<{page: StandardPage; props: PropsOf<'Notice'>; nodes: readonly number[]}>) {
+  const icon = props.icon ?? noticeIcons[props.tone]
+  return (
+    <div className={css.notice} data-tone={props.tone}>
+      <div className={css.noticeStatus} role="status">
+        <span className={css.noticeIcon} aria-hidden="true">
+          <ResourceIcon owner={page.owner} icon={icon} size={18} />
+        </span>
+        <div className={css.noticeBody}>
+          {props.title && <strong className={css.noticeTitle}>{props.title}</strong>}
+          {props.message && <p className={css.noticeMessage}>{props.message}</p>}
+        </div>
+      </div>
+      {nodes.length > 0 && (
+        <div className={css.noticeContent}>
+          {nodes.map(node => (
+            <NodeView key={node} page={page} id={node} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+function BadgeView({page, props}: Readonly<{page: StandardPage; props: PropsOf<'Badge'>}>) {
+  return (
+    <span className={css.badge} data-tone={props.tone ?? 'neutral'} data-variant={props.variant ?? 'soft'}>
+      {props.icon && (
+        <span className={css.badgeIcon} aria-hidden="true">
+          <ResourceIcon owner={page.owner} icon={props.icon} size={14} />
+        </span>
+      )}
+      <span className={css.badgeLabel}>{props.label}</span>
+    </span>
+  )
+}
+function iconPixelSize(size: PropsOf<'Icon'>['size']) {
+  if (size === 'small') return 16
+  if (size === 'large') return 24
+  return 20
+}
+function IconView({page, props}: Readonly<{page: StandardPage; props: PropsOf<'Icon'>}>) {
+  const labeled = Boolean(props.label)
+  return (
+    <span className={css.icon} data-tone={props.tone} data-size={props.size ?? 'medium'} role={labeled ? 'img' : undefined} aria-label={props.label} aria-hidden={labeled ? undefined : true}>
+      <ResourceIcon owner={page.owner} icon={props.icon} size={iconPixelSize(props.size)} />
+    </span>
+  )
+}
 function Frame({page, id}: Readonly<Target>) {
   const tree = page.runtime.tree
   const row = useSyncExternalStore(
@@ -112,17 +279,17 @@ function Frame({page, id}: Readonly<Target>) {
   switch (value.component) {
     case 'Stack':
       return (
-        <div className={css.stack} data-direction={value.props.direction} data-gap={value.props.gap} data-padding={value.props.padding}>
+        <StackView props={value.props}>
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
-        </div>
+        </StackView>
       )
     case 'Grid': {
       const min = 'minColumnWidth' in value.props ? value.props.minColumnWidth : undefined
       const columns = 'columns' in value.props ? value.props.columns : undefined
       return (
-        <div className={css.grid} data-gap={value.props.gap} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
+        <div className={css.grid} data-gap={value.props.gap} data-align={value.props.align} data-min-column={min} style={(min ? {'--min-column': `${min}px`} : {'--columns': columns}) as unknown as CSSProperties}>
           {row.children.map(node => (
             <NodeView key={node} page={page} id={node} />
           ))}
@@ -130,7 +297,23 @@ function Frame({page, id}: Readonly<Target>) {
       )
     }
     case 'Text':
-      return <ExpandableText value={value.props.value} tone={value.props.tone} lines={value.props.lines} />
+      return <ExpandableText {...value.props} focus={focus} />
+    case 'Divider':
+      return <DividerView orientation={value.props.orientation} />
+    case 'Surface':
+      return (
+        <SurfaceView props={value.props}>
+          {row.children.map(node => (
+            <NodeView key={node} page={page} id={node} />
+          ))}
+        </SurfaceView>
+      )
+    case 'Notice':
+      return <NoticeView page={page} props={value.props} nodes={row.children} />
+    case 'Badge':
+      return <BadgeView page={page} props={value.props} />
+    case 'Icon':
+      return <IconView page={page} props={value.props} />
     case 'Button':
       return (
         <button type="button" data-material-role={value.props.tone === 'secondary' ? 'control' : undefined} className={value.props.tone === 'secondary' ? 'ui-btn ui-btn-ghost' : 'ui-btn'} data-focus={focus} data-tone={value.props.tone} disabled={value.props.disabled} onClick={() => emit('press')}>

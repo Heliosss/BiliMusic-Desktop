@@ -36,7 +36,7 @@
 {"id":"home","title":"首页","presentation":"page","renderer":"standard","registration":"home","uiEntry":"code/ui.js","components":["Button"]}
 ```
 
-标准页优先选 Preact，`create-bmplugin` 默认的 `standard-preact` 模板即生成标准页；Svelte、React、Vue 模板使用各自的自定义页（WebView），可直接在浏览器预览。标准页只访问受限元素树。需要完整浏览器 API 时选择自定义页。标准页仅把 `preact` 核心交给宿主加载，Hooks 和 JSX 运行时跟随 UI 入口打包。业务入口单独打包，负责通过 SDK 发起授权调用。
+标准页优先选 Preact，`create-bmplugin` 默认的 `standard-preact` 模板即生成标准页；Svelte、React、Vue 模板使用各自的自定义页（WebView），可直接在浏览器预览。标准页只访问受限元素树。需要完整浏览器 API 时选择自定义页。标准页仅把 `preact` 核心交给宿主加载，JSX 运行时和其他依赖跟随 UI 入口打包。当前上下文可用 `useState` 与 `useLayoutEffect`；`useEffect`、计时器和异步状态依赖尚未发布的 `standard-ui.timers` 和 `standard-ui.async-state`，当前不可用，异步逻辑应放在业务入口并通过 SDK 授权调用后回传页面状态。运行前按 `host.getInfo()` 的 `protocols`、`components` 与 `features` 检查可用能力，当前交付 `standard-ui.layout`、`standard-ui.display` 和 `standard-ui.icons`。业务入口单独打包，负责通过 SDK 发起授权调用。
 
 目录中的每次出现都有稳定的 `sourceEntryId`。顺序、过滤条件或成员变化时更新 `listRevision`。整列播放前检查 `player.queue-entries` 和 `player.control`，按实际播放来源声明搜索或解析权限。权限不足时仍可浏览。发现页入口和命令均可使用 `{"kind":"plugin","id":"chart"}`，对应的 `icons/list.json` 可以写成 `{"format":"vector-v1","icons":{"bars":["M4 20V12H7V20Z","M10 20V4H13V20Z","M16 20V8H19V20Z"]}}`。资源解析限定在所属插件及安装版本中。详见[协议与上限](PROTOCOLS.md)和[列表播放](SDK.md)。
 

@@ -11,6 +11,11 @@ export const bindings = {
     'TrackList': { 'events': ['range', 'press', 'menu', 'selectVideo'], 'children': false, 'capability': 'bilimusic.content.browse' },
     'VideoPicker': { 'events': ['select', 'cancel'], 'children': false, 'capability': 'catalog.search' },
     'Menu': { 'events': ['select'], 'children': false },
-    'Status': { 'events': ['retry', 'refresh'], 'children': false }
+    'Status': { 'events': ['retry', 'refresh'], 'children': false },
+    'Divider': { 'events': [], 'children': false },
+    'Surface': { 'events': [], 'children': true },
+    'Notice': { 'events': [], 'children': true },
+    'Badge': { 'events': [], 'children': false },
+    'Icon': { 'events': [], 'children': false }
 };
 export const limits = { 'pageEntries': 200, 'batchBytes': 65536, 'unacknowledged': 4, 'nodes': 4096, 'depth': 32, 'icons': 64, 'navigationDepth': 8, 'navigationBytes': 131072 };

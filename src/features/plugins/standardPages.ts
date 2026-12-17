@@ -28,7 +28,10 @@ function store(pages: StandardPage[]) {
   useStandardPages.setState({pages})
 }
 function validIcon(owner: IconOwner, icon?: IconReference) {
-  return !icon || icon.kind === 'host' || Boolean(owner.iconDocuments?.[icon.id] && owner.manifest.contributes?.icons?.some(it => it.id === icon.id))
+  if (!icon) return true
+  // StandardTree validates host IDs against the component's wire contract.
+  if (icon.kind === 'host') return true
+  return Boolean(owner.iconDocuments?.[icon.id] && owner.manifest.contributes?.icons?.some(it => it.id === icon.id))
 }
 
 // A passive, titled introduction before a track list on a pushed route.
@@ -166,6 +169,11 @@ export class StandardPage {
         return validIcon(this.owner, node.props.icon)
       case 'Menu':
         return node.props.items.every(item => validIcon(this.owner, item.icon))
+      case 'Notice':
+      case 'Badge':
+        return !node.props.icon || validIcon(this.owner, node.props.icon)
+      case 'Icon':
+        return validIcon(this.owner, node.props.icon)
       default:
         return true
     }

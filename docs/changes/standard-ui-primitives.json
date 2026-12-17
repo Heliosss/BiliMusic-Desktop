@@ -1,0 +1,6 @@
+{
+  "kind": "added",
+  "platforms": ["all"],
+  "summary": "标准页升级到 standard-ui:2，新增长度明确的布局、表面、提示、徽标和图标基础组件。",
+  "detail": "契约版本升至 standard-ui:2，提供 standard-ui.layout、standard-ui.display、standard-ui.icons 特性标识及 Stack/Grid/Text 语义扩展（含 display/eyebrow 排版、time/accessibleLabel 日期语义与显式 variant 优先于 headingLevel 默认排版）；新增 Divider、Surface、Notice、Badge、Icon 的最小组件集，同步生成 SDK 类型、plugin-ui 导出、Rust 组件与宿主图标表、协议夹具与文档。宿主校验 manifest 组件白名单和图标归属：HOST_ICON_SLOTS 收窄为 ResourceIcon 可渲染的 143 个宿主槽位，新组件与项目构建严格校验，已发布的旧包和 Button、Menu 保留本地图标缺失时的回退（#238），守护测试逐项验证渲染；9 个仅供主题映射的槽位（folder-pattern-1..8、theme-system）保留在 ICON_SLOTS。插件工具通过同一文件句柄校验并限长读取项目清单。渲染语义角色、Material 表面与主题变量（featured 使用主题强调渐变）；Notice 的 role=status 仅包裹图标/title/message 等非交互消息区，交互 children 渲染在同一视觉容器但位于 live region 之外，暂不提供 aria-live 控制，倒计时等高频文案由业务侧约束；补齐明暗及窄屏样式；Hooks 文档明确当前仅 useState/useLayoutEffect 可用，useEffect、计时器和异步状态依赖未发布的 standard-ui.timers 与 standard-ui.async-state。Stack/Grid 响应式隐藏与 Tabs 横向滚动语义明确留到 PR-3；旧 standard-ui:1 插件保持兼容，未提前声明后续组件与能力。"
+}

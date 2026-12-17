@@ -32,6 +32,12 @@ export default preactView(({state}) => h(Stack, {gap: 'small'},
 
 分组内每行备注相同时，备注统一显示在标题右侧。备注不同时，各自显示在对应名称下。可通过 `contributes.icons` 为名称前缀声明图标。图标 ID 为 `field-` 加上用连字符分隔的 Unicode 码点，使用小写十六进制且不补零。例如前缀「来源」对应 `field-6765-6e90`。多个前缀匹配时选最长的一个。图标从插件自身的矢量资源加载，不影响旧版显示文字。
 
+## Hooks、计时器与功能标识
+
+当前标准页视图运行在只提供受限元素树、同步渲染和微任务队列的独立上下文中。`useState` 与 `useLayoutEffect` 当前可用；`useEffect` 当前不可用，计时器、异步状态和按页面调度的异步任务依赖尚未发布的 `standard-ui.timers` 与 `standard-ui.async-state`，当前视图内不可用。不要在视图代码中调用 `useEffect`、`setTimeout` 或依赖原型协议预留行为；把异步逻辑放在业务入口，通过已授权的 SDK 能力处理，再把结果作为页面状态经 `update` 或 `state` 传回。
+
+页面不应假定未列出的能力存在。打开页面前检查 `host.getInfo()` 的 `protocols['standard-ui']`、`components` 与 `features`；当前交付的粗粒度 feature 为 `standard-ui.layout`、`standard-ui.display` 与 `standard-ui.icons`。清单 `components` 白名单只能声明实际使用、且本次宿主 `components` 中包含的组件；旧宿主保留 `standard-ui: 1` 兼容，缺少新组件或 feature 时提供降级页面或自定义页。
+
 ## 传输与回收
 
 - 同一运行时的两个 QuickJS Context 共用 48 MiB 堆和执行时间限制。逻辑入口没有 DOM。只有 UI 包引入 Remote DOM polyfill，标准页没有 SDK 传输函数。

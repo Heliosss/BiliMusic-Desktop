@@ -17,6 +17,11 @@ function reject(): never {
 function stopped(): never {
   throw new PluginError('stale_context', '页面已失效')
 }
+function textUpdate(current: StandardNode, change: Extract<StandardChange, {kind: 'text' | 'update'}>): StandardNode {
+  if (change.kind !== 'text') return change.value
+  if (current.component !== 'Text') reject()
+  return {component: 'Text', props: {...current.props, value: change.value}}
+}
 const key = (id: number) => (id ? String(id) : ROOT_ID)
 
 // Plan every mutation privately. No listener, receiver or host capability is
@@ -125,7 +130,8 @@ class Transaction {
         break
       case 'text':
       case 'update': {
-        const value = kind === 'text' ? {component: 'Text' as const, props: {...row.value.props, value: change.value}} : change.value
+        const value = textUpdate(row.value, change)
+
         if (value.component !== row.value.component || !this.allowed(value)) reject()
         row.value = value
         this.changes.push([update, key(node), 'model', value])

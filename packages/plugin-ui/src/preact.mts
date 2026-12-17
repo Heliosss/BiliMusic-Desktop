@@ -28,6 +28,11 @@ export const TrackList = hostComponent('TrackList')
 export const VideoPicker = hostComponent('VideoPicker')
 export const Menu = hostComponent('Menu')
 export const Status = hostComponent('Status')
+export const Divider = hostComponent('Divider')
+export const Surface = hostComponent('Surface')
+export const Notice = hostComponent('Notice')
+export const Badge = hostComponent('Badge')
+export const Icon = hostComponent('Icon')
 
 export const components: {[K in keyof Models]: ComponentType<Models[K]>} = {
   Stack,
@@ -42,7 +47,12 @@ export const components: {[K in keyof Models]: ComponentType<Models[K]>} = {
   TrackList,
   VideoPicker,
   Menu,
-  Status
+  Status,
+  Divider,
+  Surface,
+  Notice,
+  Badge,
+  Icon
 }
 
 export function preactView<T>(App: ComponentType<{state: T}>): View<T> {

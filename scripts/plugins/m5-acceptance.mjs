@@ -9,7 +9,7 @@ import {parseArgs} from 'node:util'
 import {Window as RemoteDomWindow} from '@remote-dom/polyfill'
 import {build} from 'esbuild'
 import ts from 'typescript'
-import {HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, PluginError, permissionsForCall, validateManifest, validateProtocolPayload, validateRequest} from '@bilimusic/plugin-sdk/contract'
+import {HOST_API_VERSION, HOST_CONTRACTS, PROTOCOL_VERSIONS, STANDARD_COMPONENTS, STANDARD_UI_FEATURES, PluginError, permissionsForCall, validateManifest, validateProtocolPayload, validateRequest} from '@bilimusic/plugin-sdk/contract'
 import {createSdk, decodeSdkValue} from '../../packages/plugin-sdk/sdk.mjs'
 import {buildPluginArchive, readPluginArchive, validateManifestObject} from '@bilimusic/plugin-tools/core'
 import {validateArchitectureExceptions, verifyArchitectureGuards} from '../architecture-guards.mjs'
@@ -2731,7 +2731,7 @@ async function createSampleRuntime(rootDir, host, packed, hostState, options = {
         ...(supportsQueue ? {'player.queue-entries': PROTOCOL_VERSIONS['player.queue-entries']} : {})
       },
       components: Object.keys(STANDARD_COMPONENTS),
-      features: Object.keys(runtimeHandlers).filter(key => !key.startsWith('$')),
+      features: [...Object.keys(runtimeHandlers).filter(key => !key.startsWith('$')), ...STANDARD_UI_FEATURES],
       capabilities: {},
       limits: {fileChunkBytes: 512 * 1024, audioDurationMs: 15000}
     }

@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises'
 import {format} from 'oxfmt'
-import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources} from './contracts.mjs'
+import {minimumApp, protocols, limits, shapes, components, examples, manifestCases, resources, standardUiFeatures, hostIconSlots, iconThemeSlots} from './contracts.mjs'
 
 const check = process.argv.includes('--check')
 const config = JSON.parse(await readFile('.oxfmtrc.json', 'utf8'))
@@ -14,6 +14,7 @@ function fields(map, ts, optional = false) {
     .join(',')
 }
 function reference(name, ts) {
+  if (name === 'legacyIcon') return ts ? 'IconReference' : 'legacyIcon'
   if (builtins.has(name)) {
     if (!ts) return name
     return name === 'bool' ? 'boolean' : 'string'
@@ -58,6 +59,9 @@ checks.push('const protocolChecks: Record<keyof ProtocolPayloads, Check> = {' + 
 checks.push('export const PROTOCOL_MIN_APP = ' + json(minimumApp))
 checks.push('export const PROTOCOL_VERSIONS = Object.freeze(' + json(protocols) + ' as const)')
 checks.push('export const PROTOCOL_LIMITS = Object.freeze(' + json(limits) + ' as const)')
+checks.push('export const STANDARD_UI_FEATURES = Object.freeze(' + json(standardUiFeatures) + ' as const)')
+checks.push('export const ICON_THEME_SLOTS = Object.freeze(' + json(iconThemeSlots) + ' as const)')
+checks.push('export const HOST_ICON_SLOTS = Object.freeze(' + json(hostIconSlots) + ' as const)')
 checks.push('export const STANDARD_COMPONENTS = Object.freeze(' + json(metadata) + ' as const)')
 
 async function save(file, source) {
@@ -127,11 +131,21 @@ const rust = [
 ]
 await save('src-tauri/src/infrastructure/plugins/contracts_generated.rs', rust.join('\n'))
 // One case per line keeps the diff local when a manifest changes.
-const fixtures = {minimumApp, protocols, limits, components: metadata, examples, resources}
+const fixtures = {minimumApp, protocols, limits, components: metadata, features: standardUiFeatures, examples, resources}
 const cases = manifestCases.map(value => '    ' + json(value)).join(',\n')
 const fixtureText = JSON.stringify(fixtures, null, 2).slice(0, -2) + ',\n  "manifestCases": [\n' + cases + '\n  ]\n}\n'
 await save('tests/fixtures/ui-plugin/protocols.json', fixtureText)
 const propsTable = shape => (shape.variants ?? [shape]).map(item => '(' + [...Object.keys(item.required), ...Object.keys(item.optional).map(key => key + '?')].join(', ') + ')').join(' 或 ')
+const iconSlotRows = Array.from(
+  {length: Math.ceil(hostIconSlots.length / 4)},
+  (_, index) =>
+    '| ' +
+    hostIconSlots
+      .slice(index * 4, index * 4 + 4)
+      .map(value => '`' + value + '`')
+      .join(' | ') +
+    ' |'
+)
 const docs = [
   '<!-- ' + header + ' -->',
   '# 插件协议与组件表',
@@ -145,6 +159,35 @@ const docs = [
   '| 组件 | 属性 | 事件 | 子节点 | 依赖 |',
   '| --- | --- | --- | --- | --- |',
   ...Object.entries(components).map(([name, {props, events, children, capability}]) => '| ' + [name, propsTable(props), events.join(', ') || '—', children ? '允许' : '无', capability || '—'].join(' | ') + ' |'),
+  '',
+  '## 已交付功能标识',
+  '',
+  ...standardUiFeatures.map(value => '- `' + value + '`'),
+  '',
+  '## 标准组件语义',
+  '',
+  '- `Text.variant`：`display` 用于大号日期或主数值，`eyebrow` 用于分区眉标，其余 `heading`、`title`、`body`、`label`、`caption` 表示排版层级。',
+  '- `Text.semantic: "time"` 渲染为语义化 `<time>`，`accessibleLabel` 输出为可访问名称（通常给出完整日期读法）；同时提供时 `semantic` 优先于 `headingLevel`。',
+  '- `Surface.variant: "featured"` 映射到宿主主题的强调表面：默认使用主题 `--brand-accent` 与 `--panel-raised` 绘制渐变和描边，扩展主题可通过 `surface-featured` material paint 覆盖。插件只声明语义变体，不能附带自定义样式。',
+  '- `Notice` 的 `role="status"`（polite live region）只包裹非交互消息区（图标、`title`、`message`）；`children` 仍渲染在同一视觉容器内，但位于 live region 之外，允许放置 `Button` 等交互控件且不会被读屏并入状态播报。`tone` 只表达视觉语义，不按 tone 推断 `alert` 或 `note`；当前不提供 `aria-live`/role 控制属性。每秒倒计时等高频变化不要放进 live region，静态说明或按业务阈值更新的文案才应使用 Notice 消息区，需要紧急播报或 live 控制时由后续批次提供显式属性。',
+  '- `Notice`、`Badge`、`Icon` 的图标引用须指向宿主图标槽位白名单或插件已声明的图标；`Icon` 未提供 `label` 时按装饰性图标输出。',
+  '- 当前批次不提供 `Stack`/`Grid` 响应式隐藏或横向滚动语义；`Tabs` 仅按宿主默认换行布局，不提供横向滚动或 `SourceTabs` 溢出语义。插件不能通过自定义样式绕过，响应式隐藏与紧凑布局留到后续 PR-3（Pressable/ListItem 与布局扩展）定义。',
+  '',
+  '## 宿主图标槽位白名单',
+  '',
+  '兼容旧包时，视图、命令、入口、Button 和 Menu 继续接受符合原协议的本地宿主图标 ID。找不到对应槽位时显示原有占位或省略图标，不加载外部资源。插件自带图标仍须声明并通过归属校验。',
+  '',
+  '`IconReference` 使用 `{kind: "host", id}` 时，`id` 必须是下表列出的 ' +
+    hostIconSlots.length +
+    ' 个宿主槽位名，新组件和项目构建对其他值返回 `invalid_argument`；列表中的每个槽位都由宿主 `ResourceIcon` 实际渲染。`{kind: "plugin", id}` 引用插件 `contributes.icons` 声明的图标。常见业务别名映射：`calendar` → `calendar-days`、`close` → `x`、`down` → `chevron-down`、`list` → `list-music`、`more` → `more-horizontal`。另有 ' +
+    (iconThemeSlots.length - hostIconSlots.length) +
+    ' 个仅供主题映射的槽位（`folder-pattern-1`…`folder-pattern-8`、`theme-system`）保留在 SDK 的 `ICON_SLOTS`（共 ' +
+    iconThemeSlots.length +
+    ' 项）中，不属于宿主图标引用白名单。',
+  '',
+  '| 槽位 | 槽位 | 槽位 | 槽位 |',
+  '| --- | --- | --- | --- |',
+  ...iconSlotRows,
   '',
   '## 传输上限',
   '',

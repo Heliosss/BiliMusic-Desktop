@@ -1,6 +1,6 @@
 import {deepStrictEqual, doesNotThrow, equal, match, notEqual, rejects, throws} from 'node:assert/strict'
 import {createPublicKey, verify} from 'node:crypto'
-import {cp, mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import {cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -12,7 +12,7 @@ import {buildPluginArchive, LIMITS, readPluginArchive} from './dist/archive.js'
 import {desktopDevelopmentCommands, initializeProject, runCli} from './dist/cli.mjs'
 import {startDevelopment} from './dist/dev.mjs'
 import type {DevelopmentUpdate} from './dist/dev.mjs'
-import {buildProject} from './dist/project.mjs'
+import {buildProject, readProjectManifest} from './dist/project.mjs'
 import {readEditedChapters as readUpdatedChapters} from './examples/chapters-update/timeline.js'
 
 async function independentProject(t) {
@@ -21,6 +21,22 @@ async function independentProject(t) {
   await initializeProject(working, {id: 'test-author.chapters', platforms: ['macos']})
   return working
 }
+
+test('project manifest readers reject a linked file before parsing it', {skip: process.platform === 'win32'}, async t => {
+  const project = await independentProject(t)
+  const linked = join(project, 'linked')
+  await mkdir(linked)
+  await symlink(join(project, 'manifest.json'), join(linked, 'manifest.json'))
+  await rejects(readProjectManifest(linked), /ELOOP|Invalid plugin project manifest file/)
+})
+
+test('project manifest reads reject empty and oversized files', async t => {
+  const project = await independentProject(t)
+  for (const size of [0, LIMITS.manifest + 1]) {
+    await writeFile(join(project, 'manifest.json'), Buffer.alloc(size))
+    await rejects(readProjectManifest(project), /Invalid plugin project manifest file/)
+  }
+})
 
 test('initializes, validates, tests and reproducibly bundles an independent author project', async t => {
   const working = await independentProject(t)
